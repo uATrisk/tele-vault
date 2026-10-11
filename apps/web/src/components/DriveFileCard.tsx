@@ -125,6 +125,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
 
   return (
     <div
+      data-testid="drive-file-card"
+      data-filename={item.name}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('application/json', JSON.stringify({ itemIds: [item.id] }));
@@ -144,6 +146,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
     >
       {/* 1. Main Preview Area - Google Drive Canvas */}
       <div
+        data-canvas="true"
         onClick={(e) => {
           e.stopPropagation();
           onOpen();
@@ -214,7 +217,11 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           {/* File Name */}
           <span
             title={item.name}
-            className={`text-[13px] font-medium truncate tracking-tight ${
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            className={`text-[13px] font-medium truncate tracking-tight cursor-pointer ${
               isSelected ? 'text-[#001D35] dark:text-[#C2E7FF]' : 'text-text-primary'
             }`}
           >

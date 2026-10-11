@@ -34,16 +34,23 @@ test.describe('SEC-05: Blob & XSS Defense Verification', () => {
   });
 
   test('1. Malicious SVG preview and download never executes embedded script', async () => {
+    // Close lightbox if already open
+    const initialDialog = page.locator('[role="dialog"]');
+    if (await initialDialog.isVisible()) {
+      await page.locator('button[aria-label="Back to drive"]').first().click();
+      await expect(initialDialog).not.toBeVisible();
+    }
+
     const svgPath = path.resolve(process.cwd(), 'tests/e2e/fixtures/malicious.svg');
     const fileInput = page.locator('input[type="file"]:not([webkitdirectory])').first();
     await fileInput.setInputFiles(svgPath);
 
     // Wait for upload complete and rendered in grid
-    await expect(page.locator('main span[title*="malicious.svg"]').first()).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('main img[alt*="malicious.svg"]').first()).toBeVisible({ timeout: 30000 });
+    const svgCard = page.locator('[data-testid="drive-file-card"][data-filename="malicious.svg"]').first();
+    await expect(svgCard).toBeVisible({ timeout: 30000 });
 
     // Open SVG in lightbox preview
-    await page.locator('main img[alt*="malicious.svg"]').first().click();
+    await svgCard.locator('[data-canvas="true"]').click();
     await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 10000 });
 
     // Verify SVG is rendered in <img> tag only
@@ -72,16 +79,23 @@ test.describe('SEC-05: Blob & XSS Defense Verification', () => {
   });
 
   test('2. Untrusted HTML file is not opened as a document and never executes script', async () => {
+    // Close lightbox if open from prior test
+    const openDialog = page.locator('[role="dialog"]');
+    if (await openDialog.isVisible()) {
+      await page.locator('button[aria-label="Back to drive"]').first().click();
+      await expect(openDialog).not.toBeVisible();
+    }
+
     const htmlPath = path.resolve(process.cwd(), 'tests/e2e/fixtures/malicious.html');
     const fileInput = page.locator('input[type="file"]:not([webkitdirectory])').first();
     await fileInput.setInputFiles(htmlPath);
 
-    await expect(page.locator('main span[title*="malicious.html"]').first()).toBeVisible({ timeout: 20000 });
-    // Wait for upload complete
-    await expect(page.locator('text=/upload.*complete/i').first()).toBeVisible({ timeout: 20000 });
+    // Wait for upload complete and rendered in grid as finished file card
+    const htmlCard = page.locator('[data-testid="drive-file-card"][data-filename="malicious.html"]').first();
+    await expect(htmlCard).toBeVisible({ timeout: 30000 });
 
     // Click HTML file: should show non-previewable fallback, not document/iframe
-    await page.locator('main span[title*="malicious.html"]').first().click();
+    await htmlCard.locator('[data-canvas="true"]').click();
     await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('text=Preview not available for this file type')).toBeVisible();
 
