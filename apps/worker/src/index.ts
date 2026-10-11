@@ -524,6 +524,63 @@ app.post('/api/snapshot', async (c) => {
   return c.json(result);
 });
 
+// --- Snapshot Repair Endpoints (BUG-03) ---
+app.get('/api/repair/status', async (c) => {
+  // Find all items that have chunk_count > 0 but 0 entries in chunks table
+  const chunklessRows = await c.env.DB.prepare(`
+    SELECT items.id, items.chunk_count
+    FROM items
+    LEFT JOIN chunks ON items.id = chunks.item_id
+    WHERE items.chunk_count > 0 AND chunks.item_id IS NULL
+    GROUP BY items.id
+  `).all<{ id: string; chunk_count: number }>();
+
+  const chunklessItemIds = (chunklessRows.results || []).map((r) => r.id);
+  const totalItemsRow = await c.env.DB.prepare('SELECT COUNT(*) as count FROM items').first<{ count: number }>();
+
+  return c.json({
+    ok: true,
+    needsRepair: chunklessItemIds.length > 0,
+    chunklessItemIds,
+    totalItems: totalItemsRow?.count || 0
+  });
+});
+
+app.post('/api/repair/chunks', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    chunks?: Array<{
+      itemId: string;
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }>;
+  };
+
+  if (!body.chunks || !Array.isArray(body.chunks) || body.chunks.length === 0) {
+    return c.json({ ok: false, error: 'chunks array required' }, 400);
+  }
+
+  const statements: D1PreparedStatement[] = [];
+  for (const chunk of body.chunks) {
+    if (!chunk.itemId || typeof chunk.idx !== 'number' || !chunk.fileId || !chunk.messageId) {
+      return c.json({ ok: false, error: 'invalid chunk record' }, 400);
+    }
+    statements.push(
+      c.env.DB.prepare(
+        'INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)'
+      ).bind(chunk.itemId, chunk.idx, chunk.messageId, chunk.fileId, chunk.size || 0)
+    );
+  }
+
+  await c.env.DB.batch(statements);
+
+  return c.json({
+    ok: true,
+    repairedCount: body.chunks.length
+  });
+});
+
 export default {
   fetch: app.fetch,
 

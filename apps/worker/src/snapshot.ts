@@ -13,6 +13,7 @@ export interface SnapshotResult {
 
 /**
  * Builds and pins an encrypted snapshot of the vault to Telegram.
+ * Emits version 2 container carrying full item metadata, chunk mappings, and tombstones.
  * Records last_snapshot_at, last_snapshot_seq, last_snapshot_msg_id, and last_snapshot_error in D1 meta.
  */
 export async function buildAndPinSnapshot(
@@ -40,9 +41,34 @@ export async function buildAndPinSnapshot(
 
     // 2. Fetch all items
     const items = await db
-      .prepare('SELECT id, seq, rev, manifest FROM items ORDER BY seq ASC')
-      .all<{ id: string; seq: number; rev: number; manifest: string }>();
+      .prepare('SELECT id, seq, rev, manifest, size_bytes, chunk_count, created_at FROM items ORDER BY seq ASC')
+      .all<{
+        id: string;
+        seq: number;
+        rev: number;
+        manifest: string;
+        size_bytes: number;
+        chunk_count: number;
+        created_at: number;
+      }>();
 
+    // 3. Fetch all chunks
+    const chunks = await db
+      .prepare('SELECT item_id, idx, message_id, file_id, size FROM chunks ORDER BY item_id, idx ASC')
+      .all<{
+        item_id: string;
+        idx: number;
+        message_id: number;
+        file_id: string;
+        size: number;
+      }>();
+
+    // 4. Fetch all tombstones
+    const tombstones = await db
+      .prepare('SELECT seq, id FROM tombstones ORDER BY seq ASC')
+      .all<{ seq: number; id: string }>();
+
+    // 5. Pack binary snapshot part for backwards compatibility
     const itemRecords = (items.results || []).map((i) => ({
       id: i.id,
       seq: i.seq,
@@ -50,22 +76,44 @@ export async function buildAndPinSnapshot(
       manifestBlob: new TextEncoder().encode(i.manifest)
     }));
 
-    // 3. Pack snapshot part
     const snapshotPartBytes = packSnapshotPart(vaultHeader, itemRecords);
     const partFileName = `snapshot_part_0_${Date.now()}.bin`;
     const partUpload = await tg.sendDocument(snapshotPartBytes, partFileName);
 
-    // 4. Head document JSON
+    // 6. Current sequence
     const seqRow = await db
       .prepare("SELECT value FROM meta WHERE key = 'seq_counter'")
       .first<{ value: string }>();
     const currentSeq = parseInt(seqRow?.value || '0', 10);
 
-    const headDoc = {
-      v: 1,
-      createdAt: Date.now(),
+    // 7. Version 2 snapshot container carrying items, chunks, and tombstones
+    const nowIso = new Date().toISOString();
+    const v2Container = {
+      version: 2,
+      created_at: nowIso,
       seq: currentSeq,
-      totalItems: items.results.length,
+      vaultHeader,
+      items: (items.results || []).map((i) => ({
+        id: i.id,
+        seq: i.seq,
+        rev: i.rev,
+        manifest: i.manifest,
+        size_bytes: i.size_bytes ?? 0,
+        chunk_count: i.chunk_count ?? 1,
+        created_at: i.created_at ?? Date.now()
+      })),
+      chunks: (chunks.results || []).map((c) => ({
+        file_id: c.item_id,
+        item_id: c.item_id,
+        chunk_index: c.idx,
+        message_id: c.message_id,
+        size_bytes: c.size,
+        telegram_file_id: c.file_id
+      })),
+      tombstones: (tombstones.results || []).map((t) => ({
+        seq: t.seq,
+        id: t.id
+      })),
       parts: [
         {
           fileId: partUpload.fileId,
@@ -75,15 +123,15 @@ export async function buildAndPinSnapshot(
       ]
     };
 
-    const headJsonBlob = new Blob([JSON.stringify(headDoc, null, 2)], {
+    const headJsonBlob = new Blob([JSON.stringify(v2Container, null, 2)], {
       type: 'application/json'
     });
     const headUpload = await tg.sendDocument(headJsonBlob, 'snapshot_head.json');
 
-    // 5. Pin head document message
+    // 8. Pin head document message
     await tg.pinChatMessage(headUpload.messageId);
 
-    // 6. Delete previous snapshot messages if tracked
+    // 9. Delete previous snapshot messages if tracked
     const prevHeadMsgId = await db
       .prepare("SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'")
       .first<{ value: string }>();
@@ -92,7 +140,6 @@ export async function buildAndPinSnapshot(
       await tg.deleteMessage(parseInt(prevHeadMsgId.value, 10)).catch(() => {});
     }
 
-    const nowIso = new Date().toISOString();
     await db.batch([
       db
         .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_seq', ?)")

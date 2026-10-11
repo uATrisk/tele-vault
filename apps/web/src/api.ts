@@ -236,5 +236,28 @@ export const api = {
     const res = await fetch('/api/snapshot', { method: 'POST' });
     if (!res.ok) throw new Error(`Snapshot creation failed: HTTP ${res.status}`);
     return res.json();
+  },
+
+  async getRepairStatus(): Promise<{
+    ok: boolean;
+    needsRepair: boolean;
+    chunklessItemIds: string[];
+    totalItems: number;
+  }> {
+    const res = await fetch('/api/repair/status');
+    if (!res.ok) throw new Error(`Failed to fetch repair status: HTTP ${res.status}`);
+    return res.json();
+  },
+
+  async repairChunks(
+    chunks: Array<{ itemId: string; idx: number; messageId: number; fileId: string; size: number }>
+  ): Promise<{ ok: boolean; repairedCount: number }> {
+    const res = await fetch('/api/repair/chunks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chunks })
+    });
+    if (!res.ok) throw new Error(`Failed to repair chunks: HTTP ${res.status}`);
+    return res.json();
   }
 };

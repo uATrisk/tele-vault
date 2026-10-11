@@ -1,13 +1,27 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import worker from './index';
 import { createMockD1Database } from './test-d1';
 import { Env } from './types';
 import { signSession, SESSION_COOKIE_NAME } from './auth';
+import { MockTelegramServer } from '@televault/mock-telegram';
 
 describe('BUG-02: Scheduled Cron Snapshot Execution and Meta Tracking', () => {
+  let mockTelegram: MockTelegramServer;
+  let telegramBaseUrl: string;
   let env: Env;
 
+  beforeAll(async () => {
+    mockTelegram = new MockTelegramServer();
+    const port = await mockTelegram.start(0);
+    telegramBaseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  afterAll(async () => {
+    await mockTelegram.stop();
+  });
+
   beforeEach(async () => {
+    mockTelegram.reset();
     env = {
       DB: createMockD1Database(':memory:'),
       TELEGRAM_BOT_TOKEN: '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ',
@@ -15,13 +29,8 @@ describe('BUG-02: Scheduled Cron Snapshot Execution and Meta Tracking', () => {
       ACCESS_TOKEN: 'test_access_token_min_32_chars_long_xyz',
       SESSION_SECRET: 'test_session_secret_min_32_characters_hmac',
       ENVIRONMENT: 'dev',
-      TELEGRAM_API_BASE: 'http://127.0.0.1:8788'
+      TELEGRAM_API_BASE: telegramBaseUrl
     };
-
-    // Reset mock telegram
-    try {
-      await fetch('http://127.0.0.1:8788/test/reset', { method: 'POST' });
-    } catch {}
 
     // Initialize mock vault
     const mockVaultHeader = JSON.stringify({

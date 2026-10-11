@@ -1,11 +1,14 @@
-// TeleVault Disaster Recovery: Restore D1 from Telegram Pinned Snapshot
+// TeleVault Disaster Recovery: Restore D1 from Telegram Pinned Snapshot (v1 and v2)
 
 import { unpackSnapshotPart, VaultHeader } from '@televault/crypto';
 
 export interface RestoreResult {
   ok: boolean;
+  version: number;
   vaultHeader: VaultHeader;
   itemsRestored: number;
+  chunksRestored: number;
+  requiresRepair?: boolean;
 }
 
 export async function restoreFromTelegram(
@@ -41,12 +44,107 @@ export async function restoreFromTelegram(
   const headDownloadRes = await fetch(
     `${baseUrl}/file/bot${botToken}/${headFileData.result.file_path}`
   );
-  const headDoc = (await headDownloadRes.json()) as {
-    v: number;
-    seq: number;
-    parts: Array<{ fileId: string; size: number; itemCount: number }>;
-  };
+  const headDoc = (await headDownloadRes.json()) as any;
 
+  // ─────────────────────────────────────────────────────────────
+  // A. Snapshot Version 2 Container (Contains Items + Chunks + Tombstones)
+  // ─────────────────────────────────────────────────────────────
+  if (headDoc.version === 2) {
+    const vaultHeader: VaultHeader = headDoc.vaultHeader;
+    if (!vaultHeader) {
+      throw new Error('Version 2 snapshot container missing vaultHeader');
+    }
+
+    // Insert vault header
+    await d1Db
+      .prepare('INSERT OR REPLACE INTO vault (id, header, rev, created_at) VALUES (1, ?, ?, ?)')
+      .bind(JSON.stringify(vaultHeader), vaultHeader.rev, vaultHeader.createdAt)
+      .run();
+
+    // Insert items
+    const itemStatements: D1PreparedStatement[] = [];
+    for (const item of headDoc.items || []) {
+      itemStatements.push(
+        d1Db
+          .prepare(
+            'INSERT OR REPLACE INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          )
+          .bind(
+            item.id,
+            item.seq,
+            item.rev,
+            item.manifest,
+            item.size_bytes ?? 0,
+            item.chunk_count ?? 1,
+            item.created_at ?? Date.now()
+          )
+      );
+    }
+    if (itemStatements.length > 0) {
+      await d1Db.batch(itemStatements);
+    }
+
+    // Insert chunks
+    const chunkStatements: D1PreparedStatement[] = [];
+    for (const chunk of headDoc.chunks || []) {
+      const itemId = chunk.item_id || chunk.file_id;
+      const idx = chunk.chunk_index ?? chunk.idx ?? 0;
+      const messageId = chunk.message_id;
+      const fileId = chunk.telegram_file_id || chunk.file_id;
+      const size = chunk.size_bytes ?? chunk.size ?? 0;
+
+      chunkStatements.push(
+        d1Db
+          .prepare(
+            'INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)'
+          )
+          .bind(itemId, idx, messageId, fileId, size)
+      );
+    }
+    if (chunkStatements.length > 0) {
+      await d1Db.batch(chunkStatements);
+    }
+
+    // Insert tombstones
+    const tombStatements: D1PreparedStatement[] = [];
+    for (const tomb of headDoc.tombstones || []) {
+      tombStatements.push(
+        d1Db
+          .prepare('INSERT OR REPLACE INTO tombstones (seq, id) VALUES (?, ?)')
+          .bind(tomb.seq, tomb.id)
+      );
+    }
+    if (tombStatements.length > 0) {
+      await d1Db.batch(tombStatements);
+    }
+
+    // Update seq counter and last snapshot seq
+    const maxSeq = headDoc.seq || 0;
+    await d1Db.batch([
+      d1Db
+        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('seq_counter', ?)")
+        .bind(maxSeq.toString()),
+      d1Db
+        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_seq', ?)")
+        .bind(maxSeq.toString()),
+      d1Db
+        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_at', ?)")
+        .bind(headDoc.created_at || new Date().toISOString())
+    ]);
+
+    return {
+      ok: true,
+      version: 2,
+      vaultHeader,
+      itemsRestored: (headDoc.items || []).length,
+      chunksRestored: (headDoc.chunks || []).length,
+      requiresRepair: false
+    };
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // B. Snapshot Version 1 Fallback (Items only, parts-based)
+  // ─────────────────────────────────────────────────────────────
   if (!headDoc.parts || headDoc.parts.length === 0) {
     throw new Error('Snapshot head document has no parts');
   }
@@ -55,7 +153,6 @@ export async function restoreFromTelegram(
   let totalRestored = 0;
   let maxSeq = headDoc.seq || 0;
 
-  // 3. Download and unpack each snapshot part
   for (const part of headDoc.parts) {
     const partFileRes = await fetch(
       `${baseUrl}/bot${botToken}/getFile?file_id=${encodeURIComponent(part.fileId)}`
@@ -69,13 +166,11 @@ export async function restoreFromTelegram(
     const { vaultHeader, items } = unpackSnapshotPart(partBytes);
     restoredVaultHeader = vaultHeader;
 
-    // Write vault header if not already inserted
     await d1Db
       .prepare('INSERT OR REPLACE INTO vault (id, header, rev, created_at) VALUES (1, ?, ?, ?)')
       .bind(JSON.stringify(vaultHeader), vaultHeader.rev, vaultHeader.createdAt)
       .run();
 
-    // Insert items in batch
     const statements: D1PreparedStatement[] = [];
     for (const item of items) {
       if (item.seq > maxSeq) maxSeq = item.seq;
@@ -95,7 +190,6 @@ export async function restoreFromTelegram(
     }
   }
 
-  // Update seq counter and last snapshot seq
   await d1Db.batch([
     d1Db
       .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('seq_counter', ?)")
@@ -107,7 +201,10 @@ export async function restoreFromTelegram(
 
   return {
     ok: true,
+    version: 1,
     vaultHeader: restoredVaultHeader!,
-    itemsRestored: totalRestored
+    itemsRestored: totalRestored,
+    chunksRestored: 0,
+    requiresRepair: true
   };
 }
