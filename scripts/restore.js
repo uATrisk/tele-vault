@@ -4,6 +4,8 @@ import * as path from "node:path";
 export function parseRestoreArgs(argv) {
     return {
         force: argv.includes("--force"),
+        remote: argv.includes("--remote"),
+        yes: argv.includes("--yes"),
     };
 }
 export async function runRestoreCLI(options = {}) {

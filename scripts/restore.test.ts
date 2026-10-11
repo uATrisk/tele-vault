@@ -135,4 +135,14 @@ describe("BUG-04: Disaster Recovery Restore CLI & Endpoint (POST /api/restore)",
     expect(data.chunksRestored).toBe(1);
     expect(data.version).toBe(2);
   });
+
+  it("correctly parses --remote and --yes CLI flags", () => {
+    const base = ["node", "scripts/restore.ts"];
+    expect(parseRestoreArgs(base).remote).toBe(false);
+    expect(parseRestoreArgs(base).yes).toBe(false);
+    expect(parseRestoreArgs([...base, "--remote"]).remote).toBe(true);
+    expect(parseRestoreArgs([...base, "--yes"]).yes).toBe(true);
+    expect(parseRestoreArgs([...base, "--remote", "--yes"]).remote).toBe(true);
+    expect(parseRestoreArgs([...base, "--remote", "--yes"]).yes).toBe(true);
+  });
 });

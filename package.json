@@ -27,6 +27,7 @@
     "find-channel-id": "npx tsx scripts/find-channel-id.ts",
     "restore": "npx tsx scripts/restore.ts",
     "live-smoke": "npx tsx scripts/live-smoke.ts",
+    "mock-smoke": "npx tsx scripts/mock-smoke.ts",
     "deploy": "npx tsx scripts/deploy.ts",
     "purge": "npx tsx scripts/purge.ts"
   },

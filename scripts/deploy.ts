@@ -66,12 +66,16 @@ export async function runDeployCLI() {
     });
     console.log("✅ D1 migrations applied.\n");
   } catch (err: any) {
-    console.warn(
-      "⚠️ If the database does not exist yet, create it with: npx wrangler d1 create televault-db",
+    console.error(
+      "❌ D1 migration failed! Fix the migration before deploying.",
     );
-    console.warn(
-      "and paste the database_id into apps/worker/wrangler.toml before deploying.\n",
+    console.error(
+      "If the database does not exist yet, create it with: npx wrangler d1 create televault-db",
     );
+    console.error(
+      "Then paste the database_id into apps/worker/wrangler.toml before deploying.",
+    );
+    process.exit(1);
   }
 
   // 4. Set Cloudflare Secrets

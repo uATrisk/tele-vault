@@ -189,63 +189,73 @@ export async function runLiveSmokeCLI() {
   const uploadedFileIds: string[] = [];
   const fullPlainHasher = (await import("node:crypto")).createHash("sha256");
 
-  for (let cIdx = 0; cIdx < totalChunks40; cIdx++) {
-    const start = cIdx * CHUNK_SIZE;
-    const end = Math.min(start + CHUNK_SIZE, SIZE_40_MB);
-    const sliceLen = end - start;
-    const sliceBuf = Buffer.alloc(sliceLen, (cIdx * 53 + 19) & 0xff);
-    fullPlainHasher.update(sliceBuf);
+  // Wrap upload + verify in try...finally so cleanup always runs even if we crash midway.
+  try {
+    for (let cIdx = 0; cIdx < totalChunks40; cIdx++) {
+      const start = cIdx * CHUNK_SIZE;
+      const end = Math.min(start + CHUNK_SIZE, SIZE_40_MB);
+      const sliceLen = end - start;
+      const sliceBuf = Buffer.alloc(sliceLen, (cIdx * 53 + 19) & 0xff);
+      fullPlainHasher.update(sliceBuf);
 
-    const encSlice = await encryptChunk(
-      fileKey40,
-      fileId40Bytes,
-      cIdx,
-      totalChunks40,
-      new Uint8Array(sliceBuf),
-    );
-    const upSlice = await tg.sendDocument(
-      encSlice,
-      `${fileId40Hex}_${cIdx}.bin`,
-    );
-    uploadedMsgIds.push(upSlice.messageId);
-    uploadedFileIds.push(upSlice.fileId);
-    console.log(
-      `  Uploaded chunk ${cIdx + 1}/${totalChunks40} (${(sliceLen / (1024 * 1024)).toFixed(1)} MiB) -> msg ${upSlice.messageId}`,
-    );
-  }
-  const expected40Hash = fullPlainHasher.digest("hex");
+      const encSlice = await encryptChunk(
+        fileKey40,
+        fileId40Bytes,
+        cIdx,
+        totalChunks40,
+        new Uint8Array(sliceBuf),
+      );
+      const upSlice = await tg.sendDocument(
+        encSlice,
+        `${fileId40Hex}_${cIdx}.bin`,
+      );
+      uploadedMsgIds.push(upSlice.messageId);
+      uploadedFileIds.push(upSlice.fileId);
+      console.log(
+        `  Uploaded chunk ${cIdx + 1}/${totalChunks40} (${(sliceLen / (1024 * 1024)).toFixed(1)} MiB) -> msg ${upSlice.messageId}`,
+      );
+    }
+    const expected40Hash = fullPlainHasher.digest("hex");
 
-  // Download, decrypt and verify multi-chunk stream
-  console.log("Downloading and verifying 40 MB multi-chunk stream...");
-  const decStreamHasher = (await import("node:crypto")).createHash("sha256");
-  for (let cIdx = 0; cIdx < totalChunks40; cIdx++) {
-    const fPath = await tg.getFile(uploadedFileIds[cIdx]);
-    const dStream = await tg.getDownloadStream(fPath);
-    const dBytes = new Uint8Array(await dStream.arrayBuffer());
-    const decSlice = await decryptChunk(
-      fileKey40,
-      fileId40Bytes,
-      cIdx,
-      totalChunks40,
-      dBytes,
-    );
-    decStreamHasher.update(decSlice);
+    // Download, decrypt and verify multi-chunk stream
+    console.log("Downloading and verifying 40 MB multi-chunk stream...");
+    const decStreamHasher = (await import("node:crypto")).createHash("sha256");
+    for (let cIdx = 0; cIdx < totalChunks40; cIdx++) {
+      const fPath = await tg.getFile(uploadedFileIds[cIdx]);
+      const dStream = await tg.getDownloadStream(fPath);
+      const dBytes = new Uint8Array(await dStream.arrayBuffer());
+      const decSlice = await decryptChunk(
+        fileKey40,
+        fileId40Bytes,
+        cIdx,
+        totalChunks40,
+        dBytes,
+      );
+      decStreamHasher.update(decSlice);
+    }
+    const actual40Hash = decStreamHasher.digest("hex");
+    if (actual40Hash !== expected40Hash) {
+      throw new Error(
+        "40 MB multi-chunk stream SHA-256 mismatch! Integrity verification failed.",
+      );
+    }
+    console.log(`✅ 40 MB multi-chunk verified byte-for-byte: ${actual40Hash}`);
+  } finally {
+    // Best-effort cleanup: delete every uploaded test message even if the test fails or crashes.
+    if (uploadedMsgIds.length > 0) {
+      console.log(
+        `Cleaning up ${uploadedMsgIds.length} test messages from Telegram (best-effort)...`,
+      );
+      for (const msgId of uploadedMsgIds) {
+        await tg.deleteMessage(msgId).catch((e: Error) =>
+          console.warn(`  ⚠️ Could not delete message ${msgId}: ${e.message}`),
+        );
+      }
+      console.log(
+        `✅ All ${uploadedMsgIds.length} multi-chunk messages deleted from Telegram.\n`,
+      );
+    }
   }
-  const actual40Hash = decStreamHasher.digest("hex");
-  if (actual40Hash !== expected40Hash) {
-    throw new Error(
-      "40 MB multi-chunk stream SHA-256 mismatch! Integrity verification failed.",
-    );
-  }
-  console.log(`✅ 40 MB multi-chunk verified byte-for-byte: ${actual40Hash}`);
-
-  // Clean up all 40 MB chunk messages
-  for (const msgId of uploadedMsgIds) {
-    await tg.deleteMessage(msgId);
-  }
-  console.log(
-    `✅ All ${uploadedMsgIds.length} multi-chunk messages deleted from Telegram.\n`,
-  );
 
   console.log("============================================");
   console.log("🎉 LIVE SMOKE TEST 100% SUCCESSFUL!");

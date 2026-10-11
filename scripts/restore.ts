@@ -4,13 +4,21 @@ import * as path from "node:path";
 
 export interface RestoreCLIOptions {
   force?: boolean;
+  remote?: boolean;
+  yes?: boolean;
   workerUrl?: string;
   accessToken?: string;
 }
 
-export function parseRestoreArgs(argv: string[]): { force: boolean } {
+export function parseRestoreArgs(argv: string[]): {
+  force: boolean;
+  remote: boolean;
+  yes: boolean;
+} {
   return {
     force: argv.includes("--force"),
+    remote: argv.includes("--remote"),
+    yes: argv.includes("--yes"),
   };
 }
 
@@ -19,13 +27,48 @@ export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
   console.log("   TeleVault Disaster Recovery Assistant    ");
   console.log("============================================\n");
 
-  const force = options.force ?? parseRestoreArgs(process.argv).force;
+  const parsed = parseRestoreArgs(process.argv);
+  const force = options.force ?? parsed.force;
+  const remote = options.remote ?? parsed.remote;
+  const yes = options.yes ?? parsed.yes;
   let accessToken = options.accessToken || process.env.ACCESS_TOKEN;
   const workerUrl = (
     options.workerUrl ||
     process.env.WORKER_URL ||
     "http://127.0.0.1:8787"
   ).replace(/\/+$/, "");
+
+  // Safety: if the worker URL looks like a remote (non-localhost) address,
+  // require explicit --remote and --yes flags to prevent accidental production writes.
+  const isRemoteUrl =
+    !workerUrl.includes("127.0.0.1") && !workerUrl.includes("localhost");
+  if (isRemoteUrl && !remote) {
+    console.error(
+      "❌ Safety guard: the target worker URL appears to be remote.",
+    );
+    console.error(
+      "   Add --remote to confirm you intend to restore against a remote Worker,",
+    );
+    console.error(
+      "   and --yes to confirm you accept overwriting the remote D1 database.",
+    );
+    console.error("   Example: npm run restore -- --remote --yes");
+    process.exit(1);
+  }
+  if (isRemoteUrl && !yes) {
+    console.error(
+      "❌ Safety guard: --remote flag is set but --yes confirmation is missing.",
+    );
+    console.error(
+      "   Run with --yes to confirm you accept overwriting the remote D1 database.",
+    );
+    process.exit(1);
+  }
+  if (isRemoteUrl) {
+    console.warn(
+      "⚠️  REMOTE mode: restore will write to the remote D1 database. Proceeding...",
+    );
+  }
 
   // Try reading ACCESS_TOKEN from .dev.vars if not in env
   const devVarsPath = path.join(process.cwd(), ".dev.vars");

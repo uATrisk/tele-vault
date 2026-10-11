@@ -120,3 +120,64 @@ If the Cloudflare Worker hits error 1102 on large chunks:
      export const CHUNK_PLAIN = 4 * 1024 * 1024; // 4 MiB
      ```
    - Re-test and redeploy.
+
+---
+
+## 6. Pre-Deploy D1 Time Travel Restore Point
+
+Before every production deploy, record a D1 Time Travel restore point so you can roll back if the migration or new code introduces a regression.
+
+### Step 1 — Record current D1 bookmark before deploy
+
+```bash
+npx wrangler d1 time-travel info televault-db
+```
+
+This prints the latest Time Travel timestamp (e.g. `2026-10-11T10:30:00Z`). Copy and save this timestamp.
+
+### Step 2 — Deploy as normal
+
+```bash
+npm run deploy
+```
+
+`npm run deploy` now **exits with code 1** if any D1 migration fails, preventing a partial deploy.
+
+### Step 3 — Verify production health
+
+```bash
+curl -I https://televault.<your-domain>.workers.dev/
+```
+
+Check that `content-security-policy` is present in the response headers.
+
+### Step 4 — Roll back if needed
+
+If the deploy introduced a regression, restore the database to the pre-deploy state:
+
+```bash
+# Restore D1 to a specific point in time (timestamp from Step 1)
+npx wrangler d1 time-travel restore televault-db --timestamp 2026-10-11T10:30:00Z
+```
+
+> **Note:** D1 Time Travel retention is 30 days on the paid plan. On the Free tier, Time Travel is not available — take a manual export before deploying on the free tier:
+> ```bash
+> npx wrangler d1 export televault-db --output televault-backup-$(date +%Y%m%d).sql
+> ```
+
+### Local Restore Rehearsal
+
+To rehearse a restore against the local dev D1 database (no production risk):
+
+```bash
+# Default target is http://127.0.0.1:8787 (local worker)
+npm run restore
+```
+
+To restore against a remote/production Worker, you must explicitly pass both flags:
+
+```bash
+npm run restore -- --remote --yes
+```
+
+The `--remote` flag is required whenever `WORKER_URL` points to a non-localhost address. Without it the script exits with an error to prevent accidental production overwrites.
