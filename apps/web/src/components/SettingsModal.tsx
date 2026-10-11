@@ -18,7 +18,12 @@ import { IconButton } from "./ui/IconButton";
 import { formatBytes } from "../utils/folderTree";
 import { getFileTypeMeta } from "../utils/fileType";
 import { processMediaFile } from "../upload/media";
-import { verifyLibraryIntegrity, IntegrityResult } from "../utils/integrity";
+import {
+  verifyLibraryIntegrity,
+  IntegrityResult,
+  runCryptoSelfTests,
+  CryptoSelfTestResult,
+} from "../utils/integrity";
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -223,6 +228,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Verify integrity state & handler (Section 10.3 / 3.2)
   const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
+  const [integrityMode, setIntegrityMode] = useState<"sample" | "all">("sample");
+  const integrityAbortRef = React.useRef<AbortController | null>(null);
   const [integrityProgress, setIntegrityProgress] = useState<{
     checked: number;
     total: number;
@@ -231,10 +238,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [integrityResult, setIntegrityResult] =
     useState<IntegrityResult | null>(null);
 
+  // Separate Crypto Self-Test (KAT)
+  const [runningSelfTest, setRunningSelfTest] = useState(false);
+  const [selfTestResult, setSelfTestResult] =
+    useState<CryptoSelfTestResult | null>(null);
+
+  const handleRunSelfTest = async () => {
+    setRunningSelfTest(true);
+    try {
+      const res = await runCryptoSelfTests();
+      setSelfTestResult(res);
+    } finally {
+      setRunningSelfTest(false);
+    }
+  };
+
+  const handleCancelIntegrity = () => {
+    integrityAbortRef.current?.abort();
+  };
+
   const handleVerifyIntegrity = async () => {
     setVerifyingIntegrity(true);
     setIntegrityResult(null);
     setIntegrityProgress(null);
+    const controller = new AbortController();
+    integrityAbortRef.current = controller;
 
     try {
       const items = allItems || [];
@@ -251,6 +279,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       // Query thumbs for all items in batches of 50
       const thumbsMap: Record<string, string> = {};
       for (let i = 0; i < items.length; i += 50) {
+        if (controller.signal.aborted) break;
         const slice = items.slice(i, i + 50);
         const thumbs = await api.getThumbs(slice.map((s) => s.id));
         Object.assign(thumbsMap, thumbs);
@@ -258,19 +287,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       const effectiveThumbKey =
         thumbKey || (await deriveSubkey(masterKey, "thumb"));
-      const report = await verifyLibraryIntegrity(
-        items,
-        effectiveThumbKey,
+      const report = await verifyLibraryIntegrity(items, {
+        mode: integrityMode,
+        masterKey,
+        thumbKey: effectiveThumbKey,
         thumbsMap,
-        (checked, total, currentName) => {
+        signal: controller.signal,
+        onProgress: (checked, total, currentName) => {
           setIntegrityProgress({ checked, total, currentName });
         },
-      );
+      });
       setIntegrityResult(report);
     } catch (err: any) {
       console.error("Integrity check error:", err);
     } finally {
       setVerifyingIntegrity(false);
+      integrityAbortRef.current = null;
     }
   };
 
@@ -823,12 +855,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div className="max-w-md">
                     <h3 className="text-[14px] font-medium text-text-primary">
-                      Library integrity
+                      Library integrity & chunk verification
                     </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Scans every stored item manifest, verifies chunk sizes,
-                      checks SHA-256 hashes, and tests thumbnail decryption.
+                      Re-downloads stored chunks through Worker and verifies
+                      real AES-GCM tags against Telegram ciphertext, manifest
+                      sizes, SHA-256 hashes, and thumbnails.
                     </p>
+                    <div className="flex items-center gap-3 mt-2.5">
+                      <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
+                        <input
+                          type="radio"
+                          name="integrityMode"
+                          checked={integrityMode === "sample"}
+                          onChange={() => setIntegrityMode("sample")}
+                          disabled={verifyingIntegrity}
+                          className="accent-accent"
+                        />
+                        <span>Sample (First chunk)</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
+                        <input
+                          type="radio"
+                          name="integrityMode"
+                          checked={integrityMode === "all"}
+                          onChange={() => setIntegrityMode("all")}
+                          disabled={verifyingIntegrity}
+                          className="accent-accent"
+                        />
+                        <span>All chunks (Full audit)</span>
+                      </label>
+                    </div>
                     {verifyingIntegrity && integrityProgress && (
                       <div className="mt-2.5 space-y-1.5 animate-in fade-in">
                         <div className="flex items-center justify-between text-[11px] text-text-secondary">
@@ -857,7 +914,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                     {integrityResult && (
                       <div className="mt-2.5 space-y-1 animate-in fade-in">
-                        {integrityResult.corruptCount === 0 ? (
+                        {integrityResult.cancelled ? (
+                          <p className="text-[11.5px] text-amber-500 flex items-center gap-1.5">
+                            <Icon name="warning" size={14} />
+                            Integrity check cancelled by user. (Checked{" "}
+                            {integrityResult.totalChecked} items)
+                          </p>
+                        ) : integrityResult.corruptCount === 0 ? (
                           <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                             <Icon name="check_circle" size={14} />
                             All {integrityResult.totalChecked} items verified
@@ -896,7 +959,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     )}
                   </div>
-                  <div className="shrink-0 pt-1">
+                  <div className="shrink-0 pt-1 flex items-center gap-2">
+                    {verifyingIntegrity && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCancelIntegrity}
+                        className="text-xs font-medium cursor-pointer text-danger"
+                      >
+                        Cancel
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -914,6 +987,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="text-xs font-medium cursor-pointer"
                     >
                       {verifyingIntegrity ? "Verifying..." : "Verify integrity"}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 5. Separate Option: Cryptographic Self-Tests (KAT) */}
+                <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                  <div className="max-w-md">
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Cryptographic self-tests (NIST & RFC KAT)
+                    </h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
+                      Verifies client-side WebCrypto engine implementation
+                      against RFC 5869 HKDF-SHA256 and NIST SP 800-38D
+                      AES-256-GCM test vectors.
+                    </p>
+                    {selfTestResult && (
+                      <div className="mt-2.5 animate-in fade-in">
+                        {selfTestResult.passed ? (
+                          <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2">
+                            <Icon name="check_circle" size={14} />
+                            <span>
+                              All {selfTestResult.testsRun} crypto test vectors
+                              passed! (RFC 5869 & NIST SP 800-38D)
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="p-2 rounded-lg bg-danger/10 border border-danger/20 text-danger text-xs">
+                            <p className="font-medium">Self-test failed!</p>
+                            <p className="text-[11px] mt-0.5">
+                              {selfTestResult.details.join(", ")}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRunSelfTest}
+                      disabled={runningSelfTest}
+                      icon={
+                        runningSelfTest ? (
+                          <Icon
+                            name="refresh"
+                            size={14}
+                            className="animate-spin"
+                          />
+                        ) : undefined
+                      }
+                      className="text-xs font-medium cursor-pointer"
+                    >
+                      {runningSelfTest
+                        ? "Running tests..."
+                        : "Run crypto self-test"}
                     </Button>
                   </div>
                 </div>

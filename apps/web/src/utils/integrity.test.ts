@@ -150,4 +150,112 @@ describe("Integrity Verification (Section 10.3 / 3.2)", () => {
     expect(report.corruptCount).toBe(1);
     expect(report.issues[0].error).toContain("Thumbnail decryption failed");
   });
+
+  it("verifies real chunk AES-GCM authentication tags by downloading through Worker", async () => {
+    const { masterKey } = await createVault("test-passphrase-gcm", 10_000);
+    const itemId = "22334455667788992233445566778899";
+    const fileKey = await deriveSubkey(masterKey, `file/${itemId}`);
+    const { encryptChunk } = await import("@televault/crypto");
+
+    const chunk0Plain = new TextEncoder().encode("Chunk 0 plain payload");
+    const validCipherChunk0 = await encryptChunk(
+      fileKey,
+      hexToBytes(itemId),
+      0,
+      1,
+      chunk0Plain,
+    );
+
+    const item: ItemManifest = {
+      v: 2,
+      id: itemId,
+      kind: "file",
+      parentId: null,
+      name: "verified-file.txt",
+      mime: "text/plain",
+      size: chunk0Plain.length,
+      sha256: "d".repeat(64),
+      chunkSize: 16777216,
+      chunks: [
+        {
+          fileId: "chunk_0_tg",
+          messageId: 301,
+          size: chunk0Plain.length,
+        },
+      ],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      favorite: false,
+      starred: false,
+      trashed: false,
+      albumIds: [],
+    };
+
+    // 1. Clean verification
+    const cleanReport = await verifyLibraryIntegrity([item], {
+      mode: "sample",
+      masterKey,
+      downloadChunk: async () => validCipherChunk0,
+    });
+    expect(cleanReport.cleanCount).toBe(1);
+    expect(cleanReport.corruptCount).toBe(0);
+
+    // 2. Tampered tag on chunk
+    const tamperedCipher = new Uint8Array(validCipherChunk0);
+    tamperedCipher[tamperedCipher.length - 1] ^= 0xff; // corrupt tag
+
+    const corruptReport = await verifyLibraryIntegrity([item], {
+      mode: "sample",
+      masterKey,
+      downloadChunk: async () => tamperedCipher,
+    });
+    expect(corruptReport.cleanCount).toBe(0);
+    expect(corruptReport.corruptCount).toBe(1);
+    expect(corruptReport.issues[0].error).toContain(
+      "AES-GCM verification failed",
+    );
+  });
+
+  it("aborts integrity check immediately when signal is cancelled", async () => {
+    const { masterKey } = await createVault("test-passphrase-abort", 10_000);
+    const controller = new AbortController();
+    controller.abort(); // already aborted
+
+    const item: ItemManifest = {
+      v: 2,
+      id: "33445566778899003344556677889900",
+      name: "aborted-check.bin",
+      mime: "application/octet-stream",
+      size: 0,
+      chunkSize: 16777216,
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      sha256: "e".repeat(64),
+      chunks: [],
+    };
+
+    const report = await verifyLibraryIntegrity([item], {
+      mode: "all",
+      masterKey,
+      signal: controller.signal,
+    });
+
+    expect(report.cancelled).toBe(true);
+  });
+
+  it("runs RFC and NIST crypto known-answer tests (KAT)", async () => {
+    const { runCryptoSelfTests } = await import("./integrity");
+    const katResult = await runCryptoSelfTests();
+    expect(katResult.passed).toBe(true);
+    expect(katResult.testsRun).toBe(3);
+    expect(katResult.details.length).toBe(3);
+  });
 });
