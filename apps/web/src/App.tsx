@@ -1178,6 +1178,8 @@ export const App: React.FC = () => {
           <SettingsModal
             header={header}
             masterKey={masterKey}
+            allItems={items}
+            thumbKey={thumbKey}
             onClose={() => setIsSettingsOpen(false)}
             onLock={handleLock}
             onLogout={handleLogout}

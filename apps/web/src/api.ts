@@ -220,6 +220,16 @@ export const api = {
     return data.thumbs || {};
   },
 
+  async uploadThumb(itemId: string, bytes: string): Promise<{ ok: boolean }> {
+    const res = await fetch('/api/thumbs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, bytes })
+    });
+    if (!res.ok) throw new Error(`Failed to upload thumbnail: HTTP ${res.status}`);
+    return res.json();
+  },
+
   async getStats(): Promise<ApiStatsResponse> {
     const res = await fetch('/api/stats');
     if (!res.ok) throw new Error(`Failed to fetch stats: HTTP ${res.status}`);

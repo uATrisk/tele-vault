@@ -480,6 +480,32 @@ app.get('/api/thumbs', async (c) => {
   return c.json({ ok: true, thumbs: thumbMap });
 });
 
+app.post('/api/thumbs', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    itemId?: string;
+    bytes?: string;
+  };
+
+  if (!body.itemId || typeof body.itemId !== 'string' || !body.bytes || typeof body.bytes !== 'string') {
+    return c.json({ ok: false, error: 'itemId and hex bytes string required' }, 400);
+  }
+
+  // Validate item exists
+  const itemRow = await c.env.DB.prepare('SELECT id FROM items WHERE id = ?')
+    .bind(body.itemId)
+    .first();
+
+  if (!itemRow) {
+    return c.json({ ok: false, error: 'Item not found' }, 404);
+  }
+
+  await c.env.DB.prepare('INSERT OR REPLACE INTO thumbs (item_id, bytes) VALUES (?, ?)')
+    .bind(body.itemId, body.bytes)
+    .run();
+
+  return c.json({ ok: true });
+});
+
 // --- Stats & Doctor ---
 app.get('/api/stats', async (c) => {
   const itemStats = await c.env.DB.prepare(

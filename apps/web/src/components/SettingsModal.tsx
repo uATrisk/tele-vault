@@ -1,15 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { VaultHeader, rewrapVault } from '@televault/crypto';
+import {
+  VaultHeader,
+  rewrapVault,
+  ItemManifest,
+  deriveSubkey,
+  decryptChunk,
+  encryptThumbnail,
+  hexToBytes,
+  bytesToHex
+} from '@televault/crypto';
 import { api, ApiStatsResponse, ApiDoctorResponse } from '../api';
 import { idb } from '../db';
 import { Icon, IconName } from './ui/Icon';
 import { Button } from './ui/Button';
 import { IconButton } from './ui/IconButton';
 import { formatBytes } from '../utils/folderTree';
+import { getFileTypeMeta } from '../utils/fileType';
+import { processMediaFile } from '../upload/media';
 
 interface SettingsModalProps {
   header: VaultHeader;
   masterKey: CryptoKey;
+  allItems?: ItemManifest[];
+  thumbKey?: CryptoKey | null;
   onClose: () => void;
   onLock: () => void;
   onLogout: () => void;
@@ -25,6 +38,8 @@ type SettingsTab = 'general' | 'doctor' | 'storage' | 'passphrase';
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   header,
   masterKey,
+  allItems,
+  thumbKey,
   onClose,
   onLock,
   onLogout,
@@ -101,6 +116,88 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       alert('Snapshot creation failed. Please verify Telegram bot admin permissions.');
     } finally {
       setSnapshotLoading(false);
+    }
+  };
+
+  // Rebuild missing thumbnails state & handler
+  const [rebuildingThumbs, setRebuildingThumbs] = useState(false);
+  const [rebuildProgress, setRebuildProgress] = useState<string | null>(null);
+  const [rebuildResult, setRebuildResult] = useState<string | null>(null);
+
+  const handleRebuildThumbnails = async () => {
+    setRebuildingThumbs(true);
+    setRebuildProgress('Scanning for missing thumbnails...');
+    setRebuildResult(null);
+
+    try {
+      const effectiveThumbKey = thumbKey || (await deriveSubkey(masterKey, 'thumb'));
+      const items = allItems || [];
+      const previewable = items.filter(
+        (i) => getFileTypeMeta(i.mime, i.kind, i.name).previewable && i.chunks && i.chunks.length > 0
+      );
+
+      if (previewable.length === 0) {
+        setRebuildResult('No previewable media files found.');
+        setRebuildingThumbs(false);
+        return;
+      }
+
+      // Query existing thumbs in batches of 50
+      const existingMap: Record<string, string> = {};
+      for (let i = 0; i < previewable.length; i += 50) {
+        const slice = previewable.slice(i, i + 50);
+        const thumbs = await api.getThumbs(slice.map((s) => s.id));
+        Object.assign(existingMap, thumbs);
+      }
+
+      const missing = previewable.filter((p) => !existingMap[p.id]);
+
+      if (missing.length === 0) {
+        setRebuildResult('All thumbnails are already present!');
+        setRebuildingThumbs(false);
+        return;
+      }
+
+      let rebuiltCount = 0;
+      for (let idx = 0; idx < missing.length; idx++) {
+        const item = missing[idx];
+        setRebuildProgress(`Rebuilding thumbnail ${idx + 1} of ${missing.length}: ${item.name}...`);
+
+        try {
+          const chunk0 = item.chunks[0];
+          const cipherBytes = await api.downloadChunk(chunk0.fileId);
+          const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+          const plainBytes = await decryptChunk(
+            fileKey,
+            hexToBytes(item.id),
+            0,
+            item.chunks.length,
+            cipherBytes
+          );
+
+          const fileObj = new File([plainBytes as BlobPart], item.name, { type: item.mime });
+          const mediaMeta = await processMediaFile(fileObj);
+
+          if (mediaMeta.thumbnailBytes && mediaMeta.thumbnailBytes.length > 0) {
+            const cipherThumb = await encryptThumbnail(
+              effectiveThumbKey,
+              hexToBytes(item.id),
+              mediaMeta.thumbnailBytes
+            );
+            await api.uploadThumb(item.id, bytesToHex(cipherThumb));
+            rebuiltCount++;
+          }
+        } catch (itemErr) {
+          console.warn(`Failed to rebuild thumbnail for ${item.name}:`, itemErr);
+        }
+      }
+
+      setRebuildResult(`Successfully rebuilt ${rebuiltCount} of ${missing.length} missing thumbnail(s)!`);
+    } catch (err: any) {
+      setRebuildResult(`Thumbnail rebuild error: ${err?.message || 'Failed'}`);
+    } finally {
+      setRebuildingThumbs(false);
+      setRebuildProgress(null);
     }
   };
 
@@ -500,6 +597,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="text-xs font-medium cursor-pointer"
                     >
                       {snapshotLoading ? 'Creating Snapshot...' : 'Pin Snapshot in Telegram'}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 3. Rebuild Missing Thumbnails (BUG-03/2.3) */}
+                <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                  <div className="max-w-md">
+                    <h3 className="text-[14px] font-medium text-text-primary">Thumbnails cache</h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
+                      If thumbnails were lost after a disaster recovery or cache clear, reconstruct them directly from chunk 0 in Telegram.
+                    </p>
+                    {rebuildProgress && (
+                      <p className="text-[11.5px] text-accent mt-2 flex items-center gap-1.5 animate-in fade-in">
+                        <Icon name="refresh" size={14} className="animate-spin" />
+                        {rebuildProgress}
+                      </p>
+                    )}
+                    {rebuildResult && (
+                      <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 mt-2 flex items-center gap-1.5 animate-in fade-in">
+                        <Icon name="check_circle" size={14} />
+                        {rebuildResult}
+                      </p>
+                    )}
+                  </div>
+                  <div className="shrink-0 pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRebuildThumbnails}
+                      disabled={rebuildingThumbs}
+                      icon={rebuildingThumbs ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
+                      className="text-xs font-medium cursor-pointer"
+                    >
+                      {rebuildingThumbs ? 'Rebuilding...' : 'Rebuild missing thumbnails'}
                     </Button>
                   </div>
                 </div>
