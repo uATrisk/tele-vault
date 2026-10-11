@@ -12,6 +12,7 @@ import {
   clearSessionCookie
 } from './auth';
 import { buildAndPinSnapshot } from './snapshot';
+import { restoreFromTelegram } from './restore';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -605,6 +606,62 @@ app.post('/api/repair/chunks', async (c) => {
     ok: true,
     repairedCount: body.chunks.length
   });
+});
+
+// --- Disaster Recovery Restore Endpoint (BUG-04) ---
+app.post('/api/restore', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    force?: boolean;
+  };
+
+  const itemRow = await c.env.DB.prepare('SELECT COUNT(*) as count FROM items').first<{ count: number }>();
+  const vaultRow = await c.env.DB.prepare('SELECT COUNT(*) as count FROM vault').first<{ count: number }>();
+
+  const isNotEmpty = (itemRow?.count || 0) > 0 || (vaultRow?.count || 0) > 0;
+  if (isNotEmpty && !body.force) {
+    return c.json(
+      {
+        ok: false,
+        error: 'Database is not empty. Pass force: true to wipe and restore.'
+      },
+      409
+    );
+  }
+
+  if (isNotEmpty && body.force) {
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM items'),
+      c.env.DB.prepare('DELETE FROM chunks'),
+      c.env.DB.prepare('DELETE FROM pending_chunks'),
+      c.env.DB.prepare('DELETE FROM thumbs'),
+      c.env.DB.prepare('DELETE FROM tombstones'),
+      c.env.DB.prepare('DELETE FROM vault')
+    ]);
+  }
+
+  try {
+    const res = await restoreFromTelegram(
+      c.env.TELEGRAM_BOT_TOKEN,
+      c.env.TELEGRAM_CHAT_ID,
+      c.env.DB,
+      c.env.TELEGRAM_API_BASE
+    );
+    return c.json({
+      ok: true,
+      version: res.version,
+      itemsRestored: res.itemsRestored,
+      chunksRestored: res.chunksRestored,
+      requiresRepair: Boolean(res.requiresRepair)
+    });
+  } catch (err: any) {
+    return c.json(
+      {
+        ok: false,
+        error: err?.message || 'Restore failed'
+      },
+      500
+    );
+  }
 });
 
 export default {
