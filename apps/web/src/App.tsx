@@ -860,7 +860,7 @@ export const App: React.FC = () => {
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
 
       setSelectedIds(new Set());
     } catch (err: any) {
@@ -875,14 +875,19 @@ export const App: React.FC = () => {
     try {
       const { exportItemsAsZip } = await import('./utils/zipExport');
       const blob = await exportItemsAsZip({ targets: [item], allItems: items, masterKey });
-      const url = URL.createObjectURL(blob);
+      const isUntrusted =
+        /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/i.test(
+          item.mime
+        ) || /\.(svg|html?|xhtml|xml|js|mjs)$/i.test(item.name);
+      const safeBlob = isUntrusted ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
+      const url = URL.createObjectURL(safeBlob);
       const a = document.createElement('a');
       a.href = url;
       a.download = item.name;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch {
       toast.error('Download failed');
     }

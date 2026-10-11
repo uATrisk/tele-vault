@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html>
+<head><title>XSS Test</title></head>
+<body>
+  <h1>Malicious Test Page</h1>
+  <script>window.__xss_marker_html = true; document.body.setAttribute('data-xss-html', 'executed');</script>
+</body>
+</html>

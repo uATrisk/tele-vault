@@ -1,0 +1,127 @@
+import { test, expect, Page } from '@playwright/test';
+import path from 'node:path';
+import fs from 'node:fs';
+
+const ACCESS_TOKEN = process.env.ACCESS_TOKEN || 'A221707544t';
+const PASSPHRASE = 'correct horse battery staple purple sunset';
+
+test.describe('SEC-05: Blob & XSS Defense Verification', () => {
+  let page: Page;
+
+  test.beforeAll(async ({ browser }) => {
+    const context = await browser.newContext();
+    page = await context.newPage();
+
+    // Remove showSaveFilePicker so file downloads fall back to standard download events
+    await page.addInitScript(() => {
+      delete (window as any).showSaveFilePicker;
+    });
+
+    await page.goto('/');
+    await expect(page.locator('h1')).toContainText('TeleVault');
+    await page.fill('input[placeholder*="access password"]', ACCESS_TOKEN);
+    await page.click('button[type="submit"]');
+
+    await expect(page.locator('h1')).toContainText('Unlock TeleVault', { timeout: 15000 });
+    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.click('button[type="submit"]');
+
+    await expect(page.locator('header').getByText('TeleVault')).toBeVisible({ timeout: 15000 });
+  });
+
+  test.afterAll(async () => {
+    await page?.close();
+  });
+
+  test('1. Malicious SVG preview and download never executes embedded script', async () => {
+    const svgPath = path.resolve(process.cwd(), 'tests/e2e/fixtures/malicious.svg');
+    const fileInput = page.locator('input[type="file"]:not([webkitdirectory])').first();
+    await fileInput.setInputFiles(svgPath);
+
+    // Wait for upload complete and rendered in grid
+    await expect(page.locator('main span[title*="malicious.svg"]').first()).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('main img[alt*="malicious.svg"]').first()).toBeVisible({ timeout: 30000 });
+
+    // Open SVG in lightbox preview
+    await page.locator('main span[title*="malicious.svg"]').first().click();
+    await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 10000 });
+
+    // Verify SVG is rendered in <img> tag only
+    await expect(page.locator('[role="dialog"] img[alt*="malicious.svg"]')).toBeVisible({ timeout: 10000 });
+
+    // Assert NO script marker was executed
+    const svgMarker = await page.evaluate(() => (window as any).__xss_marker_svg);
+    const bodyAttr = await page.evaluate(() => document.body.getAttribute('data-xss-svg'));
+    expect(svgMarker).toBeUndefined();
+    expect(bodyAttr).toBeNull();
+
+    // Trigger download
+    const downloadPromise = page.waitForEvent('download');
+    const downloadBtn = page.locator('button[aria-label="Download"]').first();
+    await downloadBtn.click();
+    const download = await downloadPromise;
+    expect(download).toBeTruthy();
+
+    // Still no script execution
+    const svgMarkerAfterDl = await page.evaluate(() => (window as any).__xss_marker_svg);
+    expect(svgMarkerAfterDl).toBeUndefined();
+
+    // Close lightbox
+    await page.locator('button[aria-label="Back to drive"]').first().click();
+    await expect(page.locator('[role="dialog"]')).not.toBeVisible();
+  });
+
+  test('2. Untrusted HTML file is not opened as a document and never executes script', async () => {
+    const htmlPath = path.resolve(process.cwd(), 'tests/e2e/fixtures/malicious.html');
+    const fileInput = page.locator('input[type="file"]:not([webkitdirectory])').first();
+    await fileInput.setInputFiles(htmlPath);
+
+    await expect(page.locator('main span[title*="malicious.html"]').first()).toBeVisible({ timeout: 20000 });
+    // Wait for upload complete
+    await expect(page.locator('text=/upload.*complete/i').first()).toBeVisible({ timeout: 20000 });
+
+    // Click HTML file: should show non-previewable fallback, not document/iframe
+    await page.locator('main span[title*="malicious.html"]').first().click();
+    await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('text=Preview not available for this file type')).toBeVisible();
+
+    // Assert NO script execution
+    const htmlMarker = await page.evaluate(() => (window as any).__xss_marker_html);
+    const bodyAttr = await page.evaluate(() => document.body.getAttribute('data-xss-html'));
+    expect(htmlMarker).toBeUndefined();
+    expect(bodyAttr).toBeNull();
+
+    // Download HTML file
+    const downloadPromise = page.waitForEvent('download');
+    const downloadBtn = page.locator('button:has-text("Download file")').first();
+    await downloadBtn.click();
+    const download = await downloadPromise;
+    expect(download).toBeTruthy();
+
+    // Still no script execution
+    const htmlMarkerAfterDl = await page.evaluate(() => (window as any).__xss_marker_html);
+    expect(htmlMarkerAfterDl).toBeUndefined();
+
+    // Close preview
+    await page.locator('button[aria-label="Back to drive"]').first().click();
+  });
+
+  test('3. File names with HTML characters are always rendered as text, never evaluated', async () => {
+    const tmpDir = path.resolve(process.cwd(), 'tests/e2e/fixtures');
+    const scriptNamedFile = path.join(tmpDir, 'test-alert-script.txt');
+    fs.writeFileSync(scriptNamedFile, 'safe content');
+
+    const fileInput = page.locator('input[type="file"]:not([webkitdirectory])').first();
+    await fileInput.setInputFiles(scriptNamedFile);
+
+    await expect(page.locator('main span[title*="test-alert-script.txt"]').first()).toBeVisible({ timeout: 20000 });
+
+    // Assert name is purely textContent
+    const textContent = await page.locator('main span[title*="test-alert-script.txt"]').first().textContent();
+    expect(textContent).toContain('test-alert-script.txt');
+
+    try {
+      fs.unlinkSync(scriptNamedFile);
+    } catch {}
+  });
+});

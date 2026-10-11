@@ -162,12 +162,23 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         downloadBlob = new Blob([fullBuffer], { type: item.mime });
       }
 
+      // Untrusted types (svg, html, xml, js) must use application/octet-stream to prevent execution on download
+      const isUntrusted =
+        /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/i.test(
+          item.mime
+        ) || /\.(svg|html?|xhtml|xml|js|mjs)$/i.test(item.name);
+      const safeBlob = isUntrusted
+        ? new Blob([downloadBlob], { type: 'application/octet-stream' })
+        : downloadBlob;
+
+      const url = URL.createObjectURL(safeBlob);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(downloadBlob);
+      a.href = url;
       a.download = item.name;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch (err) {
       alert('Download failed');
     }

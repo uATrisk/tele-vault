@@ -11,7 +11,7 @@ describe('SEC-03: D1-backed Rate Limiting and Origin Checks on Login', () => {
       DB: createMockD1Database(':memory:'),
       TELEGRAM_BOT_TOKEN: '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ',
       TELEGRAM_CHAT_ID: '-1001234567890',
-      ACCESS_TOKEN: 'correct_access_token_min_32_chars_123',
+      ACCESS_TOKEN: 'test_access_token_min_32_chars_long_xyz',
       SESSION_SECRET: 'test_session_secret_min_32_characters_hmac',
       ENVIRONMENT: 'production',
       TELEGRAM_API_BASE: 'http://127.0.0.1:8788'
@@ -64,7 +64,7 @@ describe('SEC-03: D1-backed Rate Limiting and Origin Checks on Login', () => {
             Origin: 'http://localhost',
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ token: 'correct_access_token_min_32_chars_123' })
+          body: JSON.stringify({ token: 'test_access_token_min_32_chars_long_xyz' })
         }),
         env
       );
@@ -110,7 +110,7 @@ describe('SEC-03: D1-backed Rate Limiting and Origin Checks on Login', () => {
             'cf-connecting-ip': ip,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ token: 'correct_access_token_min_32_chars_123' })
+          body: JSON.stringify({ token: 'test_access_token_min_32_chars_long_xyz' })
         }),
         env
       );
@@ -154,7 +154,7 @@ describe('SEC-03: D1-backed Rate Limiting and Origin Checks on Login', () => {
             'cf-connecting-ip': ip,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ token: 'correct_access_token_min_32_chars_123' })
+          body: JSON.stringify({ token: 'test_access_token_min_32_chars_long_xyz' })
         }),
         env
       );
