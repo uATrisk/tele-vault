@@ -1,0 +1,23 @@
+{
+  "name": "TeleVault - Private Zero-Knowledge Cloud",
+  "short_name": "TeleVault",
+  "description": "Zero-knowledge end-to-end encrypted storage powered by Telegram and Cloudflare.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131314",
+  "theme_color": "#1E1F20",
+  "icons": [
+    {
+      "src": "/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
