@@ -7,32 +7,6 @@ import { Env } from './types';
 export const SESSION_COOKIE_NAME = 'tv_session';
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days in seconds
 
-// In-memory / per-isolate rate limiter for login failures
-const loginFailures = new Map<string, { count: number; resetAt: number }>();
-
-// General API request rate limiter (max 300 requests per 60 seconds per IP)
-const apiRequests = new Map<string, { count: number; resetAt: number }>();
-
-export function checkGeneralRateLimit(ip: string, maxRequests = 300): { allowed: boolean; retryAfter?: number } {
-  const now = Date.now();
-  const entry = apiRequests.get(ip);
-
-  if (entry) {
-    if (now > entry.resetAt) {
-      apiRequests.set(ip, { count: 1, resetAt: now + 60 * 1000 });
-      return { allowed: true };
-    }
-    entry.count++;
-    if (entry.count > maxRequests) {
-      const retryAfterSec = Math.ceil((entry.resetAt - now) / 1000);
-      return { allowed: false, retryAfter: retryAfterSec };
-    }
-    return { allowed: true };
-  }
-
-  apiRequests.set(ip, { count: 1, resetAt: now + 60 * 1000 });
-  return { allowed: true };
-}
 
 /**
  * Constant-time comparison of two strings using HMAC-SHA256 digests.
@@ -109,17 +83,26 @@ export async function verifySession(token: string, secret: string): Promise<bool
 }
 
 /**
- * Checks and updates login failure rate limiting.
+ * D1-backed login rate limiter.
+ * Limits to 5 failures per 15 minutes per IP.
  */
-export function checkLoginRateLimit(ip: string): { allowed: boolean; retryAfter?: number } {
+export async function checkLoginRateLimit(
+  db: D1Database,
+  ip: string
+): Promise<{ allowed: boolean; retryAfter?: number }> {
   const now = Date.now();
-  const entry = loginFailures.get(ip);
+  const row = await db
+    .prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?')
+    .bind(`login:${ip}`)
+    .first<{ count: number; reset_at: number }>();
 
-  if (entry) {
-    if (now > entry.resetAt) {
-      loginFailures.delete(ip);
-    } else if (entry.count >= 5) {
-      const retryAfterSec = Math.ceil((entry.resetAt - now) / 1000);
+  if (row) {
+    if (now > row.reset_at) {
+      await db.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${ip}`).run();
+      return { allowed: true };
+    }
+    if (row.count >= 5) {
+      const retryAfterSec = Math.ceil((row.reset_at - now) / 1000);
       return { allowed: false, retryAfter: retryAfterSec };
     }
   }
@@ -127,18 +110,71 @@ export function checkLoginRateLimit(ip: string): { allowed: boolean; retryAfter?
   return { allowed: true };
 }
 
-export function recordLoginFailure(ip: string) {
+export async function recordLoginFailure(db: D1Database, ip: string): Promise<void> {
   const now = Date.now();
-  const entry = loginFailures.get(ip);
-  if (!entry || now > entry.resetAt) {
-    loginFailures.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  const key = `login:${ip}`;
+  const row = await db
+    .prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?')
+    .bind(key)
+    .first<{ count: number; reset_at: number }>();
+
+  if (!row || now > row.reset_at) {
+    const resetAt = now + 15 * 60 * 1000;
+    await db
+      .prepare('INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)')
+      .bind(key, resetAt)
+      .run();
   } else {
-    entry.count++;
+    await db
+      .prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?')
+      .bind(key)
+      .run();
   }
 }
 
-export function resetLoginFailure(ip: string) {
-  loginFailures.delete(ip);
+export async function resetLoginFailure(db: D1Database, ip: string): Promise<void> {
+  await db.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`login:${ip}`).run();
+}
+
+/**
+ * D1-backed general API request rate limiter (max 300 requests per 60 seconds per IP).
+ */
+export async function checkGeneralRateLimit(
+  db: D1Database,
+  ip: string,
+  maxRequests = 300
+): Promise<{ allowed: boolean; retryAfter?: number }> {
+  const now = Date.now();
+  const key = `api:${ip}`;
+  const row = await db
+    .prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?')
+    .bind(key)
+    .first<{ count: number; reset_at: number }>();
+
+  if (row) {
+    if (now > row.reset_at) {
+      await db
+        .prepare('INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)')
+        .bind(key, now + 60 * 1000)
+        .run();
+      return { allowed: true };
+    }
+    if (row.count >= maxRequests) {
+      const retryAfterSec = Math.ceil((row.reset_at - now) / 1000);
+      return { allowed: false, retryAfter: retryAfterSec };
+    }
+    await db
+      .prepare('UPDATE rate_limits SET count = count + 1 WHERE key = ?')
+      .bind(key)
+      .run();
+    return { allowed: true };
+  }
+
+  await db
+    .prepare('INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)')
+    .bind(key, now + 60 * 1000)
+    .run();
+  return { allowed: true };
 }
 
 /**
@@ -147,22 +183,7 @@ export function resetLoginFailure(ip: string) {
 export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   const path = c.req.path;
 
-  // Allow public health and login routes
-  if (path === '/api/health' || path === '/api/auth/login') {
-    return next();
-  }
-
-  // 1. General API Rate Limiting per IP
-  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || '127.0.0.1';
-  const rateLimit = checkGeneralRateLimit(ip);
-  if (!rateLimit.allowed) {
-    return c.json(
-      { ok: false, error: `Too many requests. Please slow down and retry in ${rateLimit.retryAfter}s.` },
-      429
-    );
-  }
-
-  // 2. Strict Origin verification for state-changing requests (CSRF Defense-in-Depth)
+  // 1. Strict Origin verification for ALL state-changing requests, including /api/auth/login (CSRF Defense-in-Depth)
   const origin = c.req.header('origin');
   if (origin && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(c.req.method)) {
     try {
@@ -174,6 +195,21 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, ne
     } catch {
       return c.json({ ok: false, error: 'Forbidden: invalid origin header' }, 403);
     }
+  }
+
+  // Allow public health and login routes after Origin check
+  if (path === '/api/health' || path === '/api/auth/login') {
+    return next();
+  }
+
+  // 2. General API Rate Limiting per IP backed by D1
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || '127.0.0.1';
+  const rateLimit = await checkGeneralRateLimit(c.env.DB, ip);
+  if (!rateLimit.allowed) {
+    return c.json(
+      { ok: false, error: `Too many requests. Please slow down and retry in ${rateLimit.retryAfter}s.` },
+      429
+    );
   }
 
   // 3. Session Cookie Authentication

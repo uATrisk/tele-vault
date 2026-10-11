@@ -49,8 +49,22 @@ app.use('/api/*', authMiddleware);
 app.get('/api/health', (c) => c.json({ ok: true }));
 
 app.post('/api/auth/login', async (c) => {
+  // Origin check for login endpoint defense-in-depth (SEC-03)
+  const origin = c.req.header('origin');
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      const reqHost = c.req.header('host');
+      if (reqHost && originHost !== reqHost && c.env.ENVIRONMENT !== 'dev') {
+        return c.json({ ok: false, error: 'Forbidden: cross-origin request rejected' }, 403);
+      }
+    } catch {
+      return c.json({ ok: false, error: 'Forbidden: invalid origin header' }, 403);
+    }
+  }
+
   const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || '127.0.0.1';
-  const rateLimit = checkLoginRateLimit(ip);
+  const rateLimit = await checkLoginRateLimit(c.env.DB, ip);
   if (!rateLimit.allowed) {
     return c.json(
       { ok: false, error: `Too many login attempts. Retry after ${rateLimit.retryAfter}s.` },
@@ -60,17 +74,17 @@ app.post('/api/auth/login', async (c) => {
 
   const body = (await c.req.json().catch(() => ({}))) as { token?: string };
   if (!body.token) {
-    recordLoginFailure(ip);
+    await recordLoginFailure(c.env.DB, ip);
     return c.json({ ok: false, error: 'Token is required' }, 400);
   }
 
   const isValid = await constantTimeCompare(body.token, c.env.ACCESS_TOKEN);
   if (!isValid) {
-    recordLoginFailure(ip);
+    await recordLoginFailure(c.env.DB, ip);
     return c.json({ ok: false, error: 'Invalid access token' }, 401);
   }
 
-  resetLoginFailure(ip);
+  await resetLoginFailure(c.env.DB, ip);
   await setSessionCookie(c);
   return c.json({ ok: true });
 });
