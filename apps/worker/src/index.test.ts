@@ -62,9 +62,15 @@ describe('Cloudflare Worker & Telegram Proxy (Layer B Tests)', () => {
     if (body !== undefined) {
       if (body instanceof ArrayBuffer || body instanceof Uint8Array) {
         reqBody = body;
+        if (!reqHeaders.has('Content-Length')) {
+          reqHeaders.set('Content-Length', body.byteLength.toString());
+        }
       } else {
         reqHeaders.set('Content-Type', 'application/json');
         reqBody = JSON.stringify(body);
+        if (!reqHeaders.has('Content-Length')) {
+          reqHeaders.set('Content-Length', Buffer.byteLength(reqBody).toString());
+        }
       }
     }
 

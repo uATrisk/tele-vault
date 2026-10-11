@@ -156,22 +156,35 @@ app.post('/api/vault/rewrap', async (c) => {
 
 // --- Chunks Upload & Download ---
 app.post('/api/chunks', async (c) => {
-  const uploadId = c.req.header('x-upload-id');
-  const chunkIndexHeader = c.req.header('x-chunk-index');
+  const contentLengthHeader = c.req.header('content-length');
+  if (!contentLengthHeader) {
+    return c.json({ ok: false, error: 'Missing Content-Length header' }, 411);
+  }
 
-  if (!uploadId || chunkIndexHeader === undefined) {
-    return c.json({ ok: false, error: 'Missing X-Upload-Id or X-Chunk-Index headers' }, 400);
+  const contentLength = parseInt(contentLengthHeader, 10);
+  const MAX_CHUNK_BYTES = 17 * 1024 * 1024; // 17 MiB cap
+  if (isNaN(contentLength) || contentLength <= 0 || contentLength > MAX_CHUNK_BYTES) {
+    return c.json({ ok: false, error: 'Chunk Content-Length invalid or exceeds 17 MiB limit' }, 413);
+  }
+
+  const uploadId = c.req.header('x-upload-id');
+  if (!uploadId || uploadId.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(uploadId)) {
+    return c.json({ ok: false, error: 'Invalid X-Upload-Id (must be hex/uuid up to 64 chars)' }, 400);
+  }
+
+  const chunkIndexHeader = c.req.header('x-chunk-index');
+  if (chunkIndexHeader === undefined || !/^\d+$/.test(chunkIndexHeader)) {
+    return c.json({ ok: false, error: 'Invalid X-Chunk-Index (must be integer 0 to 1999)' }, 400);
   }
 
   const chunkIndex = parseInt(chunkIndexHeader, 10);
-  if (isNaN(chunkIndex)) {
-    return c.json({ ok: false, error: 'Invalid X-Chunk-Index' }, 400);
+  if (chunkIndex < 0 || chunkIndex > 1999) {
+    return c.json({ ok: false, error: 'Invalid X-Chunk-Index (must be integer 0 to 1999)' }, 400);
   }
 
   const chunkBytes = await c.req.arrayBuffer();
-  // Max chunk size: 17 MiB cap
-  if (chunkBytes.byteLength > 17 * 1024 * 1024) {
-    return c.json({ ok: false, error: 'Chunk exceeds maximum allowed size' }, 413);
+  if (chunkBytes.byteLength > MAX_CHUNK_BYTES) {
+    return c.json({ ok: false, error: 'Chunk body exceeds maximum allowed size (17 MiB)' }, 413);
   }
 
   // S3 compliance: Upload as random-named binary file with no caption
@@ -201,6 +214,18 @@ app.get('/api/chunks/:fileId', async (c) => {
   if (!fileId || typeof fileId !== 'string' || fileId.length > 128) {
     return c.json({ ok: false, error: 'Invalid fileId parameter' }, 400);
   }
+
+  // Confirm fileId exists in chunks or pending_chunks before calling Telegram
+  const chunkExists = await c.env.DB.prepare(
+    'SELECT file_id FROM chunks WHERE file_id = ? UNION SELECT file_id FROM pending_chunks WHERE file_id = ? LIMIT 1'
+  )
+    .bind(fileId, fileId)
+    .first<{ file_id: string }>();
+
+  if (!chunkExists) {
+    return c.json({ ok: false, error: 'Chunk not found in vault' }, 404);
+  }
+
   const tg = new TelegramClient(c.env);
 
   try {
