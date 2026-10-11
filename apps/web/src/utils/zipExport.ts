@@ -10,21 +10,24 @@ export interface ZipExportProgress {
   stage: 'downloading' | 'compressing' | 'done';
 }
 
+export interface ZipExportOptions {
+  targets: ItemManifest[];
+  allItems: ItemManifest[];
+  masterKey: CryptoKey;
+  suggestedFilename?: string;
+  onProgress?: (progress: ZipExportProgress) => void;
+}
+
 /**
- * Downloads and exports a set of items (files and folders) as a structured ZIP archive.
- * Folder subtrees are preserved hierarchically.
+ * Creates a streaming ZIP Response using client-zip with an AsyncIterable generator.
+ * Files are downloaded and decrypted one at a time, avoiding buffering all files in memory.
  */
-export async function exportItemsAsZip({
+export async function createZipStream({
   targets,
   allItems,
   masterKey,
   onProgress
-}: {
-  targets: ItemManifest[];
-  allItems: ItemManifest[];
-  masterKey: CryptoKey;
-  onProgress?: (progress: ZipExportProgress) => void;
-}): Promise<Blob> {
+}: Omit<ZipExportOptions, 'suggestedFilename'>): Promise<Response> {
   // 1. Gather all files to include, computing relative paths
   const filesToExport: Array<{ item: ItemManifest; relativePath: string }> = [];
 
@@ -56,60 +59,108 @@ export async function exportItemsAsZip({
     }
   }
 
-  const zipFiles: Array<{ name: string; input: Uint8Array; lastModified: Date }> = [];
   const total = filesToExport.length;
 
-  // 2. Download and decrypt each file
-  for (let i = 0; i < total; i++) {
-    const { item, relativePath } = filesToExport[i];
+  // 2. Async generator yielding each file sequentially
+  async function* fileGenerator() {
+    for (let i = 0; i < total; i++) {
+      const { item, relativePath } = filesToExport[i];
+      onProgress?.({
+        current: i + 1,
+        total,
+        currentName: item.name,
+        stage: 'downloading'
+      });
+
+      const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+      const fileIdBytes = hexToBytes(item.id);
+      const totalChunks = item.chunks.length;
+      const decryptedChunks: Uint8Array[] = [];
+      let totalBytes = 0;
+
+      for (let idx = 0; idx < totalChunks; idx++) {
+        const c = item.chunks[idx];
+        const cipherBytes = await api.downloadChunk(c.fileId);
+        const plainBytes = await decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
+        decryptedChunks.push(plainBytes);
+        totalBytes += plainBytes.byteLength;
+      }
+
+      const fullBuffer = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of decryptedChunks) {
+        fullBuffer.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+
+      yield {
+        name: relativePath,
+        input: fullBuffer,
+        lastModified: new Date(item.takenAt || item.uploadedAt)
+      };
+    }
+
     onProgress?.({
-      current: i + 1,
+      current: total,
       total,
-      currentName: item.name,
-      stage: 'downloading'
-    });
-
-    const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
-    const fileIdBytes = hexToBytes(item.id);
-    const totalChunks = item.chunks.length;
-    const decryptedChunks: Uint8Array[] = [];
-    let totalBytes = 0;
-
-    for (let idx = 0; idx < totalChunks; idx++) {
-      const c = item.chunks[idx];
-      const cipherBytes = await api.downloadChunk(c.fileId);
-      const plainBytes = await decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
-      decryptedChunks.push(plainBytes);
-      totalBytes += plainBytes.byteLength;
-    }
-
-    const fullBuffer = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of decryptedChunks) {
-      fullBuffer.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-
-    zipFiles.push({
-      name: relativePath,
-      input: fullBuffer,
-      lastModified: new Date(item.takenAt || item.uploadedAt)
+      currentName: 'Creating ZIP archive...',
+      stage: 'compressing'
     });
   }
 
-  onProgress?.({
-    current: total,
-    total,
-    currentName: 'Creating ZIP archive...',
-    stage: 'compressing'
-  });
+  return downloadZip(fileGenerator());
+}
 
-  const zipResponse = downloadZip(zipFiles);
+/**
+ * Downloads and exports a set of items (files and folders) as a structured ZIP archive.
+ * Folder subtrees are preserved hierarchically.
+ * If showSaveFilePicker is available in browser, streams directly to disk;
+ * falls back to response.blob() when unsupported or cancelled.
+ */
+export async function exportItemsAsZip(options: ZipExportOptions): Promise<Blob | Response> {
+  const { suggestedFilename = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`, onProgress } = options;
+
+  let fileHandle: any = null;
+  if (typeof window !== 'undefined' && 'showSaveFilePicker' in window) {
+    try {
+      fileHandle = await (window as any).showSaveFilePicker({
+        suggestedName: suggestedFilename,
+        types: [
+          {
+            description: 'ZIP Archive',
+            accept: { 'application/zip': ['.zip'] }
+          }
+        ]
+      });
+    } catch {
+      // User cancelled picker or permission denied: fallback to standard blob download
+      fileHandle = null;
+    }
+  }
+
+  const zipResponse = await createZipStream(options);
+
+  if (fileHandle && zipResponse.body) {
+    try {
+      const writable = await fileHandle.createWritable();
+      await zipResponse.body.pipeTo(writable);
+      onProgress?.({
+        current: options.targets.length,
+        total: options.targets.length,
+        currentName: 'Complete',
+        stage: 'done'
+      });
+      return zipResponse;
+    } catch {
+      // Fallback to blob if direct streaming pipe fails
+    }
+  }
+
   const zipBlob = await zipResponse.blob();
 
   onProgress?.({
-    current: total,
-    total,
+    current: options.targets.length,
+    total: options.targets.length,
     currentName: 'Complete',
     stage: 'done'
   });

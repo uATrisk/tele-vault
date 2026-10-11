@@ -43,7 +43,7 @@ test.describe('SEC-05: Blob & XSS Defense Verification', () => {
     await expect(page.locator('main img[alt*="malicious.svg"]').first()).toBeVisible({ timeout: 30000 });
 
     // Open SVG in lightbox preview
-    await page.locator('main span[title*="malicious.svg"]').first().click();
+    await page.locator('main img[alt*="malicious.svg"]').first().click();
     await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 10000 });
 
     // Verify SVG is rendered in <img> tag only

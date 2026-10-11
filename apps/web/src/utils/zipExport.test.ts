@@ -1,0 +1,135 @@
+import { describe, it, expect, vi } from 'vitest';
+import { exportItemsAsZip, createZipStream } from './zipExport';
+import { ItemManifest, randomBytes, importMasterKey, deriveSubkey, encryptChunk, hexToBytes } from '@televault/crypto';
+import { api } from '../api';
+
+describe('PERF-01: streaming zip export', () => {
+  it('createZipStream produces a Response stream with sequential progress', async () => {
+    const masterKey = await importMasterKey(randomBytes(32));
+    const fileId = '0123456789abcdef0123456789abcdef';
+    const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
+    const plainChunk = new TextEncoder().encode('Hello, streaming zip!');
+    const cipherChunk = await encryptChunk(fileKey, hexToBytes(fileId), 0, 1, plainChunk);
+
+    vi.spyOn(api, 'downloadChunk').mockResolvedValue(cipherChunk);
+
+    const manifest: ItemManifest = {
+      id: fileId,
+      name: 'test.txt',
+      size: plainChunk.byteLength,
+      mime: 'text/plain',
+      uploadedAt: Date.now(),
+      chunks: [{ fileId: 'chunk_1', size: plainChunk.byteLength, hash: 'h1' }]
+    };
+
+    const progressLogs: any[] = [];
+    const response = await createZipStream({
+      targets: [manifest],
+      allItems: [manifest],
+      masterKey,
+      onProgress: (p) => progressLogs.push(p)
+    });
+
+    expect(response).toBeInstanceOf(Response);
+    expect(response.body).toBeDefined();
+
+    const blob = await response.blob();
+    expect(blob.size).toBeGreaterThan(0);
+    expect(progressLogs.some((p) => p.currentName === 'test.txt')).toBe(true);
+  });
+
+  it('exportItemsAsZip streams to writable when showSaveFilePicker is available', async () => {
+    const masterKey = await importMasterKey(randomBytes(32));
+    const fileId = '0123456789abcdef0123456789abcdef';
+    const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
+    const plainChunk = new TextEncoder().encode('Stream direct to disk');
+    const cipherChunk = await encryptChunk(fileKey, hexToBytes(fileId), 0, 1, plainChunk);
+
+    vi.spyOn(api, 'downloadChunk').mockResolvedValue(cipherChunk);
+
+    const manifest: ItemManifest = {
+      id: fileId,
+      name: 'disk.txt',
+      size: plainChunk.byteLength,
+      mime: 'text/plain',
+      uploadedAt: Date.now(),
+      chunks: [{ fileId: 'chunk_1', size: plainChunk.byteLength, hash: 'h1' }]
+    };
+
+    const chunksWritten: Uint8Array[] = [];
+    const mockSink = {
+      write: vi.fn((chunk) => {
+        chunksWritten.push(chunk);
+      }),
+      close: vi.fn(),
+      abort: vi.fn()
+    };
+    const writableStream = new WritableStream(mockSink);
+
+    const mockPicker = vi.fn().mockResolvedValue({
+      createWritable: vi.fn().mockResolvedValue(writableStream)
+    });
+
+    (globalThis as any).window = {
+      showSaveFilePicker: mockPicker
+    };
+
+    const result = await exportItemsAsZip({
+      targets: [manifest],
+      allItems: [manifest],
+      masterKey,
+      suggestedFilename: 'archive.zip'
+    });
+
+    expect(mockPicker).toHaveBeenCalled();
+    expect(mockSink.write).toHaveBeenCalled();
+    expect(mockSink.close).toHaveBeenCalled();
+    expect(result).toBeInstanceOf(Response);
+
+    delete (globalThis as any).window;
+  });
+
+  it('exportItemsAsZip falls back to returning Blob when showSaveFilePicker is absent', async () => {
+    const masterKey = await importMasterKey(randomBytes(32));
+    const fileId = '0123456789abcdef0123456789abcdef';
+    const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
+    const plainChunk = new TextEncoder().encode('Fallback blob test');
+    const cipherChunk = await encryptChunk(fileKey, hexToBytes(fileId), 0, 1, plainChunk);
+
+    vi.spyOn(api, 'downloadChunk').mockResolvedValue(cipherChunk);
+
+    const manifest: ItemManifest = {
+      id: fileId,
+      name: 'fallback.txt',
+      size: plainChunk.byteLength,
+      mime: 'text/plain',
+      uploadedAt: Date.now(),
+      chunks: [{ fileId: 'chunk_1', size: plainChunk.byteLength, hash: 'h1' }]
+    };
+
+    // Ensure window.showSaveFilePicker is undefined
+    const origWindow = (globalThis as any).window;
+    delete (globalThis as any).window;
+
+    const result = await exportItemsAsZip({
+      targets: [manifest],
+      allItems: [manifest],
+      masterKey
+    });
+
+    expect(result).toBeInstanceOf(Blob);
+
+    if (origWindow) (globalThis as any).window = origWindow;
+  });
+
+  it('large video threshold flags videos > 200 MiB', () => {
+    const LIMIT = 200 * 1024 * 1024;
+    const isLargeVideo = (mime: string, size: number) =>
+      (mime.startsWith('video/') || mime === 'video/mp4') && size > LIMIT;
+
+    expect(isLargeVideo('video/mp4', 199 * 1024 * 1024)).toBe(false);
+    expect(isLargeVideo('video/mp4', 201 * 1024 * 1024)).toBe(true);
+    expect(isLargeVideo('image/png', 250 * 1024 * 1024)).toBe(false);
+  });
+});
+

@@ -50,6 +50,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
+  const isLargeVideo = (item.mime.startsWith('video/') || meta.category === 'video') && item.size > 200 * 1024 * 1024;
+  const [playLargeAnyway, setPlayLargeAnyway] = useState(false);
+
+  useEffect(() => {
+    setPlayLargeAnyway(false);
+  }, [item.id]);
 
   // Decrypt media chunks into blob
   useEffect(() => {
@@ -58,6 +64,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setIsLoading(true);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+
+    if (isLargeVideo && !playLargeAnyway) {
+      setIsLoading(false);
+      return;
+    }
 
     async function loadFullMedia() {
       if (!meta.previewable) {
@@ -112,7 +123,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       mediaBlobRef.current = null;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [item.id, masterKey, meta.previewable]);
+  }, [item.id, masterKey, meta.previewable, isLargeVideo, playLargeAnyway]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
@@ -332,7 +343,39 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         )}
 
         {/* Content */}
-        {isLoading ? (
+        {isLargeVideo && !playLargeAnyway ? (
+          <div
+            data-testid="large-video-warning"
+            className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-500/30 text-center max-w-md shadow-2xl"
+          >
+            <div className="w-14 h-14 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center">
+              <Icon name="warning" size={32} />
+            </div>
+            <div className="space-y-2">
+              <h3 className="font-semibold text-lg text-white">Large Video Warning</h3>
+              <p className="text-sm text-white/80 leading-relaxed">
+                This video is over 200 MB. Playing it in-browser may exhaust device memory. Would you like to download it directly instead?
+              </p>
+              <p className="text-xs text-white/50">{formatBytes(item.size)}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md"
+              >
+                Download original
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlayLargeAnyway(true)}
+                className="px-5 py-2.5 rounded-full bg-white/10 text-white font-medium text-sm hover:bg-white/20 transition-colors border border-white/20"
+              >
+                Play anyway
+              </button>
+            </div>
+          </div>
+        ) : isLoading ? (
           <div className="flex flex-col items-center gap-4 text-white/80">
             <div className="relative w-12 h-12 flex items-center justify-center">
               <svg className="w-12 h-12 -rotate-90 animate-spin" viewBox="0 0 48 48">

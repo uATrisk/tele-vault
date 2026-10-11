@@ -844,23 +844,27 @@ export const App: React.FC = () => {
     try {
       setZipProgress(`Preparing export...`);
       const { exportItemsAsZip } = await import('./utils/zipExport');
-      const blob = await exportItemsAsZip({
+      const filename = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`;
+      const result = await exportItemsAsZip({
         targets,
         allItems: items,
         masterKey,
+        suggestedFilename: filename,
         onProgress: (p) => {
           setZipProgress(`${p.currentName} (${p.current}/${p.total})`);
         }
       });
 
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      if (result instanceof Blob) {
+        const url = URL.createObjectURL(result);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
 
       setSelectedIds(new Set());
     } catch (err: any) {
@@ -873,13 +877,55 @@ export const App: React.FC = () => {
   const handleDownloadItem = async (item: ItemManifest) => {
     if (!masterKey) return;
     try {
-      const { exportItemsAsZip } = await import('./utils/zipExport');
-      const blob = await exportItemsAsZip({ targets: [item], allItems: items, masterKey });
+      if (item.kind === 'folder') {
+        const { exportItemsAsZip } = await import('./utils/zipExport');
+        const filename = `${item.name}.zip`;
+        const result = await exportItemsAsZip({
+          targets: [item],
+          allItems: items,
+          masterKey,
+          suggestedFilename: filename
+        });
+        if (result instanceof Blob) {
+          const url = URL.createObjectURL(result);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
+        return;
+      }
+
+      const { deriveSubkey, decryptChunk, hexToBytes } = await import('@televault/crypto');
+      const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+      const fileIdBytes = hexToBytes(item.id);
+      const totalChunks = item.chunks.length;
+      const decryptedChunks: Uint8Array[] = [];
+      let totalBytes = 0;
+
+      for (let idx = 0; idx < totalChunks; idx++) {
+        const c = item.chunks[idx];
+        const cipherBytes = await api.downloadChunk(c.fileId);
+        const plainBytes = await decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
+        decryptedChunks.push(plainBytes);
+        totalBytes += plainBytes.byteLength;
+      }
+
+      const fullBuffer = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of decryptedChunks) {
+        fullBuffer.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      const rawBlob = new Blob([fullBuffer], { type: item.mime });
       const isUntrusted =
         /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/i.test(
           item.mime
         ) || /\.(svg|html?|xhtml|xml|js|mjs)$/i.test(item.name);
-      const safeBlob = isUntrusted ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
+      const safeBlob = isUntrusted ? new Blob([rawBlob], { type: 'application/octet-stream' }) : rawBlob;
       const url = URL.createObjectURL(safeBlob);
       const a = document.createElement('a');
       a.href = url;
