@@ -106,4 +106,62 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
       rootHeaders["strict-transport-security"],
     );
   });
+
+  it("verifies static-assets path resolution: GET / and hashed JS asset receive CSP, nosniff, HSTS, and hashed asset retains immutable cache", () => {
+    const distHeadersPath = path.resolve(
+      __dirname,
+      "../../web/dist/_headers",
+    );
+    const parsed = parseHeadersFile(
+      fs.existsSync(distHeadersPath) ? distHeadersPath : publicHeadersPath,
+    );
+
+    function resolveStaticHeaders(targetPath: string): Record<string, string> {
+      const merged: Record<string, string> = {};
+      for (const [pattern, headers] of Object.entries(parsed)) {
+        const regexStr = "^" + pattern.replace(/\*/g, ".*") + "$";
+        if (new RegExp(regexStr).test(targetPath)) {
+          Object.assign(merged, headers);
+        }
+      }
+      return merged;
+    }
+
+    // 1. Root page "/"
+    const rootHeaders = resolveStaticHeaders("/");
+    expect(rootHeaders["content-security-policy"]).toBe(
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+    );
+    expect(rootHeaders["x-frame-options"]).toBe("DENY");
+    expect(rootHeaders["x-content-type-options"]).toBe("nosniff");
+    expect(rootHeaders["referrer-policy"]).toBe("no-referrer");
+    expect(rootHeaders["permissions-policy"]).toBe(
+      "camera=(), microphone=(), geolocation=()",
+    );
+    expect(rootHeaders["strict-transport-security"]).toBe(
+      "max-age=31536000; includeSubDomains; preload",
+    );
+    expect(rootHeaders["cache-control"]).toBeUndefined();
+
+    // 2. Hashed JS asset "/assets/index-DI-hhmUT.js"
+    const assetHeaders = resolveStaticHeaders(
+      "/assets/index-DI-hhmUT.js",
+    );
+    expect(assetHeaders["content-security-policy"]).toBe(
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+    );
+    expect(assetHeaders["x-frame-options"]).toBe("DENY");
+    expect(assetHeaders["x-content-type-options"]).toBe("nosniff");
+    expect(assetHeaders["referrer-policy"]).toBe("no-referrer");
+    expect(assetHeaders["permissions-policy"]).toBe(
+      "camera=(), microphone=(), geolocation=()",
+    );
+    expect(assetHeaders["strict-transport-security"]).toBe(
+      "max-age=31536000; includeSubDomains; preload",
+    );
+    // Confirm hashed assets are still cacheable!
+    expect(assetHeaders["cache-control"]).toBe(
+      "public, max-age=31536000, immutable",
+    );
+  });
 });
