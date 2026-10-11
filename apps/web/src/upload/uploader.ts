@@ -102,7 +102,7 @@ export class UploadManager {
     const currentNames = [...existingNames];
 
     for (const file of fileArray) {
-      const uploadId = `up_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+      const uploadId = `up_${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
       const uniqueName = getUniqueName(currentNames, file.name);
       currentNames.push(uniqueName);
 
