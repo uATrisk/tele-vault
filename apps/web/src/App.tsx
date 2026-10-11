@@ -985,50 +985,9 @@ export const App: React.FC = () => {
         return;
       }
 
-      const { deriveSubkey, decryptChunk, hexToBytes } =
-        await import("@televault/crypto");
-      const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
-      const fileIdBytes = hexToBytes(item.id);
-      const totalChunks = item.chunks.length;
-      const decryptedChunks: Uint8Array[] = [];
-      let totalBytes = 0;
-
-      for (let idx = 0; idx < totalChunks; idx++) {
-        const c = item.chunks[idx];
-        const cipherBytes = await api.downloadChunk(c.fileId);
-        const plainBytes = await decryptChunk(
-          fileKey,
-          fileIdBytes,
-          idx,
-          totalChunks,
-          cipherBytes,
-        );
-        decryptedChunks.push(plainBytes);
-        totalBytes += plainBytes.byteLength;
-      }
-
-      const fullBuffer = new Uint8Array(totalBytes);
-      let offset = 0;
-      for (const chunk of decryptedChunks) {
-        fullBuffer.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      const rawBlob = new Blob([fullBuffer], { type: item.mime });
-      const isUntrusted =
-        /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/i.test(
-          item.mime,
-        ) || /\.(svg|html?|xhtml|xml|js|mjs)$/i.test(item.name);
-      const safeBlob = isUntrusted
-        ? new Blob([rawBlob], { type: "application/octet-stream" })
-        : rawBlob;
-      const url = URL.createObjectURL(safeBlob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = item.name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      const { downloadItemFile } = await import("./utils/streamDownload");
+      const res = await downloadItemFile({ item, masterKey });
+      if (res.cancelled) return;
     } catch {
       toast.error("Download failed");
     }

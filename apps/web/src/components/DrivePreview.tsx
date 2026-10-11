@@ -160,59 +160,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   // Download media file
   const handleDownload = useCallback(async () => {
     try {
-      let downloadBlob: Blob;
-      if (mediaBlobRef.current) {
-        downloadBlob = mediaBlobRef.current;
-      } else if (mediaUrl) {
-        const res = await fetch(mediaUrl);
-        downloadBlob = await res.blob();
-      } else {
-        const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
-        const fileIdBytes = hexToBytes(item.id);
-        const totalChunks = item.chunks.length;
-        const decryptedChunks: Uint8Array[] = [];
-        let totalBytes = 0;
-
-        for (let idx = 0; idx < totalChunks; idx++) {
-          const c = item.chunks[idx];
-          const cipherBytes = await api.downloadChunk(c.fileId);
-          const plainBytes = await decryptChunk(
-            fileKey,
-            fileIdBytes,
-            idx,
-            totalChunks,
-            cipherBytes,
-          );
-          decryptedChunks.push(plainBytes);
-          totalBytes += plainBytes.byteLength;
-        }
-
-        const fullBuffer = new Uint8Array(totalBytes);
-        let offset = 0;
-        for (const chunk of decryptedChunks) {
-          fullBuffer.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        downloadBlob = new Blob([fullBuffer], { type: item.mime });
+      if (!masterKey) return;
+      const { downloadItemFile } = await import("../utils/streamDownload");
+      let existingBlob = mediaBlobRef.current;
+      if (!existingBlob && mediaUrl) {
+        try {
+          const res = await fetch(mediaUrl);
+          existingBlob = await res.blob();
+        } catch {}
       }
-
-      // Untrusted types (svg, html, xml, js) must use application/octet-stream to prevent execution on download
-      const isUntrusted =
-        /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/i.test(
-          item.mime,
-        ) || /\.(svg|html?|xhtml|xml|js|mjs)$/i.test(item.name);
-      const safeBlob = isUntrusted
-        ? new Blob([downloadBlob], { type: "application/octet-stream" })
-        : downloadBlob;
-
-      const url = URL.createObjectURL(safeBlob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = item.name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      const res = await downloadItemFile({
+        item,
+        masterKey,
+        existingBlob,
+      });
+      if (res.cancelled) return;
     } catch (err) {
       alert("Download failed");
     }
