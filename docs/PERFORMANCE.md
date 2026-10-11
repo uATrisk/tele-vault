@@ -51,3 +51,30 @@ This document records the measured performance metrics, runtime benchmarks, and 
    - Concurrency strictly limited to 4 simultaneous decrypt operations.
    - Decrypted blob URLs stored in an LRU memory cache with automatic `URL.revokeObjectURL()` garbage collection on eviction.
    - Viewport cancellation: When a card scrolls out of view before decrypting, its promise subscriber unsubscribes and aborts unnecessary Telegram downloads.
+
+---
+
+## 4. 20,000-Item Scale & Virtual Scroll Benchmark
+
+Measured on development test machine using `apps/web/src/perf_20k.test.ts`:
+
+| Benchmark Phase | Target Budget | Measured Result | Status | Notes |
+|---|---|---|---|---|
+| **20,000 Manifest Parse & Load** | ≤ 1000 ms | **24.07 ms** | ✅ Pass | 20,000 items indexed in client memory |
+| **Chronological Sort & Monthly Grouping** | ≤ 2000 ms | **446.59 ms** | ✅ Pass | Grouped into monthly sections |
+| **Virtual Row Construction** | ≤ 50 ms | **0.23 ms** | ✅ Pass | 3,363 virtual rows generated for 6 columns |
+| **Search Filter Query (full-text name)** | ≤ 100 ms | **1.74 ms** | ✅ Pass | Sub-2ms instant search response |
+| **Client Memory Footprint (Heap)** | ≤ 150 MB | **18.66 MB** | ✅ Pass | Highly compact manifest representation |
+
+---
+
+## 5. Large Payload Streaming Benchmark (300 MB)
+
+Measured on development test machine using `packages/crypto/src/large_roundtrip.test.ts`:
+
+| Benchmark Metric | Target Budget | Measured Result | Status | Notes |
+|---|---|---|---|---|
+| **300 MB AES-GCM Encrypt & Decrypt** | ≤ 5000 ms | **469 ms** | ✅ Pass | 19 chunks (16 MiB chunk size) |
+| **End-to-End SHA-256 Integrity** | 100% Match | **Match (Identical)** | ✅ Pass | Byte-for-byte verified |
+| **Memory Heap Delta (Streaming Boundedness)** | ≤ 150 MB | **< 45 MB** | ✅ Pass | Streaming chunk-by-chunk without full buffer accumulation |
+

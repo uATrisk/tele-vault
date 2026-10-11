@@ -516,4 +516,98 @@ describe('Cloudflare Worker & Telegram Proxy (Layer B Tests)', () => {
     // Sanitize check verifies internal config
     expect((client as any).baseUrl).toBe('https://api.telegram.org');
   });
+
+  // --- Telegram Sees Nothing Sentinel Test (PROJECT_BRIEF Section 11 & SEC-04) ---
+  it('"Telegram sees nothing" sentinel test: 0 plaintexts, 0 filenames, 0 captions in Telegram & D1', async () => {
+    const { encryptChunk, hexToBytes } = await import('@televault/crypto');
+
+    const SENTINEL_CONTENT = 'TOP_SECRET_SENTINEL_CONTENT_DO_NOT_LEAK_PLAINTEXT_8934712';
+    const SENTINEL_FILENAME = 'passwords_and_keys_sentinel.txt';
+    const uploadId = 'upload_sentinel_test';
+    const dummyFileId = hexToBytes('99887766554433221100aabbccddeeff');
+
+    const key = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      true,
+      ['encrypt', 'decrypt']
+    );
+
+    // 1. Client encrypts sentinel chunk (16 KB payload embedding sentinel)
+    const plainBytes = new Uint8Array(16384);
+    plainBytes.set(new TextEncoder().encode(SENTINEL_CONTENT), 0);
+    // Fill remainder with arbitrary plaintext pattern
+    for (let i = SENTINEL_CONTENT.length; i < plainBytes.length; i++) {
+      plainBytes[i] = (i * 31 + 7) & 0xff;
+    }
+    const encryptedChunk = await encryptChunk(key, dummyFileId, 0, 1, plainBytes);
+
+    // 2. Upload chunk via Worker
+    const uploadReq = makeRequest('/api/chunks', 'POST', encryptedChunk, {
+      'X-Upload-Id': uploadId,
+      'X-Chunk-Index': '0'
+    });
+    const uploadRes = await worker.fetch(uploadReq, env);
+    expect(uploadRes.status).toBe(200);
+    const uploadData = (await uploadRes.json()) as any;
+
+    // 3. Commit item
+    const commitReq = makeRequest('/api/items', 'POST', {
+      id: 'sentinel_item_id_01',
+      manifest: 'manifest_ciphertext_hex_dummy',
+      chunks: [
+        {
+          idx: 0,
+          messageId: uploadData.messageId,
+          fileId: uploadData.fileId,
+          size: encryptedChunk.byteLength
+        }
+      ],
+      sizeBytes: plainBytes.byteLength,
+      chunkCount: 1,
+      uploadId
+    });
+    const commitRes = await worker.fetch(commitReq, env);
+    expect(commitRes.status).toBe(200);
+
+    // 4. Assert: Inspect every message and file stored in Mock Telegram
+    const inspectRes = await fetch(`${telegramBaseUrl}/test/inspect`);
+    const inspectData = (await inspectRes.json()) as any;
+    expect(inspectData.files.length).toBeGreaterThanOrEqual(1);
+
+    for (const f of inspectData.files) {
+      // No captions
+      expect(f.caption).toBeFalsy();
+
+      // Anonymous random .bin filenames only
+      expect(f.file_name).toMatch(/^[0-9a-f-]{36}\.bin$/);
+
+      // Raw Telegram file content must not contain sentinel content or filename
+      const rawText = Buffer.from(f.content_base64, 'base64').toString('utf8');
+      expect(rawText).not.toContain(SENTINEL_CONTENT);
+      expect(rawText).not.toContain(SENTINEL_FILENAME);
+
+      // Shannon entropy check on stored chunks: must exceed 7.0 bits/byte
+      const buf = Buffer.from(f.content_base64, 'base64');
+      const freqs = new Map<number, number>();
+      for (const byte of buf) {
+        freqs.set(byte, (freqs.get(byte) || 0) + 1);
+      }
+      let entropy = 0;
+      for (const count of freqs.values()) {
+        const p = count / buf.length;
+        entropy -= p * Math.log2(p);
+      }
+      expect(entropy).toBeGreaterThan(7.0);
+    }
+
+    // 5. Assert: Scan all rows across all tables in D1
+    const tables = ['items', 'chunks', 'pending_chunks', 'vault', 'meta'];
+    for (const table of tables) {
+      const rows = await db.prepare(`SELECT * FROM ${table}`).all();
+      const rowsJson = JSON.stringify(rows.results);
+      expect(rowsJson).not.toContain(SENTINEL_CONTENT);
+      expect(rowsJson).not.toContain(SENTINEL_FILENAME);
+    }
+  });
 });
+
