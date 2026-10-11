@@ -18,6 +18,7 @@ import { IconButton } from './ui/IconButton';
 import { formatBytes } from '../utils/folderTree';
 import { getFileTypeMeta } from '../utils/fileType';
 import { processMediaFile } from '../upload/media';
+import { verifyLibraryIntegrity, IntegrityResult } from '../utils/integrity';
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -200,6 +201,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } finally {
       setRebuildingThumbs(false);
       setRebuildProgress(null);
+    }
+  };
+
+  // Verify integrity state & handler (Section 10.3 / 3.2)
+  const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
+  const [integrityProgress, setIntegrityProgress] = useState<{ checked: number; total: number; currentName: string } | null>(null);
+  const [integrityResult, setIntegrityResult] = useState<IntegrityResult | null>(null);
+
+  const handleVerifyIntegrity = async () => {
+    setVerifyingIntegrity(true);
+    setIntegrityResult(null);
+    setIntegrityProgress(null);
+
+    try {
+      const items = allItems || [];
+      if (items.length === 0) {
+        setIntegrityResult({ totalChecked: 0, cleanCount: 0, corruptCount: 0, issues: [] });
+        return;
+      }
+
+      // Query thumbs for all items in batches of 50
+      const thumbsMap: Record<string, string> = {};
+      for (let i = 0; i < items.length; i += 50) {
+        const slice = items.slice(i, i + 50);
+        const thumbs = await api.getThumbs(slice.map((s) => s.id));
+        Object.assign(thumbsMap, thumbs);
+      }
+
+      const effectiveThumbKey = thumbKey || (await deriveSubkey(masterKey, 'thumb'));
+      const report = await verifyLibraryIntegrity(
+        items,
+        effectiveThumbKey,
+        thumbsMap,
+        (checked, total, currentName) => {
+          setIntegrityProgress({ checked, total, currentName });
+        }
+      );
+      setIntegrityResult(report);
+    } catch (err: any) {
+      console.error('Integrity check error:', err);
+    } finally {
+      setVerifyingIntegrity(false);
     }
   };
 
@@ -635,6 +678,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="text-xs font-medium cursor-pointer"
                     >
                       {rebuildingThumbs ? 'Rebuilding...' : 'Rebuild missing thumbnails'}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 4. Verify Library Integrity (PROJECT_BRIEF 10.3 / 3.2) */}
+                <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                  <div className="max-w-md">
+                    <h3 className="text-[14px] font-medium text-text-primary">Library integrity</h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
+                      Scans every stored item manifest, verifies chunk sizes, checks SHA-256 hashes, and tests thumbnail decryption.
+                    </p>
+                    {verifyingIntegrity && integrityProgress && (
+                      <div className="mt-2.5 space-y-1.5 animate-in fade-in">
+                        <div className="flex items-center justify-between text-[11px] text-text-secondary">
+                          <span className="truncate max-w-[200px]">{integrityProgress.currentName}</span>
+                          <span>{Math.round((integrityProgress.checked / integrityProgress.total) * 100)}% ({integrityProgress.checked}/{integrityProgress.total})</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-surface-hover rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-accent transition-all duration-150"
+                            style={{ width: `${Math.round((integrityProgress.checked / integrityProgress.total) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {integrityResult && (
+                      <div className="mt-2.5 space-y-1 animate-in fade-in">
+                        {integrityResult.corruptCount === 0 ? (
+                          <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                            <Icon name="check_circle" size={14} />
+                            All {integrityResult.totalChecked} items verified clean. No corruption detected.
+                          </p>
+                        ) : (
+                          <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/20 text-danger text-xs space-y-1.5">
+                            <div className="flex items-center gap-1.5 font-medium">
+                              <Icon name="warning" size={14} className="shrink-0" />
+                              <span>{integrityResult.corruptCount} corrupted item(s) found ({integrityResult.cleanCount} clean)</span>
+                            </div>
+                            <ul className="text-[11px] list-disc list-inside space-y-0.5 text-danger/90">
+                              {integrityResult.issues.slice(0, 5).map((iss, i) => (
+                                <li key={i} className="truncate">
+                                  <strong>{iss.name}</strong>: {iss.error}
+                                </li>
+                              ))}
+                              {integrityResult.issues.length > 5 && (
+                                <li>...and {integrityResult.issues.length - 5} more</li>
+                              )}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleVerifyIntegrity}
+                      disabled={verifyingIntegrity}
+                      icon={verifyingIntegrity ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
+                      className="text-xs font-medium cursor-pointer"
+                    >
+                      {verifyingIntegrity ? 'Verifying...' : 'Verify integrity'}
                     </Button>
                   </div>
                 </div>
