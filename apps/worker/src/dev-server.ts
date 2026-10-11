@@ -29,17 +29,17 @@ const port = Number(process.env.PORT) || 8787;
 const dbPath = process.env.DB_FILE || path.resolve(process.cwd(), '.local-dev.sqlite');
 const db = createMockD1Database(dbPath);
 
-const botToken = process.env.TELEGRAM_BOT_TOKEN || '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ';
-const isMock = botToken.startsWith('123456789:');
+const useRealTelegram = process.env.USE_REAL_TELEGRAM === 'true';
+const isMock = !useRealTelegram;
 
 const env: Env = {
   DB: db,
-  TELEGRAM_BOT_TOKEN: botToken,
-  TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID || '-1001234567890',
+  TELEGRAM_BOT_TOKEN: isMock ? '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ' : (process.env.TELEGRAM_BOT_TOKEN || '123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ'),
+  TELEGRAM_CHAT_ID: isMock ? '-1001234567890' : (process.env.TELEGRAM_CHAT_ID || '-1001234567890'),
   ACCESS_TOKEN: process.env.ACCESS_TOKEN || 'test_access_token_min_32_chars_long_xyz',
   SESSION_SECRET: process.env.SESSION_SECRET || 'test_session_secret_min_32_characters_hmac',
   ENVIRONMENT: 'dev',
-  TELEGRAM_API_BASE: process.env.TELEGRAM_API_BASE || (isMock ? 'http://127.0.0.1:8788' : undefined)
+  TELEGRAM_API_BASE: isMock ? 'http://127.0.0.1:8788' : process.env.TELEGRAM_API_BASE
 };
 
 serve(

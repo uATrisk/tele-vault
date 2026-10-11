@@ -88,6 +88,26 @@ export async function runDeployCLI() {
   console.log('\nStep 5: Deploying Cloudflare Worker and static assets...');
   execSync('npx wrangler deploy', { stdio: 'inherit', cwd: workerDir });
 
+  // 6. Post-deploy CSP & Security Headers Verification (SEC-02)
+  console.log('\nStep 6: Verifying security headers and CSP on deployed root (GET /)...');
+  const targetUrl = process.env.DEPLOYED_URL || 'https://televault.dc-78b7430f.workers.dev';
+  try {
+    const rawHeaders = execSync(`curl -sI "${targetUrl}/"`, { encoding: 'utf8' });
+    const lower = rawHeaders.toLowerCase();
+    if (!lower.includes('content-security-policy')) {
+      console.error('❌ POST-DEPLOY CHECK FAILED: Content-Security-Policy header is missing on deployed root URL!');
+      process.exit(1);
+    }
+    if (!lower.includes('x-frame-options') || !lower.includes('x-content-type-options')) {
+      console.error('❌ POST-DEPLOY CHECK FAILED: Required security headers missing on deployed root URL!');
+      process.exit(1);
+    }
+    console.log('✅ Deployed root verified: Content-Security-Policy and security headers are active.\n');
+  } catch (err: any) {
+    console.error('❌ Post-deploy curl verification failed:', err.message);
+    process.exit(1);
+  }
+
   console.log('\n============================================');
   console.log('🎉 DEPLOYMENT COMPLETE!');
   console.log('Your private TeleVault instance is now live on Cloudflare Workers Free Tier!');

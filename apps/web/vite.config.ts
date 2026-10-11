@@ -21,6 +21,14 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    headers: {
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      'X-Frame-Options': 'DENY',
+      'X-XSS-Protection': '0',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
+    },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8787',

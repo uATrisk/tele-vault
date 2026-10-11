@@ -45,6 +45,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
+  const mediaBlobRef = useRef<Blob | null>(null);
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
@@ -89,6 +90,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
 
         const blob = new Blob([fullBuffer], { type: item.mime });
+        mediaBlobRef.current = blob;
         objectUrl = URL.createObjectURL(blob);
         if (active) {
           setMediaUrl(objectUrl);
@@ -107,6 +109,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
     return () => {
       active = false;
+      mediaBlobRef.current = null;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [item.id, masterKey, meta.previewable]);
@@ -130,7 +133,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const handleDownload = useCallback(async () => {
     try {
       let downloadBlob: Blob;
-      if (mediaUrl) {
+      if (mediaBlobRef.current) {
+        downloadBlob = mediaBlobRef.current;
+      } else if (mediaUrl) {
         const res = await fetch(mediaUrl);
         downloadBlob = await res.blob();
       } else {
