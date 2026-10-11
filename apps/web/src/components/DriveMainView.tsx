@@ -324,7 +324,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 bg-[#EDF2FA] dark:bg-[#1E1F20] border-b border-divider/40 text-xs text-text-secondary shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Icon name="info" size={16} className="text-accent shrink-0" />
-            <span className="truncate">Items in trash will be deleted forever after 30 days.</span>
+            <span className="truncate">Items stay in trash until you delete them forever.</span>
           </div>
           {totalItemsCount > 0 && (
             <button
