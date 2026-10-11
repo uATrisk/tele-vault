@@ -108,4 +108,87 @@ describe("Phase 2.3: Rebuild Missing Thumbnails (POST /api/thumbs)", () => {
     const afterData = (await resAfter.json()) as any;
     expect(afterData.thumbs["item_photo_1"]).toBe("aabbccddeeff1122334455");
   });
+
+  it("validates POST /api/thumbs/rebuild alias, itemId shape, hex format, and max size limit", async () => {
+    // 1. Invalid itemId shape (special chars/slashes)
+    const resBadShape = await worker.fetch(
+      new Request("http://localhost/api/thumbs/rebuild", {
+        method: "POST",
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          itemId: "bad/id/with/slashes",
+          bytes: "aabbcc",
+        }),
+      }),
+      env,
+    );
+    expect(resBadShape.status).toBe(400);
+    const badShapeData = (await resBadShape.json()) as any;
+    expect(badShapeData.error).toContain("Invalid itemId format");
+
+    // 2. Invalid hex characters
+    const resBadHex = await worker.fetch(
+      new Request("http://localhost/api/thumbs/rebuild", {
+        method: "POST",
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          itemId: "item_photo_1",
+          bytes: "this is not hex zzzz!",
+        }),
+      }),
+      env,
+    );
+    expect(resBadHex.status).toBe(400);
+    const badHexData = (await resBadHex.json()) as any;
+    expect(badHexData.error).toContain("Invalid bytes format");
+
+    // 3. Oversized payload (> 256 KiB / 524,288 hex chars)
+    const oversizedHex = "a".repeat(524290);
+    const resOversized = await worker.fetch(
+      new Request("http://localhost/api/thumbs/rebuild", {
+        method: "POST",
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          itemId: "item_photo_1",
+          bytes: oversizedHex,
+        }),
+      }),
+      env,
+    );
+    expect(resOversized.status).toBe(400);
+    const oversizedData = (await resOversized.json()) as any;
+    expect(oversizedData.error).toContain("exceeds maximum allowable size");
+
+    // 4. Valid POST /api/thumbs/rebuild succeeds
+    const resRebuildOk = await worker.fetch(
+      new Request("http://localhost/api/thumbs/rebuild", {
+        method: "POST",
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          itemId: "item_photo_1",
+          bytes: "0102030405060708090a",
+        }),
+      }),
+      env,
+    );
+    expect(resRebuildOk.status).toBe(200);
+    const rebuildData = (await resRebuildOk.json()) as any;
+    expect(rebuildData.ok).toBe(true);
+  });
 });

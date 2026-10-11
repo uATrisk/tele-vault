@@ -617,7 +617,7 @@ app.get("/api/thumbs", async (c) => {
   return c.json({ ok: true, thumbs: thumbMap });
 });
 
-app.post("/api/thumbs", async (c) => {
+const handleThumbUpload = async (c: any) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     itemId?: string;
     bytes?: string;
@@ -635,7 +635,39 @@ app.post("/api/thumbs", async (c) => {
     );
   }
 
-  // Validate item exists
+  // Validate itemId shape: max 64 alphanumeric / hyphen / underscore characters
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(body.itemId)) {
+    return c.json(
+      {
+        ok: false,
+        error:
+          "Invalid itemId format (must be 1-64 alphanumeric/dash/underscore)",
+      },
+      400,
+    );
+  }
+
+  // Validate bytes format: must be valid hex characters
+  if (!/^[0-9a-fA-F]+$/.test(body.bytes)) {
+    return c.json(
+      { ok: false, error: "Invalid bytes format (must be valid hexadecimal)" },
+      400,
+    );
+  }
+
+  // Validate size limit: max 256 KiB decoded = 524,288 hex characters
+  const MAX_THUMB_HEX_CHARS = 524288;
+  if (body.bytes.length > MAX_THUMB_HEX_CHARS) {
+    return c.json(
+      {
+        ok: false,
+        error: "Thumbnail exceeds maximum allowable size of 256 KiB",
+      },
+      400,
+    );
+  }
+
+  // Validate item exists in D1
   const itemRow = await c.env.DB.prepare("SELECT id FROM items WHERE id = ?")
     .bind(body.itemId)
     .first();
@@ -651,7 +683,10 @@ app.post("/api/thumbs", async (c) => {
     .run();
 
   return c.json({ ok: true });
-});
+};
+
+app.post("/api/thumbs", handleThumbUpload);
+app.post("/api/thumbs/rebuild", handleThumbUpload);
 
 // --- Stats & Doctor ---
 app.get("/api/stats", async (c) => {
