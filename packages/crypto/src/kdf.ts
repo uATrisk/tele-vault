@@ -75,7 +75,7 @@ export async function deriveRecoveryKEK(recoveryKeyBytes: Uint8Array): Promise<C
  */
 export async function importMasterKey(
   rawMK: Uint8Array,
-  extractable = false
+  _extractable = false
 ): Promise<CryptoKey> {
   if (rawMK.length !== 32) {
     throw new Error(`Master key must be exactly 32 bytes, got ${rawMK.length}`);
@@ -84,7 +84,7 @@ export async function importMasterKey(
     'raw',
     toBufferSource(rawMK),
     { name: 'HKDF' },
-    extractable,
+    false, // WebCrypto W3C spec: HKDF keys are never extractable
     ['deriveKey', 'deriveBits']
   );
 }

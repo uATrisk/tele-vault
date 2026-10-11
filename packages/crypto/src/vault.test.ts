@@ -3,7 +3,8 @@ import {
   createVault,
   unlockVault,
   unlockVaultWithRecoveryKey,
-  rewrapVault
+  rewrapVault,
+  changeVaultPassphrase
 } from './vault';
 import { deriveSubkey, normalizePassphrase } from './kdf';
 import { encryptChunk, decryptChunk } from './chunks';
@@ -123,5 +124,44 @@ describe('Vault Management & Key Lifecycle', () => {
     // Should unlock with decomposed representation
     const { masterKey } = await unlockVault(passDecomposed, header);
     expect(masterKey).toBeDefined();
+  });
+
+  it('changeVaultPassphrase requires correct current passphrase, unlocks with new passphrase, and preserves recovery key (BUG-01)', async () => {
+    const currentPass = 'initial-secure-passphrase-alpha';
+    const newPass = 'updated-secure-passphrase-beta';
+    const wrongCurrentPass = 'wrong-initial-passphrase';
+
+    const { header: initialHeader, recoveryKeyStr } = await createVault(
+      currentPass,
+      TEST_ITERS
+    );
+
+    // 1. Wrong current passphrase fails to change passphrase
+    await expect(
+      changeVaultPassphrase(wrongCurrentPass, newPass, initialHeader, TEST_ITERS)
+    ).rejects.toThrow(/Failed to unlock vault: invalid passphrase/);
+
+    // 2. Correct current passphrase succeeds and returns new header + non-extractable masterKey
+    const { header: newHeader, masterKey: newMK } = await changeVaultPassphrase(
+      currentPass,
+      newPass,
+      initialHeader,
+      TEST_ITERS
+    );
+
+    expect(newHeader.rev).toBe(2);
+    expect(newMK).toBeDefined();
+    expect(newMK.extractable).toBe(false);
+
+    // 3. Old passphrase fails to unlock new header
+    await expect(unlockVault(currentPass, newHeader)).rejects.toThrow(/Failed to unlock vault/);
+
+    // 4. New passphrase succeeds to unlock new header
+    const { masterKey: unlockedWithNew } = await unlockVault(newPass, newHeader);
+    expect(unlockedWithNew).toBeDefined();
+
+    // 5. Recovery key STILL decrypts and unlocks the master key after passphrase change!
+    const { masterKey: unlockedWithRK } = await unlockVaultWithRecoveryKey(recoveryKeyStr, newHeader);
+    expect(unlockedWithRK).toBeDefined();
   });
 });

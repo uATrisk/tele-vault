@@ -184,3 +184,26 @@ export async function rewrapVault(
     rev: currentHeader.rev + 1
   };
 }
+
+/**
+ * Changes the vault passphrase by requiring the current passphrase,
+ * decrypting the master key in memory, and re-wrapping it with a new passphrase.
+ * Preserves the recovery key wrapper and increments rev (BUG-01).
+ */
+export async function changeVaultPassphrase(
+  currentPassphrase: string,
+  newPassphrase: string,
+  currentHeader: VaultHeader,
+  iterations = 600_000
+): Promise<{ header: VaultHeader; masterKey: CryptoKey }> {
+  const { rawMasterKey } = await unlockVault(currentPassphrase, currentHeader, true);
+  if (!rawMasterKey) {
+    throw new Error('Failed to decrypt master key with current passphrase');
+  }
+
+  const newHeader = await rewrapVault(rawMasterKey, newPassphrase, currentHeader, iterations);
+  const masterKey = await importMasterKey(rawMasterKey, false);
+
+  return { header: newHeader, masterKey };
+}
+

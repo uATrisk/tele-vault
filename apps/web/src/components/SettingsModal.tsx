@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   VaultHeader,
   rewrapVault,
+  changeVaultPassphrase,
   ItemManifest,
   deriveSubkey,
   decryptChunk,
@@ -67,6 +68,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [clearedDeviceFeedback, setClearedDeviceFeedback] = useState(false);
 
   // Change passphrase state
+  const [currentPassphrase, setCurrentPassphrase] = useState('');
   const [newPassphrase, setNewPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
@@ -212,6 +214,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPassphraseError(null);
     setPassphraseSuccess(false);
 
+    if (!currentPassphrase) {
+      setPassphraseError('Current passphrase is required.');
+      return;
+    }
     if (newPassphrase.length < 14 && newPassphrase.trim().split(/\s+/).length < 5) {
       setPassphraseError('Passphrase must be at least 14 characters or 5 words.');
       return;
@@ -223,21 +229,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     setPassphraseLoading(true);
     try {
-      let rawMK: Uint8Array;
-      try {
-        const rawBuf = await crypto.subtle.exportKey('raw', masterKey);
-        rawMK = new Uint8Array(rawBuf);
-      } catch {
-        throw new Error('Active master key is non-extractable. Re-enter current passphrase to rewrap.');
-      }
+      const { header: updatedHeader } = await changeVaultPassphrase(
+        currentPassphrase,
+        newPassphrase,
+        header
+      );
 
-      const updatedHeader = await rewrapVault(rawMK, newPassphrase, header);
       const res = await api.rewrapVault(updatedHeader, header.rev);
       if (!res.ok) {
         throw new Error(res.error || 'Failed to update vault header on server');
       }
       onVaultUpdated({ ...updatedHeader, rev: res.rev || updatedHeader.rev + 1 });
       setPassphraseSuccess(true);
+      setCurrentPassphrase('');
       setNewPassphrase('');
       setConfirmPassphrase('');
     } catch (err: any) {
@@ -665,6 +669,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <form onSubmit={handleChangePassphrase} className="space-y-3.5 max-w-md">
                     <div className="space-y-1">
                       <label className="block text-[12px] font-medium text-text-secondary">
+                        Current Master Passphrase
+                      </label>
+                      <input
+                        type={showPassphrase ? 'text' : 'password'}
+                        value={currentPassphrase}
+                        onChange={(e) => setCurrentPassphrase(e.target.value)}
+                        placeholder="Enter your current passphrase"
+                        className="w-full bg-surface border border-divider/60 rounded-xl px-3.5 py-2 text-sm text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[12px] font-medium text-text-secondary">
                         New Master Passphrase
                       </label>
                       <div className="relative">
@@ -704,7 +721,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="submit"
                         variant="primary"
                         size="sm"
-                        disabled={passphraseLoading || !newPassphrase}
+                        disabled={passphraseLoading || !currentPassphrase || !newPassphrase}
                         icon={passphraseLoading ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
                         className="text-xs font-medium cursor-pointer"
                       >
