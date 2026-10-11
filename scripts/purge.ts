@@ -1,12 +1,66 @@
-// TeleVault Purge CLI: Wipes all test data from Telegram channel and resets Cloudflare D1
+// TeleVault Purge CLI: Wipes test data from Telegram channel and resets Cloudflare D1
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
+import * as readline from 'node:readline/promises';
+
+export interface PurgeSafetyCheck {
+  ok: boolean;
+  error?: string;
+}
+
+export function validatePurgeArgs(argv: string[]): PurgeSafetyCheck {
+  if (!argv.includes('--yes-delete-everything')) {
+    return {
+      ok: false,
+      error:
+        'Refusing to run without explicit confirmation flag.\nYou must pass --yes-delete-everything to execute a purge.'
+    };
+  }
+  return { ok: true };
+}
+
+export function validateTTY(isTTY: boolean): PurgeSafetyCheck {
+  if (!isTTY) {
+    return {
+      ok: false,
+      error:
+        'Refusing to run in non-interactive environment.\nPurge requires an interactive terminal (TTY) for manual confirmation.'
+    };
+  }
+  return { ok: true };
+}
+
+export function validateConfirmationInput(
+  input: string,
+  expectedChatId: string,
+  expectedTitle?: string
+): boolean {
+  const trimmed = input.trim();
+  if (!trimmed) return false;
+  if (trimmed === expectedChatId.trim()) return true;
+  if (expectedTitle && trimmed.toLowerCase() === expectedTitle.trim().toLowerCase()) return true;
+  return false;
+}
 
 export async function runPurgeCLI() {
   console.log('============================================');
   console.log('   TeleVault Purge & Reset Utility          ');
   console.log('============================================\n');
+
+  // Guard 1: Must pass --yes-delete-everything
+  const argCheck = validatePurgeArgs(process.argv);
+  if (!argCheck.ok) {
+    console.error(`❌ ${argCheck.error}\n`);
+    process.exit(1);
+  }
+
+  // Guard 2: Must be running in an interactive terminal
+  const ttyCheck = validateTTY(Boolean(process.stdin.isTTY && process.stdout.isTTY));
+  if (!ttyCheck.ok) {
+    console.error(`❌ ${ttyCheck.error}\n`);
+    process.exit(1);
+  }
 
   let botToken = process.env.TELEGRAM_BOT_TOKEN;
   let chatId = process.env.TELEGRAM_CHAT_ID;
@@ -25,7 +79,57 @@ export async function runPurgeCLI() {
     process.exit(1);
   }
 
-  console.log(`Target Telegram Channel ID: ${chatId}`);
+  // Fetch chat title if possible
+  let chatTitle = 'Unknown Channel';
+  try {
+    const chatInfo = await fetch(
+      `https://api.telegram.org/bot${botToken}/getChat?chat_id=${chatId}`
+    ).then((r) => r.json());
+    if (chatInfo.ok && chatInfo.result?.title) {
+      chatTitle = chatInfo.result.title;
+    }
+  } catch {
+    // best effort lookup
+  }
+
+  // Detailed destruction warning
+  console.log('⚠️  DANGER: DESTRUCTIVE ACTION REQUESTED');
+  console.log('────────────────────────────────────────────────────────');
+  console.log(`Target Telegram Channel ID : ${chatId}`);
+  console.log(`Target Channel Title      : "${chatTitle}"`);
+  console.log('────────────────────────────────────────────────────────');
+  console.log('This will PERMANENTLY delete:');
+  console.log('  1. All messages and pinned snapshot backups in Telegram channel');
+  console.log('  2. All items and folders in Cloudflare D1 (table: items)');
+  console.log('  3. All encrypted chunk references (tables: chunks, pending_chunks)');
+  console.log('  4. All encrypted thumbnails (table: thumbs)');
+  console.log('  5. All tombstone markers (table: tombstones)');
+  console.log('  6. All vault encryption salts & wrapped keys (table: vault)');
+  console.log('  7. Reset sequence counters in D1 (table: meta)');
+  console.log('────────────────────────────────────────────────────────');
+  console.log('⚠️  THIS OPERATION CANNOT BE UNDONE OR RECOVERED!\n');
+
+  // Guard 3: Interactive confirmation prompt requiring exact channel ID or title
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
+  });
+
+  const promptText =
+    chatTitle !== 'Unknown Channel'
+      ? `To confirm, type the exact Channel ID (${chatId}) or Title ("${chatTitle}"):\n> `
+      : `To confirm, type the exact Channel ID (${chatId}):\n> `;
+
+  const confirmation = await rl.question(promptText);
+  rl.close();
+
+  if (!validateConfirmationInput(confirmation, chatId, chatTitle !== 'Unknown Channel' ? chatTitle : undefined)) {
+    console.error('\n❌ Confirmation mismatch! Aborting purge. Nothing was deleted.\n');
+    process.exit(1);
+  }
+
+  console.log('\nConfirmation verified. Proceeding with purge...\n');
+
   console.log('Step 1: Unpinning all messages in Telegram channel...');
   try {
     await fetch(`https://api.telegram.org/bot${botToken}/unpinAllChatMessages?chat_id=${chatId}`).then((r) =>
@@ -33,7 +137,7 @@ export async function runPurgeCLI() {
     );
     console.log('✅ Unpinned all messages.');
   } catch (err: any) {
-    console.warn('⚠️ Could not unpin messages:', err.message);
+    console.warn('⚠️ Could not unpin messages:', err.message?.replace(botToken, '[REDACTED]'));
   }
 
   console.log('\nStep 2: Probing highest message ID in channel...');
