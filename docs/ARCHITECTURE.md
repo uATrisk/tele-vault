@@ -31,25 +31,40 @@ tele-vault/
 
 ### Upload Flow
 1. **User Selection:** User drops a photo or video into the Web SPA.
-2. **Client Thumbnail Generation:** Canvas draws a downsampled thumbnail (max 400px).
-3. **Client-Side Chunking:** If file > 20 MB, it is sliced into deterministic 20 MB chunks.
+2. **Client Thumbnail Generation:** Canvas draws a downsampled thumbnail (max 400px) and calculates ThumbHash.
+3. **Client-Side Chunking:** Files are sliced into deterministic 16 MiB chunks (`CHUNK_PLAIN = 16,777,216 bytes`).
 4. **Encryption (AES-256-GCM):**
-   - Each chunk is encrypted using a unique 12-byte random IV.
-   - The thumbnail is encrypted separately.
+   - Each chunk is encrypted with a unique 12-byte random IV and AAD binding to `fileId` and chunk index.
+   - The thumbnail is encrypted separately with the Thumbnail Subkey.
    - An encrypted manifest is generated containing file size, MIME type, hashes, and chunk metadata.
-5. **Worker Proxying:** Worker receives ciphertext blobs with `Content-Type: application/octet-stream`.
-6. **Telegram Dispatch:** Worker sends each chunk as a `.bin` document to the private Telegram channel using `sendDocument`.
-7. **D1 Recording:** D1 stores the mapping of encrypted file ID -> chunk Telegram message IDs. Telegram metadata contains only anonymous UUIDs.
+5. **Worker Proxying:** Worker validates `Content-Length` (< 17 MiB), `X-Upload-Id`, and `X-Chunk-Index` before receiving ciphertext.
+6. **Telegram Dispatch:** Worker sends each chunk as a random `.bin` document (`<uuid>.bin`) to the private Telegram channel using `sendDocument` with zero caption.
+7. **Pending Chunks & Atomic Commit:** D1 records pending chunks. When the client commits the file, pending chunks are moved to the `chunks` table and `seq_counter` is atomically incremented.
+8. **Cancellation:** If an upload is cancelled, `DELETE /api/uploads/:uploadId` purges the orphaned chunk messages from Telegram immediately.
 
 ### Playback & Lightbox Flow
-1. **Timeline Grid:** Fetches encrypted thumbnails from `/api/files/:id/thumbnail`. Decrypted in memory using thumbnail subkey.
-2. **Media Playback:** When clicked, the Web SPA downloads chunks in parallel or streaming sequence via `/api/files/:id/chunks/:index`.
-3. **Decryption & Blob URL:** Browser decrypts chunks with WebCrypto AES-256-GCM, concatenates into a `Blob`, and creates an object URL (`blob:http...`) for the `<video>` or `<img>` element.
+1. **Timeline Grid:** Fetches encrypted thumbnails in batches from `/api/thumbs`. Decrypted in memory using thumbnail subkey, cached in IndexedDB with LRU eviction.
+2. **Media Playback:** When clicked, the Web SPA downloads chunks via `/api/chunks/:fileId`. Worker confirms chunk existence in D1 before querying Telegram.
+3. **Decryption & Streaming:** Browser decrypts chunks with WebCrypto AES-256-GCM. Single files write to disk chunk-by-chunk via `showSaveFilePicker`; large video previews show warnings to conserve memory on mobile.
+4. **Secure Blob URLs:** Object URLs are created strictly with safe MIME types. Untrusted types (SVG, HTML, XML, JS) are never executed as documents.
 
 ---
 
-## 3. Storage Hierarchy
+## 3. Storage & Database Architecture
 
 - **Local IndexedDB / Memory:** Master Key, active session token, salt, and ephemeral cached decrypts.
-- **Cloudflare D1:** Encrypted file headers, chunk maps, upload state machines, and snapshot history.
+- **Cloudflare D1 (Additive Migrations):**
+  - `0000_init.sql`: Core tables (`vault`, `items`, `chunks`, `pending_chunks`, `thumbs`, `tombstones`, `meta`).
+  - `0001_snapshot_meta.sql`: Adds metadata columns for snapshot tracking.
+  - `0002_rate_limits.sql`: D1-backed rate limiting counter table for login and API gating.
+  - `0003_chunk_sizes.sql`: Schema tracking for exact chunk sizes.
 - **Telegram Channel:** Unbounded blob storage. All messages are non-captioned binary files named `<uuid>.bin`.
+
+---
+
+## 4. Background Tasks & Automated Maintenance
+
+- **Direct Scheduled Cron:** Cloudflare Cron Trigger triggers snapshot creation when `seq_counter` has advanced since the last backup. Older snapshot messages in Telegram are deleted, keeping the channel clean.
+- **Pending Chunk Garbage Collection:** Background jobs clean up uncommitted chunks from aborted sessions after 24 hours.
+- **Security Headers & PWA:** Full CSP and security headers served on static assets via `_headers` and API responses. Minimal PWA manifest enables standalone mobile installation.
+

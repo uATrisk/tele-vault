@@ -1,0 +1,119 @@
+# TeleVault Live Smoke & Production Testing Guide
+
+This guide outlines the exact, step-by-step procedures for the repository owner to perform post-deployment verification on the live production environment.
+
+---
+
+## 1. Prerequisites
+
+Before running the smoke tests, ensure that:
+1. Production Cloudflare Worker and D1 migrations are deployed (`npm run deploy`).
+2. `.dev.vars` or production environment contains:
+   - `TELEGRAM_BOT_TOKEN`: Valid Bot API token from `@BotFather`.
+   - `TELEGRAM_CHAT_ID`: Private Telegram channel ID (starts with `-100`).
+   - `ACCESS_TOKEN`: Minimum 32-character bearer token.
+   - `SESSION_SECRET`: Minimum 32-character HMAC key.
+
+---
+
+## 2. Automated Live Smoke Test (`npm run live-smoke`)
+
+The live smoke script tests the live Telegram Bot API connection using ephemeral test vaults and automatically cleans up every message created.
+
+Run the script from the project root:
+```bash
+npm run live-smoke
+```
+
+### What It Tests:
+1. **Telegram Channel Diagnostics (`runDoctor`)**:
+   - Confirms channel is private (no public username).
+   - Confirms bot is administrator with post/delete rights.
+   - Confirms member count is strictly $\le 2$ (Owner + Bot).
+2. **Ephemeral Encryption Round-Trip**:
+   - Creates an in-memory ephemeral vault.
+   - Derives a per-file key via HKDF.
+   - Encrypts a test payload via AES-256-GCM.
+3. **Small Chunk Upload & Download**:
+   - Sends anonymous UUID `.bin` chunk to Telegram.
+   - Downloads chunk from Telegram via file streaming.
+   - Decrypts and verifies byte-for-byte.
+   - Deletes test message immediately.
+4. **15 MiB Single-Chunk Stress Test**:
+   - Uploads a 15 MiB encrypted chunk.
+   - Downloads and verifies SHA-256 hash.
+   - Verifies Telegram does not hit file size limit (capped at 20 MB).
+   - Cleans up message.
+5. **40 MB Multi-Chunk Stream Test**:
+   - Slices a 40 MB payload across 3 chunks (16 MiB, 16 MiB, 8 MiB).
+   - Uploads all 3 chunks with random filenames.
+   - Streams downloads, decrypts chunk-by-chunk, and verifies full SHA-256 checksum.
+   - Deletes all 3 Telegram messages.
+
+---
+
+## 3. Manual Live Testing on Deployed Site (~40 MB File)
+
+After `npm run live-smoke` passes:
+
+1. **Log in to Deployed URL**:
+   - Navigate to your production URL (e.g. `https://televault.<your-domain>.workers.dev`).
+   - Log in using your `ACCESS_TOKEN`.
+   - If setting up for the first time, complete the setup wizard and record your recovery key.
+   - If already initialized, enter your passphrase to unlock.
+
+2. **Upload a ~40 MB Test File**:
+   - Drag and drop or browse to select a ~40 MB file (e.g. a short 1080p/4K video or large PDF/ZIP).
+   - Observe upload progress bar: 3 chunks uploaded sequentially (16 MiB, 16 MiB, 8 MiB).
+   - Confirm completion notification: "Upload complete".
+
+3. **Verify Playback / Download**:
+   - Click the file card to view details / preview in Lightbox.
+   - Click **Download** button and verify the downloaded file opens correctly.
+
+4. **Delete and Clean Up**:
+   - Right-click or open file menu -> select **Move to Trash**.
+   - Navigate to **Trash** in the sidebar.
+   - Click **Delete forever** on the test file.
+   - Confirm the message is purged from Telegram and D1.
+
+5. **Trigger Snapshot**:
+   - Open **Settings** modal.
+   - Click **Create Snapshot Now** (or verify last snapshot date under Backup & Recovery).
+
+---
+
+## 4. Failure Modes to Watch For
+
+| Error Code / Symptom | Root Cause | Solution |
+|---|---|---|
+| **Cloudflare Error 1102 (Worker Exceeded CPU Limit)** | Free-tier Cloudflare Workers have a 50ms CPU limit. AES-GCM streaming or large chunk handling in worker exceeded CPU. | Follow Fallback Plan below to reduce `CHUNK_PLAIN`. |
+| **HTTP 413 Payload Too Large** | Request body exceeded Worker or Cloudflare request limits. | Ensure chunks do not exceed 17 MiB. |
+| **HTTP 502 / 504 from Telegram** | Telegram Bot API timeout or network hiccup. | Handled automatically by retry loop with exponential backoff. |
+| **HTTP 429 Too Many Requests** | Telegram rate limit hit. | Worker respects `retry_after` parameter. |
+
+---
+
+## 5. Fallback Plan (If Worker Hits CPU Limits)
+
+If the Cloudflare Worker hits error 1102 on large chunks:
+
+1. **Step 1: Reduce Chunk Size to 8 MiB**:
+   - Edit `packages/crypto/src/chunks.ts`:
+     ```ts
+     export const CHUNK_PLAIN = 8 * 1024 * 1024; // 8 MiB
+     ```
+   - Rebuild and run tests:
+     ```bash
+     npm run test
+     npm run test:e2e
+     ```
+   - Deploy: `npm run deploy`
+   - Re-run `npm run live-smoke`.
+
+2. **Step 2: Reduce Chunk Size to 4 MiB (if 8 MiB still fails)**:
+   - Edit `packages/crypto/src/chunks.ts`:
+     ```ts
+     export const CHUNK_PLAIN = 4 * 1024 * 1024; // 4 MiB
+     ```
+   - Re-test and redeploy.

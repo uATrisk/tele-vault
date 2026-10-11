@@ -257,7 +257,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 
 #### `POST /api/snapshot`
 - **Auth:** Required
-- **Purpose:** Manually triggers a disaster recovery backup. Packs all current item manifests into a snapshot part, uploads to Telegram, and pins the snapshot head document in the channel.
+- **Purpose:** Manually triggers a disaster recovery backup. Packs all current item manifests and chunk records into a snapshot container v2, uploads to Telegram, and pins the snapshot head document in the channel. Records `last_snapshot_at` and `last_snapshot_seq` in `meta`.
 - **Response:**
   ```json
   {
@@ -266,3 +266,50 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
     "partFileId": "BAACAg..."
   }
   ```
+
+---
+
+### 2.7 Upload Cancellation & Disaster Recovery Endpoints
+
+#### `DELETE /api/uploads/:uploadId`
+- **Auth:** Required
+- **Purpose:** Cancels an in-progress or aborted upload. Queries all `pending_chunks` matching `upload_id`, deletes the orphaned chunk messages from Telegram, and purges the pending records from D1.
+- **Response:** `200 OK` `{ "ok": true, "deletedCount": 2 }`
+
+#### `POST /api/restore`
+- **Auth:** Required
+- **Purpose:** Disaster recovery restoration endpoint. Strictly gated to run only when the database is completely empty (no existing vault or items), unless `force: true` is explicitly provided. Restores vault header, items, chunks, and advances `seq_counter`.
+- **Request Body:**
+  ```json
+  {
+    "snapshot": {
+      "version": 2,
+      "timestamp": 1728560000000,
+      "vault": { ... },
+      "items": [ ... ],
+      "chunks": [ ... ]
+    },
+    "force": false
+  }
+  ```
+- **Response:** `200 OK` `{ "ok": true, "restoredItems": 15, "restoredChunks": 18, "maxSeq": 20 }`
+
+#### `POST /api/repair/chunks`
+- **Auth:** Required
+- **Purpose:** Reconstructs chunk table records for legacy v1 snapshots or items missing chunk metadata. Client supplies decrypted manifest chunk descriptors (`messageId`, `fileId`, `size`).
+- **Request Body:**
+  ```json
+  {
+    "item_id": "16-byte-hex",
+    "chunks": [
+      { "idx": 0, "messageId": 1234, "fileId": "BAACAg...", "size": 16777244 }
+    ]
+  }
+  ```
+- **Response:** `200 OK` `{ "ok": true, "repaired": 1 }`
+
+#### `POST /api/thumbs/rebuild`
+- **Auth:** Required
+- **Purpose:** Scans the library for visual items missing thumbnail blobs in D1 and returns their IDs so the client can download, decrypt, and re-upload fresh ThumbHash placeholders and thumbnails.
+- **Response:** `200 OK` `{ "ok": true, "missingThumbIds": ["id1", "id2"], "count": 2 }`
+

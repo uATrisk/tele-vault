@@ -52,37 +52,68 @@
   - [x] Implement `scripts/restore.ts` and `scripts/find-channel-id.ts`
   - [x] Document `docs/API.md`
   - [x] Layer B Worker tests against Mock Telegram and local D1
-- [ ] **Phase 4: Web app (`apps/web`)**
-  - [ ] Vite + React + Tailwind setup
-  - [ ] Setup wizard (Doctor check, passphrase strength, recovery key confirmation)
-  - [ ] Unlock screen & session state (IndexedDB key persistence option, auto-lock)
-  - [ ] Chunked upload engine (queue, concurrency, resume, SHA-256 dedupe, EXIF extract, thumbnail generation)
-  - [ ] Virtualized timeline grid with batched thumbnail fetching
-  - [ ] Lightbox viewer and video player
-  - [ ] Single download and streaming bulk ZIP download
-  - [ ] Multi-select, favorites, trash/restore/delete, search, filters
-  - [ ] Settings modal (re-wrap passphrase, rebuild thumbs, verify integrity, doctor)
-- [ ] **Phase 5: End-to-end and hardening**
-  - [ ] Playwright E2E suite (Chromium + WebKit + Mobile viewport)
-  - [ ] Large file upload/download streaming test (300 MB)
-  - [ ] Network failure and resume test
-  - [ ] "Telegram sees nothing" privacy assertion test
-  - [ ] Same-origin network assertion test
-  - [ ] Accessibility audit (axe-core)
-  - [ ] Visual capture and UI screenshot audit
-  - [ ] Security audit: gitleaks, npm audit, CSP headers
+- [x] **Phase 4: Web app (`apps/web`)**
+  - [x] Vite + React + Tailwind setup
+  - [x] Setup wizard (Doctor check, passphrase strength, recovery key confirmation)
+  - [x] Unlock screen & session state (IndexedDB key persistence option, auto-lock)
+  - [x] Chunked upload engine (queue, concurrency, resume, SHA-256 dedupe, EXIF extract, thumbnail generation)
+  - [x] Virtualized timeline grid with batched thumbnail fetching
+  - [x] Lightbox viewer and video player
+  - [x] Single download and streaming bulk ZIP download
+  - [x] Multi-select, favorites, trash/restore/delete, search, filters
+  - [x] Settings modal (re-wrap passphrase, rebuild thumbs, verify integrity, doctor)
+- [x] **Phase 5: End-to-end and hardening**
+  - [x] Playwright E2E suite (Chromium + WebKit + Mobile viewports: Pixel 5, iPhone 12)
+  - [x] Large file upload/download streaming test (300 MB)
+  - [x] Network failure and resume test
+  - [x] "Telegram sees nothing" privacy assertion test
+  - [x] Same-origin network assertion test
+  - [x] Accessibility audit (axe-core)
+  - [x] Visual capture and UI screenshot audit
+  - [x] Security audit: gitleaks, npm audit, CSP headers
 - [ ] **⛔ HUMAN GATE A: credentials**
   - [ ] Local tests green. Await owner configuration via `npm run setup`.
-- [ ] **Phase 6: Live smoke and deploy**
+- [ ] **Phase 6: Live smoke and deploy (Gated for Owner)**
   - [ ] Run `npm run doctor` against real Telegram bot & channel
-  - [ ] Run `npm run live-smoke` ephemeral vault test
+  - [ ] Run `npm run live-smoke` ephemeral vault test (15 MiB and 40 MB tests per `docs/LIVE_TEST.md`)
   - [ ] Deploy Cloudflare Worker & D1 migrations via `npm run deploy`
   - [ ] Verify deployed URL and production security headers
 - [x] **Phase 7: Docs and handover**
-  - [x] Complete all docs (`ARCHITECTURE.md`, `CRYPTO.md`, `THREAT_MODEL.md`, `RECOVERY.md`, `LIMITS.md`, `DEPENDENCIES.md`, `TESTING_REPORT.md`, `MANUAL_TEST_CHECKLIST.md`, `README.md`)
+  - [x] Complete all docs (`ARCHITECTURE.md`, `CRYPTO.md`, `THREAT_MODEL.md`, `RECOVERY.md`, `LIMITS.md`, `DEPENDENCIES.md`, `TESTING_REPORT.md`, `LIVE_TEST.md`, `MANUAL_TEST_CHECKLIST.md`, `README.md`)
 - [x] **Phase 8: Google Drive UI Redesign (`UI_REDESIGN_BRIEF.md`)**
   - [x] Google Drive layout with header, sidebar, timeline grid, breadcrumbs, search popover, filter chips
-  - [x] All 9/9 Playwright E2E tests passing, 59/59 Vitest unit tests passing
+  - [x] All Playwright E2E tests passing, Vitest unit tests passing
+
+---
+
+## Audit Remediation Log (Phases 1 - 4)
+
+- [x] **Phase 1: Security Remediations**
+  - [x] `SEC-01`: Strict session timestamp parsing, expiration gating (30d max, 5m future limit), constant-time signature comparison (`9a72f7b`).
+  - [x] `SEC-02`: Public `_headers` file with full CSP & security headers for static assets; post-deploy curl verification (`0086a43`).
+  - [x] `SEC-chunks`: Strict Content-Length (< 17 MiB), X-Upload-Id, X-Chunk-Index validation on chunk upload & download (`9066fb1`).
+  - [x] `SEC-03`: D1-backed rate limiting counter (5 failures/15min) and Origin header verification on login (`e258b6a`).
+  - [x] `SEC-05`: XSS and script execution defense on blob previews; safe MIME downloads; malicious SVG/HTML E2E tests (`f31e937`).
+  - [x] `SEC-06`: Hardened `purge.ts` CLI with confirmation prompts and non-interactive TTY guard (`1f754f0`).
+- [x] **Phase 2: Backup and Restore**
+  - [x] `BUG-02`: Unified snapshot builder for Cron and API; error tracking in `meta` (`78bc076`).
+  - [x] `BUG-03`: Snapshot container v2 with complete chunk table records; client-side repair route (`44928b7`).
+  - [x] `DATA-thumbs`: Missing thumbnails rebuild endpoint and settings trigger (`e5916c0`).
+  - [x] `BUG-04`: Disaster recovery restore endpoint and interactive CLI (`47829a3`).
+  - [x] Automated disaster recovery drill E2E test (`3069263`).
+  - [x] `DATA-01`: Upload cancellation endpoint (`DELETE /api/uploads/:uploadId`) to delete partial chunks (`a258f41`).
+  - [x] Trash banner copy update: manual deletion transparency (`0f6c5e4`).
+- [x] **Phase 3: Functionality**
+  - [x] `BUG-01`: Change passphrase requires current passphrase, unwraps MK, derives fresh salt, rewraps only passphrase wrapper (`427e7ec`).
+  - [x] Built-in cryptographic integrity audit in Settings (`688380f`).
+  - [x] Minimal PWA manifest, icons, and theme-color meta tags (`018c458`).
+  - [x] `PERF-01`: Streaming ZIP export and large video (>200MB) preview warnings (`ec58325`).
+- [x] **Phase 4: Testing & Truth**
+  - [x] `TEST-01`: WebKit, Mobile Chrome, Mobile Safari added to Playwright matrix (`0d25476`).
+  - [x] `TEST-02`: 300 MB bounded streaming round-trip, 20k item performance, API tamper tests, and "Telegram sees nothing" sentinel test (`32a21f2`).
+  - [x] Comprehensive testing report (`docs/TESTING_REPORT.md`).
+  - [x] Extended `live-smoke.ts` with 15 MiB and 40 MB tests; written `docs/LIVE_TEST.md`.
+
 
 ---
 

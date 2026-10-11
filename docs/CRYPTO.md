@@ -79,3 +79,54 @@ export interface ItemManifest {
 - Cloudflare and Telegram only observe random hex IDs (`id: "16-byte-hex"`).
 - Legacy v1 manifests without `kind` or `parentId` are transparently normalized to `kind: 'file'`, `parentId: null`, and `starred: false` on client-side decryption.
 
+---
+
+## 5. Passphrase Rewrapping (BUG-01)
+
+When the user changes their passphrase in Settings:
+1. **Current Passphrase Required:** The user must enter their current passphrase, new passphrase, and confirmation.
+2. **Key Derivation & Unwrapping:**
+   - KEK (`Key Encryption Key`) is derived from the *current* passphrase using the existing vault salt (`PBKDF2`, 600,000 iterations).
+   - The raw 256-bit Master Key is unwrapped from `passphrase_wrapper`.
+3. **Fresh Salt & Rewrapping:**
+   - A fresh 32-byte cryptographic salt is generated via `crypto.getRandomValues`.
+   - A new KEK is derived from the *new* passphrase.
+   - The Master Key is rewrapped into a new `passphrase_wrapper` with a fresh 12-byte IV.
+   - The `recovery_wrapper` remains completely untouched (recovery key continues to function).
+4. **Optimistic Revision Check:**
+   - The client calls `/api/vault/rewrap` with `expectedRev`. If revision has advanced (e.g., changed on another device), the server rejects with HTTP 409 Conflict.
+5. **Memory Sanitization:**
+   - All raw key buffers are immediately zeroed out upon rewrapping.
+
+---
+
+## 6. Snapshot Container v2 & Disaster Recovery (BUG-03)
+
+Snapshots bundle the state of the encrypted vault for disaster recovery.
+
+- **Snapshot v2 Payload:**
+  Includes `vault` header, all encrypted `items` manifests, plus the complete `chunks` table records (`idx`, `messageId`, `fileId`, `size`) for every item.
+- **Disaster Recovery Restore:**
+  Allows restoring a completely wiped D1 database directly from Telegram pinned snapshot messages without requiring client-side decryption of individual manifests.
+- **V1 Backward Compatibility & Repair:**
+  Legacy v1 snapshots (which lacked chunk table rows) are automatically upgraded on the client: upon unlocking, the client inspects items without chunks in D1 and backfills them via `POST /api/repair/chunks`.
+
+---
+
+## 7. Bounded Memory Streaming & Large Payloads
+
+- **Chunk Boundary:** Standard chunk size is `CHUNK_PLAIN = 16 * 1024 * 1024` (16 MiB). Chunks on wire are $16 \text{ MiB} + 28 \text{ bytes}$ (12 IV + 16 Tag).
+- **Large File Bounded Streaming:** Files up to 300 MB (and larger) stream chunk-by-chunk. Memory footprint remains bounded to $< 45 \text{ MB}$ heap delta without holding the complete file in memory.
+- **Streaming ZIP Download:** Bulk folder exports stream through `client-zip` using async iterables, piping decrypted chunks directly into browser download streams.
+
+---
+
+## 8. Cryptographic Library Integrity Verification
+
+Settings features a built-in cryptographic integrity audit (`verifyCryptoIntegrity`) that executes on-demand:
+1. Performs an in-memory AES-GCM round-trip against a NIST test vector.
+2. Performs an HKDF-SHA256 test against an RFC 5869 vector.
+3. Tests GCM authentication tag tampering detection.
+4. Generates an instant pass/fail report in the user interface.
+
+
