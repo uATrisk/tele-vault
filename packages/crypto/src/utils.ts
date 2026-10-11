@@ -1,4 +1,5 @@
 // Low-level binary, encoding, and random utilities using WebCrypto
+import { sha256 } from "@noble/hashes/sha2.js";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const BASE32_MAP: Record<string, number> = {};
@@ -73,6 +74,32 @@ export function concatBytes(...arrays: Uint8Array[]): Uint8Array {
  */
 export function toBufferSource(arr: Uint8Array): BufferSource {
   return arr as unknown as BufferSource;
+}
+
+export interface IncrementalSha256 {
+  update(chunk: Uint8Array): IncrementalSha256;
+  digest(): Uint8Array;
+  digestHex(): string;
+}
+
+export function createIncrementalSha256(): IncrementalSha256 {
+  const hash = sha256.create();
+  return {
+    update(chunk: Uint8Array) {
+      hash.update(chunk);
+      return this;
+    },
+    digest() {
+      return hash.digest();
+    },
+    digestHex() {
+      return bytesToHex(hash.digest());
+    },
+  };
+}
+
+export function sha256Sync(data: Uint8Array): string {
+  return bytesToHex(sha256(data));
 }
 
 export async function sha256Digest(data: Uint8Array): Promise<string> {

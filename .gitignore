@@ -20,3 +20,8 @@ scripts/*.d.ts
 .DS_Store
 Thumbs.db
 *.sqlite*
+*.tvbackup
+*.backup.sql
+*-backup-*.sql
+televault-backup-*.sql
+

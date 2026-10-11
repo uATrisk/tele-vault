@@ -26,6 +26,7 @@
     "doctor": "npx tsx scripts/doctor.ts",
     "find-channel-id": "npx tsx scripts/find-channel-id.ts",
     "restore": "npx tsx scripts/restore.ts",
+    "recover": "npx tsx tools/recover/src/index.ts",
     "live-smoke": "npx tsx scripts/live-smoke.ts",
     "mock-smoke": "npx tsx scripts/mock-smoke.ts",
     "deploy": "npx tsx scripts/deploy.ts",

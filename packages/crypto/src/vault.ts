@@ -168,6 +168,22 @@ export async function unlockVaultWithRecoveryKey(
   }
 }
 
+export async function unlockVaultWithPassphrase(
+  vaultHeader: VaultHeader,
+  passphrase: string,
+): Promise<CryptoKey> {
+  const res = await unlockVault(passphrase, vaultHeader);
+  return res.masterKey;
+}
+
+export async function unlockVaultRecovery(
+  vaultHeader: VaultHeader,
+  recoveryKeyStr: string,
+): Promise<CryptoKey> {
+  const res = await unlockVaultWithRecoveryKey(recoveryKeyStr, vaultHeader);
+  return res.masterKey;
+}
+
 /**
  * Re-wraps the master key with a new passphrase.
  * Does NOT touch any stored files or the recovery key wrapper.

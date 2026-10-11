@@ -57,7 +57,10 @@ export type IconName =
   | "palette"
   | "light_mode"
   | "dark_mode"
-  | "brightness_medium";
+  | "brightness_medium"
+  | "security"
+  | "verified"
+  | "open_in_new";
 
 interface IconProps extends React.SVGProps<SVGSVGElement> {
   name: IconName;
@@ -449,6 +452,27 @@ export const Icon: React.FC<IconProps> = ({
         return (
           <path
             d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14v12c3.31 0 6-2.69 6-6s-2.69-6-6-6z"
+            fill="currentColor"
+          />
+        );
+      case "security":
+        return (
+          <path
+            d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"
+            fill="currentColor"
+          />
+        );
+      case "verified":
+        return (
+          <path
+            d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"
+            fill="currentColor"
+          />
+        );
+      case "open_in_new":
+        return (
+          <path
+            d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
             fill="currentColor"
           />
         );

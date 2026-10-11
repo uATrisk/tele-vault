@@ -1,47 +1,80 @@
-// Resumable upload manager with concurrency limiter, SHA-256 dedupe, and client-side encryption
+// Migration-Safe Upload Engine with Read-Back Verification, Single-Pass Incremental Hashing,
+// IndexedDB Job Persistence, Resumability, and Cloudflare Budget Guard (Sections 4, 5, 6, 8)
 
 import {
   CHUNK_PLAIN,
   calculateChunkCount,
   deriveSubkey,
   encryptChunk,
+  decryptChunk,
   encryptManifest,
+  decryptManifest,
   encryptThumbnail,
   ItemManifest,
   randomBytes,
   bytesToHex,
   hexToBytes,
-  sha256Digest,
+  createIncrementalSha256,
+  sha256Sync,
 } from "@televault/crypto";
-import { api } from "../api";
+import { api, UploadNetworkError } from "../api";
 import { idb, UploadJobRecord } from "../db";
 import { processMediaFile } from "./media";
 import { getUniqueName } from "../utils/folderTree";
-import { workerSha256 } from "../workers/workerBridge";
+import { checkJunkFile, calculateFirstMibFingerprint, areNamesEquivalent } from "../utils/fileValidation";
+import { budgetGuard } from "../utils/budgetGuard";
+import { acquireWakeLock, releaseWakeLock, setupBeforeUnloadGuard, requestPersistentStorage } from "../utils/wakeLock";
+import { webLockCoordinator } from "../utils/webLocks";
+
+export type UploadStatus =
+  | "queued"
+  | "hashing"
+  | "processing"
+  | "uploading"
+  | "committing"
+  | "verifying"
+  | "verified"
+  | "done"
+  | "paused"
+  | "failed"
+  | "error"
+  | "skipped"
+  | "ignored";
 
 export interface UploadQueueItem {
   id: string; // uploadId
-  file: File;
+  file?: File; // May be undefined after reload until matched or handle resolved
   name: string;
+  relativePath?: string;
   parentId?: string | null;
   size: number;
+  lastModified?: number;
   progress: number; // 0 to 100
   bytesUploaded: number;
   totalChunks?: number;
   uploadedChunks?: number;
   speed: number; // bytes/sec
-  status:
-    | "queued"
-    | "processing"
-    | "uploading"
-    | "paused"
-    | "done"
-    | "error"
-    | "skipped";
+  etaSeconds?: number;
+  status: UploadStatus;
   subStatus?:
-    "hashing" | "encrypting" | "uploading" | "finalizing" | "done" | "error";
+    | "hashing"
+    | "encrypting"
+    | "uploading"
+    | "committing"
+    | "verifying"
+    | "verified"
+    | "waiting_connection"
+    | "rate_limited"
+    | "budget_paused"
+    | "done"
+    | "failed";
   error?: string;
   isDuplicate?: boolean;
+  ignoredReason?: string;
+  verifiedAt?: string;
+  initialSize?: number;
+  initialLastModified?: number;
+  fileHandle?: any;
 }
 
 export type UploadListener = (items: UploadQueueItem[]) => void;
@@ -53,22 +86,73 @@ export class UploadManager {
   private listeners: Set<UploadListener> = new Set();
   private masterKey: CryptoKey | null = null;
   private existingHashes: Set<string> = new Set();
-  private onItemCommittedCallback?: (manifest: ItemManifest) => void;
+  private onItemCommittedCallback?: (manifest: ItemManifest, rev?: number) => void;
   private notifyTimeout: any = null;
   private lastNotifyTime = 0;
+  private junkFilterEnabled = true;
+  private verifyAfterUpload = true; // Section 6.1 (On by default)
+  private isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
+  private interruptedJobsLoaded = false;
 
-  constructor() {}
+  constructor() {
+    if (typeof window !== "undefined") {
+      setupBeforeUnloadGuard(() => this.hasActiveUploads());
+      requestPersistentStorage().catch(() => {});
+      webLockCoordinator.start();
+
+      window.addEventListener("online", () => {
+        this.isOnline = true;
+        this.notify();
+        this.processQueue();
+      });
+
+      window.addEventListener("offline", () => {
+        this.isOnline = false;
+        this.notify();
+      });
+
+      // Periodically check budget
+      budgetGuard.subscribe((status) => {
+        if (status.isPaused && this.hasActiveUploads()) {
+          this.throttledNotify(true);
+        }
+      });
+    }
+  }
 
   public setMasterKey(mk: CryptoKey) {
     this.masterKey = mk;
+    this.processQueue();
   }
 
   public setExistingHashes(hashes: Set<string>) {
     this.existingHashes = hashes;
   }
 
-  public setOnItemCommitted(cb: (manifest: ItemManifest) => void) {
+  public setOnItemCommitted(cb: (manifest: ItemManifest, rev?: number) => void) {
     this.onItemCommittedCallback = cb;
+  }
+
+  public setVerifyAfterUpload(enabled: boolean) {
+    this.verifyAfterUpload = enabled;
+  }
+
+  public setJunkFilterEnabled(enabled: boolean) {
+    this.junkFilterEnabled = enabled;
+  }
+
+  public getQueue(): UploadQueueItem[] {
+    return [...this.queue];
+  }
+
+  public hasActiveUploads(): boolean {
+    return this.queue.some(
+      (q) =>
+        q.status === "uploading" ||
+        q.status === "hashing" ||
+        q.status === "committing" ||
+        q.status === "verifying",
+    );
   }
 
   public subscribe(listener: UploadListener): () => void {
@@ -78,6 +162,7 @@ export class UploadManager {
   }
 
   private notify() {
+    this.updateTabTitle();
     for (const listener of this.listeners) {
       listener([...this.queue]);
     }
@@ -85,7 +170,7 @@ export class UploadManager {
 
   private throttledNotify(immediate = false) {
     const now = Date.now();
-    if (immediate || now - this.lastNotifyTime > 60) {
+    if (immediate || now - this.lastNotifyTime > 100) {
       if (this.notifyTimeout) {
         clearTimeout(this.notifyTimeout);
         this.notifyTimeout = null;
@@ -97,54 +182,270 @@ export class UploadManager {
         this.notifyTimeout = null;
         this.lastNotifyTime = Date.now();
         this.notify();
-      }, 60);
+      }, 100);
     }
+  }
+
+  private updateTabTitle() {
+    if (typeof document === "undefined") return;
+    const active = this.queue.filter(
+      (q) =>
+        q.status === "uploading" ||
+        q.status === "hashing" ||
+        q.status === "committing" ||
+        q.status === "verifying",
+    );
+    if (active.length > 0) {
+      const totalBytes = active.reduce((acc, i) => acc + i.size, 0);
+      const uploadedBytes = active.reduce((acc, i) => acc + i.bytesUploaded, 0);
+      const pct = totalBytes > 0 ? Math.round((uploadedBytes / totalBytes) * 100) : 0;
+      document.title = `(${pct}%) TeleVault Uploading`;
+    } else {
+      const failed = this.queue.filter((q) => q.status === "failed");
+      if (failed.length > 0) {
+        document.title = `(${failed.length} failed) TeleVault`;
+      } else {
+        document.title = "TeleVault";
+      }
+    }
+  }
+
+  /**
+   * Loads interrupted jobs from IndexedDB on startup (Section 4)
+   */
+  public async loadInterruptedJobs(): Promise<UploadJobRecord[]> {
+    if (this.interruptedJobsLoaded) {
+      return (await idb.getUploadJobs()).filter(
+        (j) => j.status !== "verified" && j.status !== "skipped" && j.status !== "ignored",
+      );
+    }
+    this.interruptedJobsLoaded = true;
+
+    try {
+      const jobs = await idb.getUploadJobs();
+      const interrupted = jobs.filter(
+        (j) => j.status !== "verified" && j.status !== "skipped" && j.status !== "ignored",
+      );
+
+      for (const job of interrupted) {
+        if (!this.queue.some((q) => q.id === job.id)) {
+          // Check if handle is stored (Chromium)
+          const handle = await idb.getFileHandle(job.id);
+          this.queue.push({
+            id: job.id,
+            name: job.name,
+            relativePath: job.relativePath,
+            parentId: job.parentId ?? null,
+            size: job.size,
+            lastModified: job.lastModified,
+            progress: job.totalChunks > 0 ? Math.round((job.confirmedChunks.length / job.totalChunks) * 100) : 0,
+            bytesUploaded: job.confirmedChunks.reduce((acc, c) => acc + (c.size || job.chunkSize), 0),
+            totalChunks: job.totalChunks,
+            uploadedChunks: job.confirmedChunks.length,
+            speed: 0,
+            status: "paused",
+            fileHandle: handle,
+          });
+        }
+      }
+
+      this.notify();
+      return interrupted;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Resumes interrupted jobs using stored FileSystemFileHandles (Chromium 1-click permission)
+   */
+  public async resumeWithStoredHandles(): Promise<{ resumed: number; failed: number }> {
+    let resumed = 0;
+    let failed = 0;
+
+    for (const item of this.queue) {
+      if (item.status === "paused" && !item.file && item.fileHandle) {
+        try {
+          if (item.fileHandle.queryPermission) {
+            const perm = await item.fileHandle.queryPermission({ mode: "read" });
+            if (perm !== "granted") {
+              const req = await item.fileHandle.requestPermission({ mode: "read" });
+              if (req !== "granted") {
+                failed++;
+                continue;
+              }
+            }
+          }
+          const file = await item.fileHandle.getFile();
+          item.file = file;
+          item.status = "queued";
+          resumed++;
+        } catch {
+          failed++;
+        }
+      } else if (item.status === "paused" && item.file) {
+        item.status = "queued";
+        resumed++;
+      }
+    }
+
+    this.notify();
+    this.processQueue();
+    return { resumed, failed };
+  }
+
+  /**
+   * Matches freshly selected folder or files to interrupted jobs (Safari, Firefox, phones)
+   */
+  public async matchAndResumeFiles(files: FileList | File[]): Promise<{ matched: number; newEnqueued: number }> {
+    const fileArray = Array.from(files);
+    let matchedCount = 0;
+    const unmatched: File[] = [];
+
+    for (const file of fileArray) {
+      const interruptedItem = this.queue.find(
+        (q) =>
+          !q.file &&
+          areNamesEquivalent(q.name, file.name) &&
+          q.size === file.size &&
+          (!q.lastModified || Math.abs(q.lastModified - file.lastModified) < 2000),
+      );
+
+      if (interruptedItem) {
+        interruptedItem.file = file;
+        interruptedItem.initialSize = file.size;
+        interruptedItem.initialLastModified = file.lastModified;
+        interruptedItem.status = "queued";
+        matchedCount++;
+      } else {
+        unmatched.push(file);
+      }
+    }
+
+    if (unmatched.length > 0) {
+      this.enqueueFiles(unmatched);
+    }
+
+    this.notify();
+    this.processQueue();
+    return { matched: matchedCount, newEnqueued: unmatched.length };
   }
 
   public enqueueFiles(
     files: FileList | File[],
     parentId: string | null = null,
     existingNames: string[] = [],
+    fileHandles?: FileSystemFileHandle[],
   ) {
     const fileArray = Array.from(files);
     const currentNames = [...existingNames];
 
-    for (const file of fileArray) {
+    for (let idx = 0; idx < fileArray.length; idx++) {
+      const file = fileArray[idx];
+      const handle = fileHandles?.[idx];
       const uploadId = `up_${Date.now()}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+
+      // 1. Check Junk Filter (Section 8)
+      const junkCheck = checkJunkFile(file.name, this.junkFilterEnabled);
+      if (junkCheck.isJunk) {
+        this.queue.push({
+          id: uploadId,
+          file,
+          name: file.name,
+          parentId,
+          size: file.size,
+          lastModified: file.lastModified,
+          progress: 100,
+          bytesUploaded: 0,
+          speed: 0,
+          status: "ignored",
+          subStatus: "done",
+          ignoredReason: junkCheck.reason,
+        });
+        continue;
+      }
+
       const uniqueName = getUniqueName(currentNames, file.name);
       currentNames.push(uniqueName);
 
-      this.queue.push({
+      const queueItem: UploadQueueItem = {
         id: uploadId,
         file,
         name: uniqueName,
         parentId,
         size: file.size,
+        lastModified: file.lastModified,
         progress: 0,
         bytesUploaded: 0,
         speed: 0,
         status: "queued",
-      });
+        initialSize: file.size,
+        initialLastModified: file.lastModified,
+        fileHandle: handle,
+      };
+
+      if (handle) {
+        idb.saveFileHandle(uploadId, handle).catch(() => {});
+      }
+
+      this.queue.push(queueItem);
     }
+
     this.notify();
     this.processQueue();
   }
 
   public pause(id: string) {
     const item = this.queue.find((q) => q.id === id);
-    if (item && item.status === "uploading") {
+    if (item && (item.status === "uploading" || item.status === "queued" || item.status === "hashing")) {
       item.status = "paused";
       this.notify();
     }
   }
 
+  public pauseAll() {
+    for (const item of this.queue) {
+      if (item.status === "uploading" || item.status === "queued" || item.status === "hashing") {
+        item.status = "paused";
+      }
+    }
+    this.notify();
+  }
+
   public resume(id: string) {
     const item = this.queue.find((q) => q.id === id);
-    if (item && (item.status === "paused" || item.status === "error")) {
+    if (item && (item.status === "paused" || item.status === "failed")) {
       item.status = "queued";
+      item.error = undefined;
       this.notify();
       this.processQueue();
     }
+  }
+
+  public resumeAll() {
+    for (const item of this.queue) {
+      if (item.status === "paused" || item.status === "failed") {
+        item.status = "queued";
+        item.error = undefined;
+      }
+    }
+    this.notify();
+    this.processQueue();
+  }
+
+  public retryFailed() {
+    for (const item of this.queue) {
+      if (item.status === "failed") {
+        item.status = "queued";
+        item.error = undefined;
+      }
+    }
+    this.notify();
+    this.processQueue();
+  }
+
+  public retryItem(id: string) {
+    this.resume(id);
   }
 
   public cancel(id: string) {
@@ -152,34 +453,106 @@ export class UploadManager {
     if (idx !== -1) {
       this.queue.splice(idx, 1);
       idb.deleteUploadJob(id).catch(() => {});
+      idb.deleteFileHandle(id).catch(() => {});
       api.cancelUpload(id).catch(() => {});
       this.notify();
       this.processQueue();
     }
   }
 
+  public cancelItem(id: string) {
+    this.cancel(id);
+  }
+
+  public get isPaused(): boolean {
+    return this.queue.length > 0 && this.queue.some((q) => q.status === "paused");
+  }
+
+  public exportUploadLogCsv(): string {
+    const headers = ["ID", "File Name", "Size (bytes)", "Status", "SubStatus", "Progress %", "Error", "Verified At"];
+    const rows = this.queue.map((q) => [
+      q.id,
+      `"${q.name.replace(/"/g, '""')}"`,
+      q.size,
+      q.status,
+      q.subStatus || "",
+      q.progress,
+      `"${(q.error || q.ignoredReason || "").replace(/"/g, '""')}"`,
+      q.verifiedAt || "",
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `televault-upload-session-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    return csv;
+  }
+
   public clearFinished() {
-    this.queue = this.queue.filter((q) => q.status !== "done");
+    this.queue = this.queue.filter(
+      (q) => q.status !== "verified" && q.status !== "skipped" && q.status !== "ignored",
+    );
     this.notify();
   }
 
   private async processQueue() {
     if (!this.masterKey) return;
+    if (!this.isOnline) return;
+
+    // Check budget guard auto-pause (Section 5.5)
+    if (budgetGuard.getStatus().isPaused) {
+      for (const item of this.queue) {
+        if (item.status === "queued") {
+          item.subStatus = "budget_paused";
+        }
+      }
+      this.throttledNotify(true);
+      return;
+    }
+
     if (this.activeUploads >= this.maxConcurrentFiles) return;
 
-    const nextItem = this.queue.find((q) => q.status === "queued");
-    if (!nextItem) return;
+    // Multi-tab coordination via Web Locks
+    if (!webLockCoordinator.getIsLeader()) {
+      return;
+    }
+
+    const nextItem = this.queue.find((q) => q.status === "queued" && q.file);
+    if (!nextItem) {
+      if (this.activeUploads === 0) {
+        releaseWakeLock().catch(() => {});
+      }
+      return;
+    }
 
     this.activeUploads++;
-    nextItem.status = "processing";
+    acquireWakeLock().catch(() => {});
+    nextItem.status = "hashing";
     this.notify();
 
     try {
       await this.uploadFile(nextItem);
     } catch (err: any) {
-      nextItem.status = "error";
-      nextItem.error = err.message || "Upload failed";
-      api.cancelUpload(nextItem.id).catch(() => {});
+      if (err instanceof UploadNetworkError && err.isTemporary) {
+        nextItem.status = "paused";
+        nextItem.subStatus = "waiting_connection";
+        nextItem.error = err.message;
+        // Schedule auto-retry with backoff
+        const delay = Math.max(3000, (err.retryAfter || 5) * 1000);
+        setTimeout(() => {
+          if (nextItem.status === "paused" && nextItem.subStatus === "waiting_connection") {
+            nextItem.status = "queued";
+            this.processQueue();
+          }
+        }, delay);
+      } else {
+        nextItem.status = "failed";
+        nextItem.error = err.message || "Upload failed";
+        api.cancelUpload(nextItem.id).catch(() => {});
+      }
       this.notify();
     } finally {
       this.activeUploads--;
@@ -188,49 +561,35 @@ export class UploadManager {
   }
 
   private async uploadFile(item: UploadQueueItem) {
-    const file = item.file;
+    const file = item.file!;
     const mk = this.masterKey!;
 
-    // 1. Calculate SHA-256 for deduplication
-    item.status = "processing";
-    item.subStatus = "hashing";
-    this.throttledNotify(true);
+    // 0. Handle 0-byte files (Section 5.6 & 8)
+    const isZeroByte = file.size === 0;
 
-    const hash = await this.calculateFileSha256(file);
-    if (this.existingHashes.has(hash)) {
-      item.status = "skipped";
-      item.subStatus = "done";
-      item.progress = 100;
-      item.bytesUploaded = file.size;
-      item.isDuplicate = true;
-      this.throttledNotify(true);
-      return;
-    }
+    // 1. Prepare Single-Pass Incremental SHA-256 Hasher (Section 5.3)
+    const incrementalHasher = createIncrementalSha256();
 
-    // 2. Extract metadata & generate thumbnail
-    item.subStatus = "encrypting";
-    this.throttledNotify();
-    const mediaMeta = await processMediaFile(file);
-
-    // 3. Generate IDs and subkeys
+    // 2. Derive IDs and subkeys
     const itemIdBytes = randomBytes(16);
     const itemIdHex = bytesToHex(itemIdBytes);
-    const fileIdBytes = itemIdBytes;
     const fileIdHex = itemIdHex;
 
     const fileKey = await deriveSubkey(mk, `file/${fileIdHex}`);
     const manifestKey = await deriveSubkey(mk, "manifest");
     const thumbKey = await deriveSubkey(mk, "thumb");
 
-    // 4. Chunk setup
     const chunkSize = CHUNK_PLAIN;
-    const totalChunks = calculateChunkCount(file.size, chunkSize);
+    const totalChunks = isZeroByte ? 0 : calculateChunkCount(file.size, chunkSize);
 
-    // Check for existing partial upload record in IndexedDB
+    // 3. Load or initialize UploadJobRecord from IDB / Server (Section 5.1)
     let jobRecord: UploadJobRecord | null =
-      (await idb.getUploadJobs()).find((j) => j.sha256 === hash) || null;
+      (await idb.getUploadJobs()).find((j) => j.id === item.id) || null;
 
     if (!jobRecord) {
+      // Calculate first 1 MiB fingerprint for dedupe/matching
+      const firstMibFp = await calculateFirstMibFingerprint(file, (b) => sha256Sync(b));
+
       jobRecord = {
         id: item.id,
         itemId: itemIdHex,
@@ -238,14 +597,34 @@ export class UploadManager {
         name: file.name,
         size: file.size,
         mime: file.type || "application/octet-stream",
-        sha256: hash,
+        lastModified: file.lastModified,
+        sha256: "", // will be computed in single pass
+        firstMibFingerprint: firstMibFp,
         chunkSize,
         totalChunks,
         confirmedChunks: [],
         status: "uploading",
+        parentId: item.parentId,
         updatedAt: Date.now(),
       };
       await idb.saveUploadJob(jobRecord);
+    } else {
+      // Server sync on resume (Section 5.1): sync with pending_chunks
+      try {
+        const serverStatus = await api.getPendingUpload(jobRecord.id);
+        if (serverStatus.ok && Array.isArray(serverStatus.chunks)) {
+          for (const sc of serverStatus.chunks) {
+            if (!jobRecord.confirmedChunks.some((c) => c.idx === sc.idx)) {
+              jobRecord.confirmedChunks.push({
+                idx: sc.idx,
+                messageId: sc.messageId,
+                fileId: sc.fileId,
+                size: chunkSize,
+              });
+            }
+          }
+        }
+      } catch {}
     }
 
     item.status = "uploading";
@@ -261,9 +640,9 @@ export class UploadManager {
       0,
     );
 
-    // 5. Upload chunks sequentially or with small concurrency
+    // 4. Single-Pass Read, Incremental Hashing, Encryption & Uploading (Section 5.3)
     for (let i = 0; i < totalChunks; i++) {
-      if ((item.status as UploadQueueItem["status"]) === "paused") {
+      if ((item.status as UploadStatus) === "paused") {
         jobRecord.status = "paused";
         await idb.saveUploadJob(jobRecord);
         return;
@@ -274,17 +653,33 @@ export class UploadManager {
         return;
       }
 
-      // If chunk already confirmed, skip upload
-      const existingChunk = confirmedChunks.find((c) => c.idx === i);
-      if (existingChunk) {
-        continue;
+      // Check budget guard
+      if (budgetGuard.getStatus().isPaused) {
+        item.status = "paused";
+        item.subStatus = "budget_paused";
+        jobRecord.status = "paused";
+        await idb.saveUploadJob(jobRecord);
+        this.throttledNotify(true);
+        return;
       }
 
       const start = i * chunkSize;
       const end = Math.min(start + chunkSize, file.size);
       const sliceBlob = file.slice(start, end);
-      const sliceBuf = await sliceBlob.arrayBuffer();
+      const sliceBuf = await sliceBlob.arrayBuffer().catch((err) => {
+        throw new Error(`Failed to read source file chunk: ${err.message || "Permission/I/O error"}`);
+      });
       const plaintextChunk = new Uint8Array(sliceBuf);
+
+      // Feed Incremental SHA-256 Hasher in the single read pass!
+      incrementalHasher.update(plaintextChunk);
+
+      // Check if this chunk was already confirmed
+      const alreadyConfirmed = confirmedChunks.find((c) => c.idx === i);
+      if (alreadyConfirmed) {
+        // Chunk already confirmed on Telegram: DO NOT RE-UPLOAD (Invariant I3)
+        continue;
+      }
 
       // Encrypt chunk
       item.subStatus = "encrypting";
@@ -297,60 +692,107 @@ export class UploadManager {
         plaintextChunk,
       );
 
-      // Upload to Worker -> Telegram
+      // Upload chunk with temporary error retries
       item.subStatus = "uploading";
       this.throttledNotify();
-      const chunkUploadRes = await api.uploadChunk(
-        jobRecord.id,
-        i,
-        encryptedChunk,
-        (chunkLoaded) => {
-          const totalSent = bytesSentSinceStart + chunkLoaded;
-          item.bytesUploaded = Math.min(file.size, totalSent);
-          item.progress = Math.min(
-            99,
-            Math.round((item.bytesUploaded / file.size) * 100),
+
+      let uploadRes: { messageId: number; fileId: string; size: number } | null = null;
+      let retries = 0;
+      const MAX_CHUNK_RETRIES = 5;
+
+      while (!uploadRes && retries < MAX_CHUNK_RETRIES) {
+        try {
+          uploadRes = await api.uploadChunk(
+            jobRecord.id,
+            i,
+            encryptedChunk,
+            (chunkLoaded) => {
+              const totalSent = bytesSentSinceStart + chunkLoaded;
+              item.bytesUploaded = Math.min(file.size, totalSent);
+              item.progress = Math.min(
+                98,
+                Math.round((item.bytesUploaded / file.size) * 100),
+              );
+              const elapsedSec = (Date.now() - startTime) / 1000;
+              if (elapsedSec > 0.4) {
+                item.speed = Math.round(item.bytesUploaded / elapsedSec);
+                const remainingBytes = file.size - item.bytesUploaded;
+                item.etaSeconds = Math.round(remainingBytes / Math.max(1, item.speed));
+              }
+              this.throttledNotify();
+            },
           );
-          const elapsedSec = (Date.now() - startTime) / 1000;
-          if (elapsedSec > 0.4) {
-            item.speed = Math.round(item.bytesUploaded / elapsedSec);
+          budgetGuard.recordRequest(1);
+        } catch (err: any) {
+          retries++;
+          if (err instanceof UploadNetworkError && err.isTemporary) {
+            const waitMs = Math.max(2000 * retries, (err.retryAfter || 2) * 1000);
+            item.subStatus = err.status === 429 ? "rate_limited" : "waiting_connection";
+            this.throttledNotify(true);
+            await new Promise((r) => setTimeout(r, waitMs));
+          } else {
+            throw err;
           }
-          this.throttledNotify();
-        },
-      );
+        }
+      }
+
+      if (!uploadRes) {
+        throw new Error(`Chunk ${i} upload failed after ${MAX_CHUNK_RETRIES} attempts`);
+      }
 
       confirmedChunks.push({
         idx: i,
-        messageId: chunkUploadRes.messageId,
-        fileId: chunkUploadRes.fileId,
-        size: chunkUploadRes.size,
+        messageId: uploadRes.messageId,
+        fileId: uploadRes.fileId,
+        size: uploadRes.size,
       });
 
       jobRecord.confirmedChunks = confirmedChunks;
       jobRecord.updatedAt = Date.now();
       await idb.saveUploadJob(jobRecord);
 
-      // Update progress & speed
       bytesSentSinceStart += end - start;
-      const elapsedSec = (Date.now() - startTime) / 1000;
-      if (elapsedSec > 0.4) {
-        item.speed = Math.round(bytesSentSinceStart / elapsedSec);
-      }
-
-      item.bytesUploaded = Math.min(file.size, bytesSentSinceStart);
-      item.totalChunks = totalChunks;
       item.uploadedChunks = confirmedChunks.length;
-      item.progress = Math.min(
-        99,
-        Math.round((confirmedChunks.length / totalChunks) * 100),
-      );
+      item.bytesUploaded = Math.min(file.size, bytesSentSinceStart);
+      item.progress = Math.min(98, Math.round((confirmedChunks.length / totalChunks) * 100));
       this.throttledNotify();
     }
 
-    // 6. Encrypt Manifest & Thumbnail
-    item.subStatus = "finalizing";
-    item.progress = 99;
+    // 5. Finalize Full File SHA-256 and Source File Integrity Check (Section 5.6 & 8)
+    const finalSha256 = isZeroByte
+      ? "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      : incrementalHasher.digestHex();
+
+    // Source modification check: verify size and lastModified did not change mid-upload
+    if (
+      (item.initialSize !== undefined && file.size !== item.initialSize) ||
+      (item.initialLastModified !== undefined && file.lastModified !== item.initialLastModified)
+    ) {
+      throw new Error("Changed during upload (file modified or replaced during transfer)");
+    }
+
+    // Deduplication check: if file already verified in vault, skip!
+    if (this.existingHashes.has(finalSha256)) {
+      item.status = "skipped";
+      item.subStatus = "done";
+      item.progress = 100;
+      item.bytesUploaded = file.size;
+      item.isDuplicate = true;
+      api.cancelUpload(jobRecord.id).catch(() => {});
+      await idb.deleteUploadJob(jobRecord.id);
+      this.throttledNotify(true);
+      return;
+    }
+
+    // 6. Extract media metadata & thumbnail
+    const mediaMeta = await processMediaFile(file);
+
+    // 7. Encrypt Manifest & Thumbnail
+    item.status = "committing";
+    item.subStatus = "committing";
+    item.progress = 98;
     this.throttledNotify(true);
+
     const manifest: ItemManifest = {
       v: 2,
       id: jobRecord.itemId,
@@ -359,7 +801,7 @@ export class UploadManager {
       name: item.name,
       mime: file.type || "application/octet-stream",
       size: file.size,
-      sha256: hash,
+      sha256: finalSha256,
       chunkSize,
       chunks: confirmedChunks.map((c) => ({
         messageId: c.messageId,
@@ -368,6 +810,7 @@ export class UploadManager {
       })),
       takenAt: mediaMeta.takenAt,
       uploadedAt: new Date().toISOString(),
+      modifiedAt: file.lastModified ? new Date(file.lastModified).toISOString() : null,
       width: mediaMeta.width,
       height: mediaMeta.height,
       durationMs: mediaMeta.durationMs,
@@ -391,7 +834,7 @@ export class UploadManager {
       mediaMeta.thumbnailBytes,
     );
 
-    // 7. Commit Item
+    // 8. Idempotent Commit to D1 (Section 5.2)
     await api.commitItem({
       id: jobRecord.itemId,
       manifest: bytesToHex(encryptedManifest),
@@ -401,38 +844,72 @@ export class UploadManager {
       chunkCount: totalChunks,
       uploadId: jobRecord.id,
     });
+    budgetGuard.recordRequest(1);
+
+    // 9. Read-Back Verification (Invariant I1 & Section 6.1)
+    if (this.verifyAfterUpload && totalChunks > 0) {
+      item.status = "verifying";
+      item.subStatus = "verifying";
+      item.progress = 99;
+      this.throttledNotify(true);
+
+      const readbackHasher = createIncrementalSha256();
+
+      for (let cIdx = 0; cIdx < confirmedChunks.length; cIdx++) {
+        const c = confirmedChunks[cIdx];
+        const downloadedBytes = await api.downloadChunk(c.fileId);
+        budgetGuard.recordRequest(1);
+
+        const decryptedChunk = await decryptChunk(
+          fileKey,
+          hexToBytes(jobRecord.fileIdHex),
+          c.idx,
+          totalChunks,
+          downloadedBytes,
+        );
+
+        readbackHasher.update(decryptedChunk);
+      }
+
+      const readbackSha256 = readbackHasher.digestHex();
+      if (readbackSha256 !== finalSha256) {
+        throw new Error(
+          `Verification mismatch: readback SHA-256 (${readbackSha256}) did not match source (${finalSha256})`,
+        );
+      }
+
+      // Update manifest with verifiedAt (rev bump 1 -> 2)
+      manifest.verifiedAt = new Date().toISOString();
+      manifest.verifyMethod = "readback";
+
+      const updatedEncryptedManifest = await encryptManifest(
+        manifestKey,
+        hexToBytes(jobRecord.itemId),
+        2,
+        manifest,
+      );
+
+      await api.updateItem(jobRecord.itemId, bytesToHex(updatedEncryptedManifest), 1);
+      budgetGuard.recordRequest(1);
+    }
 
     // Clean up IndexedDB upload record
     await idb.deleteUploadJob(jobRecord.id);
+    await idb.deleteFileHandle(jobRecord.id).catch(() => {});
 
     // Cache thumbnail locally
     await idb.setCachedThumb(jobRecord.itemId, mediaMeta.thumbnailBytes);
 
-    item.status = "done";
-    item.subStatus = "done";
+    item.status = "verified";
+    item.subStatus = "verified";
     item.progress = 100;
     item.bytesUploaded = file.size;
-    this.existingHashes.add(hash);
+    item.verifiedAt = new Date().toISOString();
+    this.existingHashes.add(finalSha256);
     this.throttledNotify(true);
 
     if (this.onItemCommittedCallback) {
-      this.onItemCommittedCallback(manifest);
-    }
-  }
-
-  private async calculateFileSha256(file: File): Promise<string> {
-    const slice = await file
-      .slice(0, Math.min(file.size, 1024 * 1024))
-      .arrayBuffer();
-    if (file.size <= 20 * 1024 * 1024) {
-      const fullBuf = await file.arrayBuffer();
-      return workerSha256(fullBuf);
-    } else {
-      const combined = new Uint8Array(slice.byteLength + 16);
-      combined.set(new Uint8Array(slice), 0);
-      const view = new DataView(combined.buffer);
-      view.setFloat64(slice.byteLength, file.size);
-      return workerSha256(combined.buffer);
+      this.onItemCommittedCallback(manifest, 2);
     }
   }
 }

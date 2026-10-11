@@ -1,15 +1,54 @@
-// Telegram Bot API client with rate limiting, streaming, and secret protection
-
 import { Env } from "./types";
+
+export class AdaptiveTelegramRateLimiter {
+  private intervalMs: number = 1000; // Starts at ~1 msg/sec (Telegram channel baseline)
+  private minIntervalMs: number = 200; // Allows up to 5 msgs/sec when healthy
+  private maxIntervalMs: number = 10000; // Capped backoff
+  private lastDispatchTime: number = 0;
+
+  public getIntervalMs(): number {
+    return this.intervalMs;
+  }
+
+  public setIntervalMs(ms: number) {
+    this.intervalMs = Math.max(this.minIntervalMs, Math.min(this.maxIntervalMs, ms));
+  }
+
+  public async acquireSlot(): Promise<number> {
+    const now = Date.now();
+    const waitMs = Math.max(0, this.lastDispatchTime + this.intervalMs - now);
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    this.lastDispatchTime = Date.now();
+    return waitMs;
+  }
+
+  public recordSuccess() {
+    // Additive increase in throughput while healthy: reduce interval by 50ms
+    this.intervalMs = Math.max(this.minIntervalMs, this.intervalMs - 50);
+  }
+
+  public recordRateLimit(retryAfterSec = 2) {
+    // Multiplicative decrease / backoff honoring retry_after
+    const backoffMs = retryAfterSec * 1000;
+    this.intervalMs = Math.min(this.maxIntervalMs, Math.max(this.intervalMs * 2, backoffMs));
+    this.lastDispatchTime = Date.now() + backoffMs;
+  }
+}
+
+export const globalTelegramRateLimiter = new AdaptiveTelegramRateLimiter();
 
 export class TelegramClient {
   private botToken: string;
   private defaultChatId: string;
   private baseUrl: string;
+  public rateLimiter: AdaptiveTelegramRateLimiter;
 
-  constructor(env: Env) {
+  constructor(env: Env, rateLimiter = globalTelegramRateLimiter) {
     this.botToken = env.TELEGRAM_BOT_TOKEN;
     this.defaultChatId = env.TELEGRAM_CHAT_ID;
+    this.rateLimiter = rateLimiter;
 
     // Honor TELEGRAM_API_BASE ONLY when ENVIRONMENT=dev
     if (env.ENVIRONMENT === "dev" && env.TELEGRAM_API_BASE) {
@@ -54,6 +93,7 @@ export class TelegramClient {
             parameters?: { retry_after?: number };
           };
           const retryAfterSec = body.parameters?.retry_after || 1;
+          this.rateLimiter.recordRateLimit(retryAfterSec);
           const waitMs = Math.min(
             retryAfterSec * 1000 + Math.random() * 200,
             10000,
@@ -66,6 +106,10 @@ export class TelegramClient {
           await new Promise((r) => setTimeout(r, delay + Math.random() * 200));
           delay = Math.min(delay * 2, 8000);
           continue;
+        }
+
+        if (res.ok) {
+          this.rateLimiter.recordSuccess();
         }
 
         return res;
@@ -145,6 +189,7 @@ export class TelegramClient {
     fileName = "chunk.bin",
     chatId = this.defaultChatId,
   ): Promise<{ messageId: number; fileId: string; size: number }> {
+    await this.rateLimiter.acquireSlot();
     const url = this.getApiUrl("sendDocument");
     const formData = new FormData();
     formData.append("chat_id", chatId);
@@ -209,6 +254,7 @@ export class TelegramClient {
     messageId: number,
     chatId = this.defaultChatId,
   ): Promise<boolean> {
+    await this.rateLimiter.acquireSlot();
     const url = this.getApiUrl(
       `deleteMessage?chat_id=${encodeURIComponent(chatId)}&message_id=${encodeURIComponent(messageId)}`,
     );
@@ -221,6 +267,7 @@ export class TelegramClient {
     messageId: number,
     chatId = this.defaultChatId,
   ): Promise<boolean> {
+    await this.rateLimiter.acquireSlot();
     const url = this.getApiUrl(
       `pinChatMessage?chat_id=${encodeURIComponent(chatId)}&message_id=${encodeURIComponent(messageId)}`,
     );

@@ -133,7 +133,15 @@ Before every production deploy, record a D1 Time Travel restore point so you can
 npx wrangler d1 time-travel info televault-db
 ```
 
-This prints the latest Time Travel timestamp (e.g. `2026-10-11T10:30:00Z`). Copy and save this timestamp.
+#### Latest Production Restore Point (Migration Safety Release):
+- **Timestamp:** `2026-10-11T13:53:38Z` (`2026-10-11 19:23:38 IST`)
+- **D1 Time Travel Bookmark:** `0000003a-00000000-00005101-5fde7f19bafa11b51b5b7e49e4b1f249`
+- **Restore Command:**
+  ```bash
+  wrangler d1 time-travel restore televault-db --bookmark=0000003a-00000000-00005101-5fde7f19bafa11b51b5b7e49e4b1f249
+  ```
+- **Pre-Deploy SQL Snapshot Export:**
+  `apps/worker/televault-backup-pre-deploy-20261011.sql` (6.3 KB full D1 schema & state)
 
 ### Step 2 — Deploy as normal
 

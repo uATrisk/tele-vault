@@ -44,7 +44,43 @@ export interface ApiStatsResponse {
   };
 }
 
+export class UploadNetworkError extends Error {
+  public isTemporary: boolean;
+  public retryAfter?: number;
+  public status?: number;
+  constructor(
+    message: string,
+    isTemporary = true,
+    status?: number,
+    retryAfter?: number,
+  ) {
+    super(message);
+    this.name = "UploadNetworkError";
+    this.isTemporary = isTemporary;
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
 export const api = {
+  async getPendingUpload(
+    uploadId: string,
+  ): Promise<{
+    ok: boolean;
+    uploadId: string;
+    chunks: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      createdAt: number;
+    }>;
+  }> {
+    const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`);
+    if (!res.ok) {
+      throw new Error(`Failed to get upload status: HTTP ${res.status}`);
+    }
+    return res.json();
+  },
   async health(): Promise<boolean> {
     try {
       const res = await fetch("/api/health");
@@ -136,17 +172,26 @@ export const api = {
               resolve({ ok: true, messageId: 0, fileId: "", size: 0 });
             }
           } else {
+            const retryAfterHeader = xhr.getResponseHeader("Retry-After");
+            const retryAfter = retryAfterHeader ? parseInt(retryAfterHeader, 10) : undefined;
+            const isTemporary = xhr.status === 429 || xhr.status >= 500 || xhr.responseText.includes("<html") || xhr.status === 0;
+
+            let errorMsg = `Chunk upload failed (HTTP ${xhr.status})`;
             try {
               const err = JSON.parse(xhr.responseText);
-              reject(new Error(err.error || `HTTP ${xhr.status}`));
+              if (err.error) errorMsg = err.error;
             } catch {
-              reject(new Error(`Chunk upload failed (${xhr.status})`));
+              if (xhr.responseText.includes("1015") || xhr.responseText.includes("rate limit")) {
+                errorMsg = "Cloudflare rate limit reached";
+              }
             }
+
+            reject(new UploadNetworkError(errorMsg, isTemporary, xhr.status, retryAfter));
           }
         };
 
-        xhr.onerror = () => reject(new Error("Network error uploading chunk"));
-        xhr.onabort = () => reject(new Error("Upload aborted"));
+        xhr.onerror = () => reject(new UploadNetworkError("Network error uploading chunk", true, 0));
+        xhr.onabort = () => reject(new UploadNetworkError("Upload aborted", false, 0));
 
         xhr.send(chunkBlob as any);
       });
@@ -162,10 +207,20 @@ export const api = {
       body: chunkBlob as unknown as BodyInit,
     });
     if (!res.ok) {
-      const err = await res
-        .json()
-        .catch(() => ({ error: `HTTP ${res.status}` }));
-      throw new Error(err.error || `Chunk upload failed (${res.status})`);
+      const retryAfterHeader = res.headers.get("Retry-After");
+      const retryAfter = retryAfterHeader ? parseInt(retryAfterHeader, 10) : undefined;
+      const text = await res.text().catch(() => "");
+      const isTemporary = res.status === 429 || res.status >= 500 || text.includes("<html");
+      let errorMsg = `Chunk upload failed (${res.status})`;
+      try {
+        const err = JSON.parse(text);
+        if (err.error) errorMsg = err.error;
+      } catch {
+        if (text.includes("1015") || text.includes("rate limit")) {
+          errorMsg = "Cloudflare rate limit reached";
+        }
+      }
+      throw new UploadNetworkError(errorMsg, isTemporary, res.status, retryAfter);
     }
     return res.json();
   },

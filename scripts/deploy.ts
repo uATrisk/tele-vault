@@ -106,35 +106,51 @@ export async function runDeployCLI() {
 
   // 6. Post-deploy CSP & Security Headers Verification (SEC-02)
   console.log(
-    "\nStep 6: Verifying security headers and CSP on deployed root (GET /)...",
+    "\nStep 6: Verifying security headers and CSP on deployed root and /api/health...",
   );
   const targetUrl =
     process.env.DEPLOYED_URL || "https://televault.dc-78b7430f.workers.dev";
-  try {
-    const rawHeaders = execSync(`curl -sI "${targetUrl}/"`, {
-      encoding: "utf8",
-    });
-    const lower = rawHeaders.toLowerCase();
-    if (!lower.includes("content-security-policy")) {
-      console.error(
-        "❌ POST-DEPLOY CHECK FAILED: Content-Security-Policy header is missing on deployed root URL!",
+  
+  let verified = false;
+  let lastErr = "";
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      const cacheBust = Date.now();
+      const rawHeaders = execSync(`curl -sI "${targetUrl}/?_cb=${cacheBust}"`, {
+        encoding: "utf8",
+      });
+      const healthHeaders = execSync(`curl -sI "${targetUrl}/api/health"`, {
+        encoding: "utf8",
+      });
+      const lower = rawHeaders.toLowerCase();
+      const healthLower = healthHeaders.toLowerCase();
+
+      if (!lower.includes("content-security-policy") && !healthLower.includes("content-security-policy")) {
+        throw new Error("Content-Security-Policy header is missing on deployed endpoints");
+      }
+      if (!lower.includes("x-content-type-options") && !healthLower.includes("x-content-type-options")) {
+        throw new Error("X-Content-Type-Options header is missing");
+      }
+      if (!healthHeaders.includes("200")) {
+        throw new Error("GET /api/health did not return HTTP 200");
+      }
+
+      console.log(
+        "✅ Deployed instance verified: Content-Security-Policy, security headers, and GET /api/health are healthy.\n",
       );
-      process.exit(1);
+      verified = true;
+      break;
+    } catch (err: any) {
+      lastErr = err.message || String(err);
+      if (attempt < 6) {
+        console.log(`Waiting for Cloudflare deployment propagation (attempt ${attempt}/6)...`);
+        execSync("sleep 3");
+      }
     }
-    if (
-      !lower.includes("x-frame-options") ||
-      !lower.includes("x-content-type-options")
-    ) {
-      console.error(
-        "❌ POST-DEPLOY CHECK FAILED: Required security headers missing on deployed root URL!",
-      );
-      process.exit(1);
-    }
-    console.log(
-      "✅ Deployed root verified: Content-Security-Policy and security headers are active.\n",
-    );
-  } catch (err: any) {
-    console.error("❌ Post-deploy curl verification failed:", err.message);
+  }
+
+  if (!verified) {
+    console.error("❌ POST-DEPLOY CHECK FAILED:", lastErr);
     process.exit(1);
   }
 

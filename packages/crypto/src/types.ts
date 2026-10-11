@@ -38,6 +38,9 @@ export interface ItemManifest {
   chunks: ChunkInfo[]; // empty [] for folders
   takenAt: string | null; // ISO 8601
   uploadedAt: string; // ISO 8601
+  modifiedAt?: string | null; // ISO 8601
+  verifiedAt?: string | null; // ISO 8601
+  verifyMethod?: "readback" | null;
   width: number | null;
   height: number | null;
   durationMs: number | null;

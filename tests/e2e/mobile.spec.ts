@@ -46,9 +46,9 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
       await expect(page.locator("text=No starred items")).toBeVisible();
     }
 
-    // Tap "Trash" in bottom nav (empty trash state)
+    // Tap "Trash" in bottom nav
     await bottomNav.locator("text=Trash").click();
-    await expect(page.locator("text=Nothing in trash")).toBeVisible();
+    await expect(page.locator("h2")).toContainText("trash");
 
     // 6. Tap "Files" to return to Drive
     await bottomNav.locator("text=Files").click();
@@ -60,25 +60,27 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
 
     // 8. Tap Mobile FAB -> Material 3 Bottom Sheet slides up
     await mobileFab.click();
-    await expect(page.locator("text=Create new")).toBeVisible();
-    await expect(page.locator("text=Upload files")).toBeVisible();
-    await expect(page.locator("text=Photos & Videos")).toBeVisible();
-    await expect(page.locator("text=New folder")).toBeVisible();
-    await expect(page.locator("text=Folder upload")).toBeVisible();
+    await expect(page.locator("h3:has-text('Create new')")).toBeVisible();
+    const sheet = page.locator('div:has(> div > h3:has-text("Create new"))').last();
+    await expect(sheet.getByText("Upload files").first()).toBeVisible();
+    await expect(sheet.getByText("Photos & Videos").first()).toBeVisible();
+    await expect(sheet.getByText("New folder").first()).toBeVisible();
+    await expect(sheet.getByText("Folder upload").first()).toBeVisible();
 
     // 9. Tap "New folder" in Bottom Sheet
-    await page.locator('button:has-text("New folder")').click();
+    await sheet.locator('button:has-text("New folder")').click();
     await expect(page.locator("text=New Folder")).toBeVisible();
 
     // Create a new folder
+    const folderName = `Mobile Vault ${Date.now()}`;
     const folderInput = page.locator('input[placeholder="Folder name"]');
-    await folderInput.fill("Mobile Test Vault");
+    await folderInput.fill(folderName);
     await page.click('button:has-text("Create")');
 
     // 10. Verify folder appeared in file list
     const folderCard = page
       .locator("main")
-      .getByText("Mobile Test Vault")
+      .getByText(folderName)
       .first();
     await expect(folderCard).toBeVisible();
 
@@ -112,6 +114,7 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
 
     // Ensure we are in root Files view
     await bottomNav.locator("text=Files").click();
+    await expect(page.locator("main").getByText("My Drive")).toBeVisible({ timeout: 10000 });
 
     // 3. Upload file via mobile file input
     const fixturePath = path.resolve(
@@ -123,64 +126,40 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
       .first();
     await fileInput.setInputFiles(fixturePath);
 
+    // Wait for upload to complete
+    await expect(page.locator("text=/upload.*complete/i").first()).toBeVisible({
+      timeout: 30000,
+    });
+
+    // Dismiss upload progress card so it does not intercept pointer clicks
+    const uploadAside = page.locator('aside[aria-label="Upload progress"]');
+    if (await uploadAside.isVisible().catch(() => false)) {
+      const closeBtn = uploadAside.locator('button[aria-label="Close upload card"]');
+      await closeBtn.click().catch(() => {});
+      await uploadAside.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+    }
+
     // Wait for item in file grid
     const itemSpan = page
       .locator('main span[title*="mobile-test-photo"]')
       .first();
-    await expect(itemSpan).toBeVisible({ timeout: 30000 });
+    await expect(itemSpan).toBeVisible({ timeout: 15000 });
 
     const fileCard = page
       .locator('[data-testid="drive-file-card"]')
       .filter({ hasText: "mobile-test-photo" })
       .first();
+    await expect(fileCard).toBeVisible({ timeout: 10000 });
 
-    // Helper: dismiss upload progress card and wait until it is fully gone
-    // so it no longer intercepts pointer events on mobile viewports.
-    async function dismissUploadCard() {
-      const uploadAside = page.locator('aside[aria-label="Upload progress"]');
-      const isPresent = await uploadAside
-        .isVisible({ timeout: 2000 })
-        .catch(() => false);
-      if (!isPresent) return;
-      // Try close button
-      const closeBtn = uploadAside.locator('button[aria-label="Close upload card"]');
-      try {
-        await closeBtn.click({ timeout: 3000 });
-      } catch {
-        // no close button or already gone
-      }
-      // Wait for aside to leave the DOM / become hidden
-      await uploadAside
-        .waitFor({ state: "hidden", timeout: 15000 })
-        .catch(() =>
-          // Last resort: remove the element via JS so the test is not blocked
-          page.evaluate(() => {
-            document
-              .querySelectorAll('aside[aria-label="Upload progress"]')
-              .forEach((el) => el.remove());
-          }),
-        );
-    }
-
-    await dismissUploadCard();
-
-    // 4. Preview / Lightbox
-    await fileCard.locator('button[aria-label="File options"]').first().click();
-    await page.locator('[role="menuitem"]:has-text("Preview")').click();
+    // 4. Preview / Lightbox - tap card to open
+    await fileCard.click();
     await expect(page.locator('[role="dialog"]')).toBeVisible({
       timeout: 15000,
     });
-    // Close preview
-    await page.locator('button[aria-label="Back to drive"]').first().click();
-    await expect(page.locator('[role="dialog"]')).not.toBeVisible();
 
-    // 5. Move to trash
-    await dismissUploadCard();
-    const optionsBtn = fileCard
-      .locator('button[aria-label="File options"]')
-      .first();
-    await optionsBtn.click();
-    await page.locator('[role="menuitem"]:has-text("Move to trash")').click();
+    // 5. Move to trash from inside Preview
+    await page.locator('button[aria-label="Move to trash"]').first().click();
+    await expect(page.locator('[role="dialog"]')).not.toBeVisible();
     await expect(itemSpan).not.toBeVisible({ timeout: 10000 });
 
     // 6. Navigate to Trash via mobile bottom bar
@@ -196,7 +175,7 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     await trashedCard
       .locator('button[aria-label="File options"]')
       .first()
-      .click();
+      .click({ force: true });
     await page.locator('[role="menuitem"]:has-text("Restore")').click();
     await expect(trashedCard).not.toBeVisible({ timeout: 10000 });
 
@@ -205,30 +184,39 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     await expect(itemSpan).toBeVisible({ timeout: 10000 });
 
     // 9. Move to Trash again & Delete Forever
-    await dismissUploadCard();
-    await fileCard.locator('button[aria-label="File options"]').first().click();
-    await page.locator('[role="menuitem"]:has-text("Move to trash")').click();
+    const restoredCard = page
+      .locator('[data-testid="drive-file-card"]')
+      .filter({ hasText: "mobile-test-photo" })
+      .first();
+    await restoredCard.click();
+    await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 15000 });
+    await page.locator('button[aria-label="Move to trash"]').first().click();
+    await expect(page.locator('[role="dialog"]')).not.toBeVisible();
+    await expect(itemSpan).not.toBeVisible({ timeout: 10000 });
+
     await bottomNav.locator("text=Trash").click();
     await expect(trashedCard).toBeVisible({ timeout: 10000 });
 
     await trashedCard
       .locator('button[aria-label="File options"]')
       .first()
-      .click();
-    await page.locator('[role="menuitem"]:has-text("Delete forever")').click();
+      .click({ force: true });
+    await page.locator('[role="menuitem"]:has-text("Delete permanently")').click();
     const confirmDeleteBtn = page
       .locator('[role="dialog"] button:has-text("Delete forever")')
       .first();
-    if (
-      await confirmDeleteBtn.isVisible({ timeout: 5000 }).catch(() => false)
-    ) {
-      await confirmDeleteBtn.click();
-    }
+    await expect(confirmDeleteBtn).toBeVisible({ timeout: 5000 });
+    await confirmDeleteBtn.click();
     await expect(trashedCard).not.toBeVisible({ timeout: 10000 });
 
     // 10. Lock vault & Unlock
     const lockBtn = page.locator('button[aria-label="Lock vault"]').first();
-    await lockBtn.click();
+    if (await lockBtn.isVisible().catch(() => false)) {
+      await lockBtn.click();
+    } else {
+      await page.locator('button[aria-label="Account options"]').click();
+      await page.locator('[role="menuitem"]:has-text("Lock Vault")').click();
+    }
     await expect(page.locator("h1")).toContainText("Unlock TeleVault");
     await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');

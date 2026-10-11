@@ -69,6 +69,23 @@ const CommandPaletteModal = React.lazy(() =>
     default: m.CommandPaletteModal,
   })),
 );
+const UploadCenterModal = React.lazy(() =>
+  import("./components/UploadCenterModal").then((m) => ({
+    default: m.UploadCenterModal,
+  })),
+);
+const CheckFilesModal = React.lazy(() =>
+  import("./components/CheckFilesModal").then((m) => ({
+    default: m.CheckFilesModal,
+  })),
+);
+const ReadyToWipeModal = React.lazy(() =>
+  import("./components/ReadyToWipeModal").then((m) => ({
+    default: m.ReadyToWipeModal,
+  })),
+);
+import { InterruptedBanner } from "./components/InterruptedBanner";
+import type { CheckFilesResult } from "./utils/checkFiles";
 
 type AppState = "loading" | "login" | "setup" | "unlock" | "unlocked";
 
@@ -100,6 +117,10 @@ export const App: React.FC = () => {
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isUploadCenterOpen, setIsUploadCenterOpen] = useState(false);
+  const [isCheckFilesOpen, setIsCheckFilesOpen] = useState(false);
+  const [isReadyToWipeOpen, setIsReadyToWipeOpen] = useState(false);
+  const [latestCheckResult, setLatestCheckResult] = useState<CheckFilesResult | null>(null);
 
   // Dialogs state
   const [renameTarget, setRenameTarget] = useState<ItemManifest | null>(null);
@@ -291,9 +312,9 @@ export const App: React.FC = () => {
       setUploadQueue(q);
     });
 
-    uploadManager.setOnItemCommitted((newManifest) => {
+    uploadManager.setOnItemCommitted((newManifest, rev = 2) => {
       setItems((prev) => [newManifest, ...prev]);
-      setItemRevs((prev) => ({ ...prev, [newManifest.id]: 1 }));
+      setItemRevs((prev) => ({ ...prev, [newManifest.id]: rev }));
       setUsedBytes((prev) => prev + (newManifest.size || 0));
       uploadManager.setExistingHashes(
         new Set([
@@ -1104,6 +1125,9 @@ export const App: React.FC = () => {
         currentTheme={theme}
         onThemeChange={setTheme}
         onToggleSidebar={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
+        onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
+        onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
+        onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
       />
 
       {/* 2. Middle Body: Sidebar + Main Panel + Details Panel */}
@@ -1119,10 +1143,17 @@ export const App: React.FC = () => {
           usedBytes={usedBytes}
           isOpenMobile={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
+          onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
+          onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
+          onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
         />
 
         {/* Main Panel with 16px right/bottom margin (plus mobile bottom padding for nav bar) */}
         <main className="flex-1 flex flex-col min-w-0 mr-0 sm:mr-4 mb-0 sm:mb-4 pb-20 md:pb-0 overflow-hidden">
+          <InterruptedBanner
+            onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
+            onOpenFolderPicker={() => folderInputRef.current?.click()}
+          />
           {currentRoute === "photos" ? (
             <TimelineGrid
               items={filteredViewItems}
@@ -1246,6 +1277,7 @@ export const App: React.FC = () => {
         onCancel={(id) => uploadManager.cancel(id)}
         onClearDone={() => uploadManager.clearFinished()}
         onClose={() => uploadManager.clearFinished()}
+        onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
       />
 
       {/* 5. Dialogs */}
@@ -1443,6 +1475,54 @@ export const App: React.FC = () => {
           />
         </React.Suspense>
       )}
+
+      {/* Migration Modals (Section 6 & 7) */}
+      <React.Suspense fallback={null}>
+        {isUploadCenterOpen && (
+          <UploadCenterModal
+            isOpen={isUploadCenterOpen}
+            onClose={() => setIsUploadCenterOpen(false)}
+            items={uploadQueue}
+            onRetryItem={(id) => uploadManager.retryItem(id)}
+            onCancelItem={(id) => uploadManager.cancel(id)}
+            onPauseAll={() => uploadManager.pauseAll()}
+            onResumeAll={() => uploadManager.resumeAll()}
+            isPaused={uploadManager.isPaused}
+            onExportCsv={() => uploadManager.exportUploadLogCsv()}
+            onOpenCheckFiles={() => {
+              setIsUploadCenterOpen(false);
+              setIsCheckFilesOpen(true);
+            }}
+            onOpenReadyToWipe={() => {
+              setIsUploadCenterOpen(false);
+              setIsReadyToWipeOpen(true);
+            }}
+          />
+        )}
+        {isCheckFilesOpen && (
+          <CheckFilesModal
+            isOpen={isCheckFilesOpen}
+            onClose={() => setIsCheckFilesOpen(false)}
+            vaultItems={items}
+            masterKey={masterKey}
+            onRunComparison={(res) => setLatestCheckResult(res)}
+          />
+        )}
+        {isReadyToWipeOpen && (
+          <ReadyToWipeModal
+            isOpen={isReadyToWipeOpen}
+            onClose={() => setIsReadyToWipeOpen(false)}
+            vaultHeader={header}
+            masterKey={masterKey}
+            vaultItems={items}
+            latestCheckResult={latestCheckResult}
+            onOpenCheckFiles={() => {
+              setIsReadyToWipeOpen(false);
+              setIsCheckFilesOpen(true);
+            }}
+          />
+        )}
+      </React.Suspense>
 
       {/* 11. Sonner Toaster */}
       <Toaster />

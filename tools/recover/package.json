@@ -1,0 +1,10 @@
+{
+  "name": "@televault/recover",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone off-grid disaster recovery CLI for TeleVault",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@televault/crypto": "*"
+  }
+}

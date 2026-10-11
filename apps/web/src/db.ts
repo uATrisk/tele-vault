@@ -1,16 +1,19 @@
 // IndexedDB Storage for remembered session key, thumbnail cache, and upload resume state
 
 const DB_NAME = "televault_client_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export interface UploadJobRecord {
   id: string; // uploadId
   itemId: string;
   fileIdHex: string;
   name: string;
+  relativePath?: string;
   size: number;
   mime: string;
+  lastModified?: number;
   sha256: string;
+  firstMibFingerprint?: string;
   chunkSize: number;
   totalChunks: number;
   confirmedChunks: Array<{
@@ -19,8 +22,19 @@ export interface UploadJobRecord {
     fileId: string;
     size: number;
   }>;
-  status: "queued" | "uploading" | "paused" | "error" | "done";
+  status:
+    | "queued"
+    | "hashing"
+    | "uploading"
+    | "committing"
+    | "verifying"
+    | "verified"
+    | "paused"
+    | "failed"
+    | "skipped"
+    | "ignored";
   error?: string;
+  parentId?: string | null;
   updatedAt: number;
 }
 
@@ -37,6 +51,12 @@ function openDB(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains("uploadJobs")) {
         db.createObjectStore("uploadJobs", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("fileHandles")) {
+        db.createObjectStore("fileHandles", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("verificationCache")) {
+        db.createObjectStore("verificationCache", { keyPath: "key" });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -146,6 +166,56 @@ export const idb = {
       tx.objectStore("uploadJobs").delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  async saveFileHandle(id: string, handle: any): Promise<void> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("fileHandles", "readwrite");
+      tx.objectStore("fileHandles").put({ id, handle });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  async getFileHandle(id: string): Promise<any | null> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("fileHandles", "readonly");
+      const req = tx.objectStore("fileHandles").get(id);
+      req.onsuccess = () => resolve(req.result ? req.result.handle : null);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async deleteFileHandle(id: string): Promise<void> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("fileHandles", "readwrite");
+      tx.objectStore("fileHandles").delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  async saveVerificationCache(key: string, sha256: string): Promise<void> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("verificationCache", "readwrite");
+      tx.objectStore("verificationCache").put({ key, sha256, cachedAt: Date.now() });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  async getVerificationCache(key: string): Promise<string | null> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("verificationCache", "readonly");
+      const req = tx.objectStore("verificationCache").get(key);
+      req.onsuccess = () => resolve(req.result ? req.result.sha256 : null);
+      req.onerror = () => reject(req.error);
     });
   },
 };

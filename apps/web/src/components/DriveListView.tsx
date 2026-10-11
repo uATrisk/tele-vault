@@ -114,7 +114,9 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
         <tbody className="divide-y divide-divider/30">
           {uploadingItems &&
             uploadingItems.map((u) => {
-              const meta = getFileTypeMeta(u.file.type, "file", u.file.name);
+              const uName = u.file?.name || u.name;
+              const uType = u.file?.type || "";
+              const meta = getFileTypeMeta(uType, "file", uName);
               return (
                 <tr
                   key={u.id}

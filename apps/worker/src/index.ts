@@ -284,6 +284,13 @@ app.post("/api/chunks", async (c) => {
 
   const tgResult = await tg.sendDocument(chunkBytes, randomFileName);
 
+  // Check if a pending chunk already existed at (uploadId, chunkIndex)
+  const existingPending = await c.env.DB.prepare(
+    "SELECT message_id FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+  )
+    .bind(uploadId, chunkIndex)
+    .first<{ message_id: number }>();
+
   // Record into pending_chunks
   const now = Date.now();
   await c.env.DB.prepare(
@@ -292,11 +299,61 @@ app.post("/api/chunks", async (c) => {
     .bind(uploadId, chunkIndex, tgResult.messageId, tgResult.fileId, now)
     .run();
 
+  // If a superseded message existed, clean it up from Telegram
+  if (existingPending && existingPending.message_id !== tgResult.messageId) {
+    try {
+      await tg.deleteMessage(existingPending.message_id);
+    } catch {
+      try {
+        await c.env.DB.prepare(
+          "INSERT OR IGNORE INTO stray_messages (message_id, created_at) VALUES (?, ?)",
+        )
+          .bind(existingPending.message_id, now)
+          .run();
+      } catch {}
+    }
+  }
+
   return c.json({
     ok: true,
     messageId: tgResult.messageId,
     fileId: tgResult.fileId,
     size: tgResult.size,
+  });
+});
+
+// --- Upload Session Status & Resume (Section 5.1) ---
+app.get("/api/uploads/:uploadId", async (c) => {
+  const uploadId = c.req.param("uploadId");
+  if (
+    !uploadId ||
+    typeof uploadId !== "string" ||
+    uploadId.length > 64 ||
+    !/^[a-zA-Z0-9_-]+$/.test(uploadId)
+  ) {
+    return c.json({ ok: false, error: "Invalid upload ID" }, 400);
+  }
+
+  const rows = await c.env.DB.prepare(
+    "SELECT idx, message_id, file_id, created_at FROM pending_chunks WHERE upload_id = ? ORDER BY idx ASC",
+  )
+    .bind(uploadId)
+    .all<{
+      idx: number;
+      message_id: number;
+      file_id: string;
+      created_at: number;
+    }>();
+
+  return c.json({
+    ok: true,
+    uploadId,
+    chunks: rows.results.map((r) => ({
+      idx: r.idx,
+      messageId: r.message_id,
+      fileId: r.file_id,
+      createdAt: r.created_at,
+    })),
   });
 });
 
@@ -452,6 +509,23 @@ app.post("/api/items", async (c) => {
     body.chunks.length > 2000
   ) {
     return c.json({ ok: false, error: "Invalid commit payload" }, 400);
+  }
+
+  // Idempotency check (Section 5.2): if item already exists with this ID, return success idempotently
+  const existingItem = await c.env.DB.prepare(
+    "SELECT id, seq, rev FROM items WHERE id = ?",
+  )
+    .bind(body.id)
+    .first<{ id: string; seq: number; rev: number }>();
+
+  if (existingItem) {
+    if (body.uploadId) {
+      await c.env.DB.prepare("DELETE FROM pending_chunks WHERE upload_id = ?")
+        .bind(body.uploadId)
+        .run()
+        .catch(() => {});
+    }
+    return c.json({ ok: true, seq: existingItem.seq, idempotent: true });
   }
 
   // Atomic seq counter increment
@@ -908,5 +982,19 @@ export default {
     await env.DB.prepare("DELETE FROM pending_chunks WHERE created_at < ?")
       .bind(oneDayAgo)
       .run();
+
+    // 3. Garbage collection: retry deleting superseded stray messages
+    try {
+      const strayRows = await env.DB.prepare(
+        "SELECT message_id FROM stray_messages LIMIT 50",
+      ).all<{ message_id: number }>();
+      for (const s of strayRows.results) {
+        await tg.deleteMessage(s.message_id).catch(() => {});
+        await env.DB.prepare("DELETE FROM stray_messages WHERE message_id = ?")
+          .bind(s.message_id)
+          .run()
+          .catch(() => {});
+      }
+    } catch {}
   },
 };

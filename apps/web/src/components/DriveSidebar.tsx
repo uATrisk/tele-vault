@@ -17,6 +17,9 @@ interface DriveSidebarProps {
   usedBytes: number;
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
+  onOpenUploadCenter?: () => void;
+  onOpenCheckFiles?: () => void;
+  onOpenReadyToWipe?: () => void;
 }
 
 export const DriveSidebar: React.FC<DriveSidebarProps> = ({
@@ -29,6 +32,9 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   usedBytes,
   isOpenMobile = false,
   onCloseMobile,
+  onOpenUploadCenter,
+  onOpenCheckFiles,
+  onOpenReadyToWipe,
 }) => {
   const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
   const [isMobileNewSheetOpen, setIsMobileNewSheetOpen] = useState(false);
@@ -167,6 +173,46 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
             Stored in your private Telegram channel
           </div>
         </div>
+      </div>
+
+      {/* Migration Tools (Section 6 & 7) */}
+      <div className="pt-3 border-t border-divider/40 px-3 space-y-1">
+        <div className="text-[11px] font-semibold tracking-wider text-text-secondary uppercase px-1 pb-1 inline md:hidden lg:inline">
+          Migration Tools
+        </div>
+        {onOpenUploadCenter && (
+          <button
+            type="button"
+            onClick={onOpenUploadCenter}
+            className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
+            title="Upload Center"
+          >
+            <Icon name="upload" size={18} className="shrink-0 text-accent" />
+            <span className="truncate inline md:hidden lg:inline">Upload Center</span>
+          </button>
+        )}
+        {onOpenCheckFiles && (
+          <button
+            type="button"
+            onClick={onOpenCheckFiles}
+            className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
+            title="Check my files"
+          >
+            <Icon name="check_circle" size={18} className="shrink-0 text-emerald-500" />
+            <span className="truncate inline md:hidden lg:inline">Check my files</span>
+          </button>
+        )}
+        {onOpenReadyToWipe && (
+          <button
+            type="button"
+            onClick={onOpenReadyToWipe}
+            className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
+            title="Ready to wipe?"
+          >
+            <Icon name="security" size={18} className="shrink-0 text-amber-500" />
+            <span className="truncate inline md:hidden lg:inline">Ready to wipe?</span>
+          </button>
+        )}
       </div>
 
       {/* Desktop / Drawer New Dropdown Menu */}

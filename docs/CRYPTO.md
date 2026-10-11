@@ -133,3 +133,49 @@ Settings features a built-in cryptographic integrity audit (`verifyCryptoIntegri
 2. Performs an HKDF-SHA256 test against an RFC 5869 vector.
 3. Tests GCM authentication tag tampering detection.
 4. Generates an instant pass/fail report in the user interface.
+
+---
+
+## 9. Migration Safety Cryptographic Invariants (I1 – I6)
+
+In addition to base vault encryption, the migration safety architecture enforces six mathematical invariants:
+
+### Invariant I1: Immediate Read-Back Proof Before Storing
+- A file is **never** presented as stored until TeleVault has downloaded every encrypted chunk back from Telegram via the worker proxy, decrypted the chunks, and confirmed that the reconstructed SHA-256 matches the original plaintext hash.
+- The manifest records `verifiedAt: ISO8601` and `verifyMethod: "readback"`. Revision is bumped from 1 to 2 upon verification.
+
+### Invariant I2: Zero Silent Drops (Exhaustive Final States)
+- Every input file reaches one of four explicit final states:
+  - `verified`: Read-back verified, round-trip decryptable.
+  - `skipped`: Duplicate file whose SHA-256 already exists in the library or queue.
+  - `ignored`: Operating system junk file (e.g., `.DS_Store`, `Thumbs.db`).
+  - `failed`: Explicit error status with an actionable retry button and human-readable cause.
+
+### Invariant I3: Interruption Recovery with Nonce & AAD Binding
+- Chunk encryption uses AAD bound to the item and chunk index:
+  $$\text{AAD} = \text{"televault:chunk:v1"} \parallel \text{fileId} \parallel \text{chunkIndex}$$
+- Swapping chunk order or replaying chunks from another file fails AES-GCM authentication tag verification.
+- Interrupted multi-chunk uploads persist confirmed chunk mappings in IndexedDB and server `pending_chunks`. Resumed sessions re-use confirmed chunks without re-uploading or duplicating D1 rows.
+
+### Invariant I4: Byte-Identical Preservation
+- File storage preserves:
+  - Exact file name (Unicode NFC/NFD normalized)
+  - Relative folder hierarchy (`parentId` linking)
+  - Original file size in bytes
+  - Plaintext SHA-256 checksum
+  - Source creation/modification timestamp (`modifiedAt`)
+
+### Invariant I5: Mathematical Completeness Proof
+- The "Check my files" tool traverses the local disk folder, computes streaming SHA-256 hashes locally in the browser, and compares against vault records.
+- Generates an exportable CSV report certifying 100% matched files, 0 missing files, and 0 corrupted files.
+
+### Invariant I6: Off-Grid Decryption & Standalone `.tvbackup`
+- **`.tvbackup` Container Structure:**
+  An AES-256-GCM encrypted JSON container containing:
+  - `version: 1`
+  - `exportedAt: ISO8601`
+  - `vault`: Vault salt, wrappers, iteration count
+  - `items`: All encrypted item manifests
+  - `chunks`: Complete mapping of `itemId` -> `[ { idx, messageId, fileId, size } ]`
+- Can be decrypted offline via `npm run recover -- --tvbackup` or the standalone <200 line `reference_decryptor.mjs` script with zero dependencies.
+

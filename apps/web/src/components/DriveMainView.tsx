@@ -61,11 +61,13 @@ const DriveUploadingCard: React.FC<{
   item: UploadQueueItem;
   onCancel?: () => void;
 }> = ({ item, onCancel }) => {
-  const meta = getFileTypeMeta(item.file.type, "file", item.file.name);
+  const itemName = item.file?.name || item.name;
+  const itemType = item.file?.type || "";
+  const meta = getFileTypeMeta(itemType, "file", itemName);
   const [localUrl, setLocalUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (item.file.type.startsWith("image/")) {
+    if (item.file && item.file.type.startsWith("image/")) {
       const url = URL.createObjectURL(item.file);
       setLocalUrl(url);
       return () => URL.revokeObjectURL(url);
@@ -118,17 +120,19 @@ const DriveUploadingCard: React.FC<{
           </div>
 
           <span className="text-[11px] font-medium tracking-tight text-white/95 drop-shadow-sm flex items-center gap-1">
-            {item.subStatus === "encrypting" ? (
+            {item.subStatus === "encrypting" || item.subStatus === "hashing" ? (
               <>
                 <Icon
                   name="lock"
                   size={11}
                   className="animate-spin text-blue-300"
                 />
-                Encrypting...
+                {item.subStatus === "hashing" ? "Hashing..." : "Encrypting..."}
               </>
-            ) : item.subStatus === "finalizing" ? (
-              "Finalizing..."
+            ) : item.subStatus === "committing" ? (
+              "Committing..."
+            ) : item.subStatus === "verifying" ? (
+              "Verifying (I1)..."
             ) : (
               "Uploading..."
             )}
@@ -261,7 +265,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     (u) =>
       (u.parentId ?? null) === (currentFolder?.id ?? null) &&
       u.status !== "done" &&
-      u.status !== "skipped",
+      u.status !== "verified" &&
+      u.status !== "skipped" &&
+      u.status !== "ignored",
   );
   const hasContent = totalItemsCount > 0 || activeFolderUploads.length > 0;
   const selectedCount = selectedIds.size;

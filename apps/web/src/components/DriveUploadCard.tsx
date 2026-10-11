@@ -14,6 +14,7 @@ interface DriveUploadCardProps {
   onCancel: (id: string) => void;
   onClearDone: () => void;
   onClose: () => void;
+  onOpenUploadCenter?: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -35,6 +36,7 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
   onCancel,
   onClearDone,
   onClose,
+  onOpenUploadCenter,
 }) => {
   const [isMinimized, setIsMinimized] = useState(false);
 
@@ -42,6 +44,9 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
     (i) =>
       i.status === "uploading" ||
       i.status === "processing" ||
+      i.status === "hashing" ||
+      i.status === "committing" ||
+      i.status === "verifying" ||
       i.status === "queued",
   );
   const allCompleted = inProgress.length === 0;
@@ -61,7 +66,7 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
   // Calculate real aggregate byte progress
   const totalBytes = queue.reduce((acc, it) => acc + (it.size || 1), 0);
   const uploadedBytes = queue.reduce((acc, it) => {
-    if (it.status === "done" || it.status === "skipped")
+    if (it.status === "done" || it.status === "verified" || it.status === "skipped" || it.status === "ignored")
       return acc + (it.size || 0);
     return acc + (it.bytesUploaded || 0);
   }, 0);
@@ -109,6 +114,17 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
         </div>
 
         <div className="flex items-center gap-0.5 text-text-secondary dark:text-white/80 shrink-0 ml-2">
+          {onOpenUploadCenter && (
+            <IconButton
+              size="sm"
+              aria-label="Open Upload Center"
+              onClick={onOpenUploadCenter}
+              title="Open full Upload Center"
+              className="text-text-secondary dark:text-white/80 hover:text-text-primary dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <Icon name="open_in_new" size={17} />
+            </IconButton>
+          )}
           <IconButton
             size="sm"
             aria-label={
@@ -154,16 +170,19 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
             <>
               <div className="max-h-72 overflow-y-auto divide-y divide-divider/15 text-xs">
                 {queue.map((item) => {
-                  const meta = getFileTypeMeta(
-                    item.file.type,
-                    "file",
-                    item.file.name,
-                  );
-                  const isDone = item.status === "done";
-                  const isError = item.status === "error";
+                  const itemName = item.file?.name || item.name;
+                  const itemMime = item.file?.type || "";
+                  const meta = getFileTypeMeta(itemMime, "file", itemName);
+                  const isDone = item.status === "done" || item.status === "verified";
+                  const isError = item.status === "error" || item.status === "failed";
                   const isSkipped = item.status === "skipped";
+                  const isIgnored = item.status === "ignored";
                   const isUploading = item.status === "uploading";
-                  const isProcessing = item.status === "processing";
+                  const isProcessing =
+                    item.status === "processing" ||
+                    item.status === "hashing" ||
+                    item.status === "committing" ||
+                    item.status === "verifying";
                   const isQueued = item.status === "queued";
 
                   return (
@@ -184,13 +203,17 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
                       <div className="min-w-0 flex-1">
                         <div
                           className="truncate font-medium text-[13px] text-text-primary"
-                          title={item.file.name}
+                          title={itemName}
                         >
-                          {truncateMiddle(item.file.name, 28)}
+                          {truncateMiddle(itemName, 28)}
                         </div>
 
                         <div className="text-[11px] truncate mt-0.5">
-                          {isSkipped ? (
+                          {isIgnored ? (
+                            <span className="text-amber-500 font-medium">
+                              Ignored: {item.ignoredReason || "System junk"}
+                            </span>
+                          ) : isSkipped ? (
                             <span className="text-text-secondary">
                               Already in vault (deduplicated)
                             </span>
@@ -201,7 +224,7 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
                           ) : isDone ? (
                             <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
                               <Icon name="check" size={12} />{" "}
-                              {formatBytes(item.size)} • Complete
+                              {formatBytes(item.size)} • Verified
                             </span>
                           ) : isProcessing ? (
                             <span className="text-accent dark:text-[#8AB4F8] flex items-center gap-1 font-medium">
@@ -211,10 +234,12 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
                                 className="animate-spin"
                               />
                               {item.subStatus === "hashing"
-                                ? "Verifying integrity..."
-                                : item.subStatus === "finalizing"
-                                  ? "Finalizing vault commit..."
-                                  : "Encrypting (AES-256-GCM)..."}
+                                ? "Hashing & encrypting..."
+                                : item.subStatus === "committing"
+                                  ? "Committing to vault..."
+                                  : item.subStatus === "verifying"
+                                    ? "Read-back verification (I1)..."
+                                    : "Processing (AES-256-GCM)..."}
                             </span>
                           ) : isUploading ? (
                             <span className="text-text-secondary flex items-center gap-1.5 font-mono">

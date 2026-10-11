@@ -1,3 +1,13 @@
-import { restoreFromTelegram } from '../apps/worker/src/restore';
-export { restoreFromTelegram };
-export declare function runRestoreCLI(): Promise<void>;
+export interface RestoreCLIOptions {
+    force?: boolean;
+    remote?: boolean;
+    yes?: boolean;
+    workerUrl?: string;
+    accessToken?: string;
+}
+export declare function parseRestoreArgs(argv: string[]): {
+    force: boolean;
+    remote: boolean;
+    yes: boolean;
+};
+export declare function runRestoreCLI(options?: RestoreCLIOptions): Promise<any>;
