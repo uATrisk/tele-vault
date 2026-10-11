@@ -41,3 +41,18 @@ To restore your entire library directly from Telegram:
    - Downloads all `.bin` files via Telegram Bot API.
    - Verifies GCM authentication tags.
    - Decrypts files client-side and writes them with original filenames and timestamps.
+
+---
+
+## 3. Session Revocation & Emergency Logout
+
+TeleVault uses HMAC-SHA256 stateless session cookies signed with `SESSION_SECRET`.
+
+If a device is lost, stolen, or compromised:
+- **Rotating `SESSION_SECRET` immediately invalidates all active sessions across all devices.**
+- Any subsequent request with an existing session cookie will fail signature verification, causing the server to reject the request with HTTP 401 and instruct the client to log out.
+- To rotate `SESSION_SECRET` in Cloudflare Workers:
+  ```bash
+  npx wrangler secret put SESSION_SECRET
+  ```
+  Enter a newly generated random 64-character secret. All active sessions will be terminated instantly.

@@ -78,16 +78,34 @@ export async function signSession(payload: string, secret: string): Promise<stri
   return `${payload}.${sigHex}`;
 }
 
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000; // 5 minutes in milliseconds
+const MAX_AGE_MS = COOKIE_MAX_AGE * 1000; // 30 days in milliseconds
+
 /**
  * Verifies an HMAC-SHA256 session token.
+ * Strictly checks payload format (uid_<digits>), enforces 30-day max age and 5-minute future skew,
+ * and verifies signatures in constant time.
  */
 export async function verifySession(token: string, secret: string): Promise<boolean> {
   const parts = token.split('.');
   if (parts.length !== 2) return false;
-  const [payload, expectedSig] = parts;
+  const [payload] = parts;
+
+  // Validate payload format strictly: must be uid_<timestamp>
+  const match = /^uid_(\d+)$/.exec(payload);
+  let validTimestamp = false;
+  if (match) {
+    const ts = Number(match[1]);
+    const now = Date.now();
+    if (!Number.isNaN(ts) && ts <= now + MAX_CLOCK_SKEW_MS && now - ts <= MAX_AGE_MS) {
+      validTimestamp = true;
+    }
+  }
 
   const validToken = await signSession(payload, secret);
-  return constantTimeCompare(token, validToken);
+  const signatureMatches = await constantTimeCompare(token, validToken);
+
+  return validTimestamp && signatureMatches;
 }
 
 /**
