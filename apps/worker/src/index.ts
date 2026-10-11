@@ -46,6 +46,18 @@ app.use('*', async (c, next) => {
 // 2. Auth Gate & API Rate Limiting Middleware (gates all /api/* routes)
 app.use('/api/*', authMiddleware);
 
+// Global Error Handler: Sanitize errors to ensure bot token and secrets never leak in responses
+app.onError((err, c) => {
+  let msg = err.message || 'Internal Server Error';
+  if (c.env?.TELEGRAM_BOT_TOKEN) {
+    msg = msg.replaceAll(c.env.TELEGRAM_BOT_TOKEN, '[REDACTED_BOT_TOKEN]');
+  }
+  if (c.env?.ACCESS_TOKEN) {
+    msg = msg.replaceAll(c.env.ACCESS_TOKEN, '[REDACTED_ACCESS_TOKEN]');
+  }
+  return c.json({ ok: false, error: msg }, 500);
+});
+
 // 3. Public Endpoints (exempted in authMiddleware)
 app.get('/api/health', (c) => c.json({ ok: true }));
 
