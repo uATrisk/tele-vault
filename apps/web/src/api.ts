@@ -212,6 +212,17 @@ export const api = {
     return res.json();
   },
 
+  async cancelUpload(uploadId: string): Promise<{ ok: boolean; deletedCount?: number }> {
+    try {
+      const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`, {
+        method: 'DELETE'
+      });
+      return await res.json().catch(() => ({ ok: false }));
+    } catch {
+      return { ok: false };
+    }
+  },
+
   async getThumbs(ids: string[]): Promise<Record<string, string>> {
     if (ids.length === 0) return {};
     const res = await fetch(`/api/thumbs?ids=${ids.map(encodeURIComponent).join(',')}`);

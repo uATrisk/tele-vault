@@ -144,6 +144,7 @@ export class UploadManager {
     if (idx !== -1) {
       this.queue.splice(idx, 1);
       idb.deleteUploadJob(id).catch(() => {});
+      api.cancelUpload(id).catch(() => {});
       this.notify();
       this.processQueue();
     }
@@ -170,6 +171,7 @@ export class UploadManager {
     } catch (err: any) {
       nextItem.status = 'error';
       nextItem.error = err.message || 'Upload failed';
+      api.cancelUpload(nextItem.id).catch(() => {});
       this.notify();
     } finally {
       this.activeUploads--;
@@ -253,6 +255,11 @@ export class UploadManager {
       if ((item.status as UploadQueueItem['status']) === 'paused') {
         jobRecord.status = 'paused';
         await idb.saveUploadJob(jobRecord);
+        return;
+      }
+
+      if (!this.queue.some((q) => q.id === item.id)) {
+        api.cancelUpload(jobRecord.id).catch(() => {});
         return;
       }
 

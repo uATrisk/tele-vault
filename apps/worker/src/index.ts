@@ -260,6 +260,41 @@ app.get('/api/chunks/:fileId', async (c) => {
   }
 });
 
+// --- Upload Cancellation (DATA-01) ---
+app.delete('/api/uploads/:uploadId', async (c) => {
+  const uploadId = c.req.param('uploadId');
+  if (
+    !uploadId ||
+    typeof uploadId !== 'string' ||
+    uploadId.length > 64 ||
+    !/^[a-zA-Z0-9_-]+$/.test(uploadId)
+  ) {
+    return c.json({ ok: false, error: 'Invalid upload ID' }, 400);
+  }
+
+  const tg = new TelegramClient(c.env);
+
+  // 1. Fetch pending chunks for this upload
+  const pendingRows = await c.env.DB.prepare(
+    'SELECT message_id FROM pending_chunks WHERE upload_id = ?'
+  )
+    .bind(uploadId)
+    .all<{ message_id: number }>();
+
+  // 2. Best-effort delete from Telegram
+  for (const row of pendingRows.results) {
+    await tg.deleteMessage(row.message_id).catch(() => {});
+  }
+
+  // 3. Delete from pending_chunks
+  await c.env.DB.prepare('DELETE FROM pending_chunks WHERE upload_id = ?').bind(uploadId).run();
+
+  return c.json({
+    ok: true,
+    deletedCount: pendingRows.results.length
+  });
+});
+
 // --- Items (Encrypted Manifests) ---
 app.get('/api/items', async (c) => {
   const since = parseInt(c.req.query('since') || '0', 10);
