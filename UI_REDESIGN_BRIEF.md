@@ -34,20 +34,20 @@ The app already works (upload, encryption, grid, viewer, download, trash, favori
 
 Light is the **default**. Follow `prefers-color-scheme` on first visit, with a Theme setting (Light / Dark / System).
 
-| Token | Light | Dark |
-|---|---|---|
-| `--bg-page` (behind panels) | `#F8FAFD` | `#131314` |
-| `--bg-surface` (main panel, dialogs) | `#FFFFFF` | `#1E1F20` |
-| `--bg-search` | `#E9EEF6` | `#282A2C` |
-| `--bg-card` (folder/file cards) | `#F0F4F9` | `#282A2C` |
-| `--bg-selected` | `#C2E7FF` | `#004A77` |
-| `--bg-hover` | `rgba(31,31,31,.06)` | `rgba(227,227,227,.08)` |
-| `--text-primary` | `#1F1F1F` | `#E3E3E3` |
-| `--text-secondary` | `#444746` | `#C4C7C5` |
-| `--text-on-selected` | `#001D35` | `#C2E7FF` |
-| `--divider` | `#E1E3E1` | `#444746` |
-| `--accent` | `#0B57D0` | `#A8C7FA` |
-| `--danger` | `#B3261E` | `#F2B8B5` |
+| Token                                | Light                | Dark                    |
+| ------------------------------------ | -------------------- | ----------------------- |
+| `--bg-page` (behind panels)          | `#F8FAFD`            | `#131314`               |
+| `--bg-surface` (main panel, dialogs) | `#FFFFFF`            | `#1E1F20`               |
+| `--bg-search`                        | `#E9EEF6`            | `#282A2C`               |
+| `--bg-card` (folder/file cards)      | `#F0F4F9`            | `#282A2C`               |
+| `--bg-selected`                      | `#C2E7FF`            | `#004A77`               |
+| `--bg-hover`                         | `rgba(31,31,31,.06)` | `rgba(227,227,227,.08)` |
+| `--text-primary`                     | `#1F1F1F`            | `#E3E3E3`               |
+| `--text-secondary`                   | `#444746`            | `#C4C7C5`               |
+| `--text-on-selected`                 | `#001D35`            | `#C2E7FF`               |
+| `--divider`                          | `#E1E3E1`            | `#444746`               |
+| `--accent`                           | `#0B57D0`            | `#A8C7FA`               |
+| `--danger`                           | `#B3261E`            | `#F2B8B5`               |
 
 Typography: body 14px/20px, weight 400. File names 14px weight 500. Page title 22px/28px. Section labels ("Folders", "Files") 14px weight 500. Sidebar items 14px weight 500.
 Shape: main panel radius 16px; cards radius 12px; buttons and chips fully rounded or 8px as in Drive; dialogs radius 28px.
@@ -171,6 +171,7 @@ Dragging files or folders over the window shows a full-panel overlay: dashed blu
 ### 5.8 Upload progress card
 
 Bottom-right, fixed, 360px wide, rounded 8px top corners, elevated.
+
 - Header (dark): "Uploading 3 items" / "Uploading 1 item" with minimise (chevron) and close (✕, confirms if still uploading). When finished: "3 uploads complete" with a check.
 - Body (collapsible): one row per file with type icon, name (ellipsis), and on the right a circular progress ring that turns into a green check when done, or a red error icon with a **Retry** action. A **Cancel** link appears while uploading. Under the header, a thin overall progress line.
 - Keep all existing behaviour: queue, pause/resume, resumable after reload, dedupe notice (a "Skipped: already in your drive" state), concurrency limits.
@@ -197,11 +198,11 @@ Restyle to match: centred card on `--bg-page`, 28px radius, logo on top, clear h
 
 ## 7. Responsive behaviour
 
-| Width | Behaviour |
-|---|---|
-| ≥ 1024 px | Full layout as above. Details panel docks on the right. |
-| 600–1023 px | Sidebar collapses to a 72px icon rail with labels hidden (tooltips on hover); the New button becomes an icon-only rounded button. Details panel opens as an overlay. |
-| < 600 px | Hamburger opens a sidebar drawer. Header is the search pill alone, with hamburger and avatar. Default to list view. A circular **"+" floating action button** (bottom-right) opens the New menu. Bottom sheet instead of dropdown menus. Larger touch targets (min 44px). The upload card docks full-width at the bottom. |
+| Width       | Behaviour                                                                                                                                                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ≥ 1024 px   | Full layout as above. Details panel docks on the right.                                                                                                                                                                                                                                                                   |
+| 600–1023 px | Sidebar collapses to a 72px icon rail with labels hidden (tooltips on hover); the New button becomes an icon-only rounded button. Details panel opens as an overlay.                                                                                                                                                      |
+| < 600 px    | Hamburger opens a sidebar drawer. Header is the search pill alone, with hamburger and avatar. Default to list view. A circular **"+" floating action button** (bottom-right) opens the New menu. Bottom sheet instead of dropdown menus. Larger touch targets (min 44px). The upload card docks full-width at the bottom. |
 
 Must work on iPhone Safari and Android Chrome without horizontal scroll. Respect safe-area insets.
 
@@ -232,6 +233,7 @@ Folders, rename, move, and details panel need small changes. **Do not weaken zer
 Update existing tests for the new UI, then add:
 
 **Playwright (Chromium + WebKit + phone viewport)**
+
 - Navigation between My Drive, Photos, Recent, Starred, Trash, with URLs and back/forward.
 - Create folder, rename, move (dialog and drag-and-drop), star, trash, restore, delete forever, **including nested folders and subtree trash/restore/delete**.
 - Folder upload recreates the structure. Dropped-folder upload works. Duplicate-name suffixing works.
@@ -250,9 +252,11 @@ Update existing tests for the new UI, then add:
 - Performance: 20,000 fake items, both grid and list stay smooth (virtualised), folder navigation under 150 ms after the index is in memory.
 
 **Worker/unit**
+
 - Zero-chunk item commit, folder subtree helpers (cycle prevention when moving, descendants, trash inheritance, restore), manifest v1 to v2 reading, name-suffix logic, sorting.
 
 **Visual verification (do this yourself with your browser tool)**
+
 - Screenshot every screen and state at **1440×900, 1024×768 and 390×844**, in light and dark, and compare against `reference/` (or against section 3 to 5 if no screenshots). List differences, fix them, repeat until close. Save the final set to `docs/screenshots/ui-v2/` and write a short `docs/UI_REVIEW.md` listing what was compared and any known deviations.
 
 Update `docs/TESTING_REPORT.md` with real results. Mark anything not tested as **NOT TESTED**.
@@ -279,6 +283,7 @@ Each phase must leave `npm run test:all` and `npm run test:e2e` green before the
 **⛔ Stop after P6** and tell the owner: "UI redesign complete locally; tests green; screenshots in `docs/screenshots/ui-v2/`." Wait for approval to deploy.
 
 After approval:
+
 1. Run `npm run deploy` (a normal update, **no data reset**; the owner's existing items must still appear).
 2. Run the post-deploy health check and verify the security headers on the deployed URL.
 3. Run `npm run live-smoke` again (ephemeral vault, cleans up after itself).

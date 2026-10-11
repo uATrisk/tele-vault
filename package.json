@@ -20,6 +20,7 @@
     "test:e2e": "playwright test",
     "test:secrets": "node scripts/secret-scan.mjs",
     "size": "size-limit",
+    "format": "prettier --write .",
     "test:all": "npm run typecheck && npm run test && npm run test:secrets && npm run build && npm run size",
     "setup": "npx tsx scripts/setup.ts",
     "doctor": "npx tsx scripts/doctor.ts",

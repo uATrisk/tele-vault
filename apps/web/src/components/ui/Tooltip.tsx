@@ -1,13 +1,13 @@
-import React from 'react';
-import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cn } from '../../lib/utils';
+import React from "react";
+import * as TooltipPrimitive from "@radix-ui/react-tooltip";
+import { cn } from "../../lib/utils";
 
 export interface TooltipProps {
   text: string;
   shortcut?: string;
   children: React.ReactNode;
-  position?: 'top' | 'bottom' | 'left' | 'right';
-  align?: 'start' | 'center' | 'end' | 'left' | 'right';
+  position?: "top" | "bottom" | "left" | "right";
+  align?: "start" | "center" | "end" | "left" | "right";
   delayDuration?: number;
 }
 
@@ -17,14 +17,14 @@ export const Tooltip: React.FC<TooltipProps> = ({
   text,
   shortcut,
   children,
-  position = 'bottom',
-  align = 'center',
-  delayDuration = 250
+  position = "bottom",
+  align = "center",
+  delayDuration = 250,
 }) => {
   if (!text) return <>{children}</>;
 
   const mappedAlign =
-    align === 'left' ? 'start' : align === 'right' ? 'end' : align;
+    align === "left" ? "start" : align === "right" ? "end" : align;
 
   return (
     <TooltipPrimitive.Provider delayDuration={delayDuration}>
@@ -33,10 +33,10 @@ export const Tooltip: React.FC<TooltipProps> = ({
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             side={position}
-            align={mappedAlign as 'start' | 'center' | 'end'}
+            align={mappedAlign as "start" | "center" | "end"}
             sideOffset={6}
             className={cn(
-              'z-50 px-2.5 py-1 text-xs font-medium text-white bg-[#1F1F1F]/95 dark:bg-[#303030]/95 backdrop-blur-xs rounded-md shadow-md select-none pointer-events-none animate-in fade-in zoom-in-95 duration-100 flex items-center gap-1.5 max-w-[260px]'
+              "z-50 px-2.5 py-1 text-xs font-medium text-white bg-[#1F1F1F]/95 dark:bg-[#303030]/95 backdrop-blur-xs rounded-md shadow-md select-none pointer-events-none animate-in fade-in zoom-in-95 duration-100 flex items-center gap-1.5 max-w-[260px]",
             )}
           >
             <span className="truncate">{text}</span>

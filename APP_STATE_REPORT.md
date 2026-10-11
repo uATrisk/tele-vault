@@ -3,44 +3,48 @@
 **Date of Audit:** 2026-10-11T12:35:00+05:30  
 **Audit Type:** Read-Only Technical Audit & Static Analysis  
 **Repository Path:** `/Users/anshtomar/Desktop/televault`  
-**Auditor:** Independent Technical Reviewer (Antigravity Senior Agent)  
+**Auditor:** Independent Technical Reviewer (Antigravity Senior Agent)
 
 ---
 
 ## 1. Snapshot
 
 ### Git Status & Commit History
+
 - **Current Branch:** `main` (clean working tree, up to date with `origin/main`)
 - **Uncommitted Changes:** None (`git status` reports `nothing to commit, working tree clean`)
 
 #### Last 15 Commits (`git log -n 15 --pretty=format:"%h %ad %s" --date=iso`)
-| Hash | Date | Commit Message |
-|---|---|---|
-| `4ff559f` | 2026-10-11 01:54:55 +0530 | fix(ui): redesign Settings modal to authentic Google Drive two-column layout |
-| `434880e` | 2026-10-11 01:48:57 +0530 | feat(cli): add npm run purge utility to wipe Telegram channel and reset D1 |
-| `68ea1e4` | 2026-10-11 01:44:23 +0530 | fix(ui): polish upload progress tray, layout order, and menu bounds |
-| `e9770ac` | 2026-10-11 01:30:34 +0530 | chore: remove design showcase components and test real drive flows |
+
+| Hash      | Date                      | Commit Message                                                                                                             |
+| --------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `4ff559f` | 2026-10-11 01:54:55 +0530 | fix(ui): redesign Settings modal to authentic Google Drive two-column layout                                               |
+| `434880e` | 2026-10-11 01:48:57 +0530 | feat(cli): add npm run purge utility to wipe Telegram channel and reset D1                                                 |
+| `68ea1e4` | 2026-10-11 01:44:23 +0530 | fix(ui): polish upload progress tray, layout order, and menu bounds                                                        |
+| `e9770ac` | 2026-10-11 01:30:34 +0530 | chore: remove design showcase components and test real drive flows                                                         |
 | `6e37d0e` | 2026-10-11 01:17:53 +0530 | feat(polish): implement COMPONENTS_POLISH_BRIEF end-to-end with Google Drive craft, motion system, and performance budgets |
-| `d0cd434` | 2026-10-10 23:53:44 +0530 | fix(ui): fix sun icon svg ray artifact, add integrated ThemeSwitch, and refine spacious Google-style account popover |
-| `62e61d9` | 2026-10-10 23:43:21 +0530 | feat(ui): move day/night theme toggle switch to main header menu bar |
-| `546a317` | 2026-10-10 23:30:17 +0530 | feat(ui): replace theme icon with modern toggle switch in account menu |
-| `9146afe` | 2026-10-10 22:33:41 +0530 | fix(ui): polish settings, account menu, search filters, breadcrumbs, upload floating bar, and file card layout |
-| `b248a66` | 2026-10-10 20:21:08 +0530 | feat(ui): authentic TeleVault brand logo, search options popover, filter chips reset, and redesigned settings modal |
-| `7ab783a` | 2026-10-10 20:02:06 +0530 | fix(trash): replace move to trash with delete permanently and restore in trash views |
-| `c9f4146` | 2026-10-10 18:53:23 +0530 | feat(ui): redesign file upload experience with real-time byte progress and in-grid optimistic placeholders |
-| `b5ad51e` | 2026-10-10 18:35:05 +0530 | test(e2e): complete mobile touch and desktop journey test suite with 100% pass rate |
-| `0d40377` | 2026-10-10 18:09:15 +0530 | fix(mobile): overhaul mobile UX with Material 3 bottom navigation, bottom sheet upload, and iOS Safari file picker fix |
-| `79c8155` | 2026-10-10 17:29:44 +0530 | fix(ui): remove showcase menu item and upgrade empty state artwork to high-fidelity vector illustrations |
+| `d0cd434` | 2026-10-10 23:53:44 +0530 | fix(ui): fix sun icon svg ray artifact, add integrated ThemeSwitch, and refine spacious Google-style account popover       |
+| `62e61d9` | 2026-10-10 23:43:21 +0530 | feat(ui): move day/night theme toggle switch to main header menu bar                                                       |
+| `546a317` | 2026-10-10 23:30:17 +0530 | feat(ui): replace theme icon with modern toggle switch in account menu                                                     |
+| `9146afe` | 2026-10-10 22:33:41 +0530 | fix(ui): polish settings, account menu, search filters, breadcrumbs, upload floating bar, and file card layout             |
+| `b248a66` | 2026-10-10 20:21:08 +0530 | feat(ui): authentic TeleVault brand logo, search options popover, filter chips reset, and redesigned settings modal        |
+| `7ab783a` | 2026-10-10 20:02:06 +0530 | fix(trash): replace move to trash with delete permanently and restore in trash views                                       |
+| `c9f4146` | 2026-10-10 18:53:23 +0530 | feat(ui): redesign file upload experience with real-time byte progress and in-grid optimistic placeholders                 |
+| `b5ad51e` | 2026-10-10 18:35:05 +0530 | test(e2e): complete mobile touch and desktop journey test suite with 100% pass rate                                        |
+| `0d40377` | 2026-10-10 18:09:15 +0530 | fix(mobile): overhaul mobile UX with Material 3 bottom navigation, bottom sheet upload, and iOS Safari file picker fix     |
+| `79c8155` | 2026-10-10 17:29:44 +0530 | fix(ui): remove showcase menu item and upgrade empty state artwork to high-fidelity vector illustrations                   |
 
 ### Brief Implementation Status
-| Brief File | Existence | Implementation Status | Evidence & Notes |
-|---|---|---|---|
-| `PROJECT_BRIEF.md` | Exists in root | **Partial (80%)** | Full WebCrypto (`packages/crypto`), Worker API (`apps/worker`), mock server (`tools/mock-telegram`), and main web flows implemented. Missing: 300 MB large file E2E test, 20,000 item benchmark, WebKit E2E runner, PWA manifest. |
-| `UI_REDESIGN_BRIEF.md` | Exists in root | **Full (100%)** | Implemented in `apps/web/src/components/`: Google Drive layout (DriveHeader, DriveSidebar, DriveMainView, DriveFileCard, DriveFolderCard, TimelineGrid, DriveDetailsPanel, DriveSelectionToolbar, DriveFilterChips). Verified via Playwright. |
-| `COMPONENTS_POLISH_BRIEF.md` | Exists in root | **Full (100%)** | Implemented Radix UI primitives, Motion system (`src/lib/motion.ts`), web worker off-thread hashing (`crypto.worker.ts`), command palette (`cmdk`), sonner toasts, ThumbHash blur placeholders, size budget enforced (124.57 kB gzip <= 200 kB). |
-| `ACCOUNTS_BRIEF.md` | **Does NOT exist** | **N/A** | File does not exist in repository. Mentioned only in user prompt example. |
+
+| Brief File                   | Existence          | Implementation Status | Evidence & Notes                                                                                                                                                                                                                                 |
+| ---------------------------- | ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PROJECT_BRIEF.md`           | Exists in root     | **Partial (80%)**     | Full WebCrypto (`packages/crypto`), Worker API (`apps/worker`), mock server (`tools/mock-telegram`), and main web flows implemented. Missing: 300 MB large file E2E test, 20,000 item benchmark, WebKit E2E runner, PWA manifest.                |
+| `UI_REDESIGN_BRIEF.md`       | Exists in root     | **Full (100%)**       | Implemented in `apps/web/src/components/`: Google Drive layout (DriveHeader, DriveSidebar, DriveMainView, DriveFileCard, DriveFolderCard, TimelineGrid, DriveDetailsPanel, DriveSelectionToolbar, DriveFilterChips). Verified via Playwright.    |
+| `COMPONENTS_POLISH_BRIEF.md` | Exists in root     | **Full (100%)**       | Implemented Radix UI primitives, Motion system (`src/lib/motion.ts`), web worker off-thread hashing (`crypto.worker.ts`), command palette (`cmdk`), sonner toasts, ThumbHash blur placeholders, size budget enforced (124.57 kB gzip <= 200 kB). |
+| `ACCOUNTS_BRIEF.md`          | **Does NOT exist** | **N/A**               | File does not exist in repository. Mentioned only in user prompt example.                                                                                                                                                                        |
 
 ### Deployment & Production Infrastructure
+
 - **Deployed Site URL:** `https://televault.dc-78b7430f.workers.dev`
 - **Cloudflare Worker Service Name:** `televault` (configured in `apps/worker/wrangler.toml:1`)
 - **Cloudflare D1 Database Name:** `televault-db` (binding: `DB`, database ID configured in `apps/worker/wrangler.toml:12-13`)
@@ -57,15 +61,17 @@
 ## 2. Stack and Structure
 
 ### Stack & Exact Dependency Versions
-| Component | Runtime / Framework | Core Dependencies & Versions |
-|---|---|---|
-| **Root Monorepo** | Node.js 20+, npm workspaces | `typescript@5.7.2`, `vitest@2.1.8`, `@playwright/test@1.49.0`, `@axe-core/playwright@4.13.0`, `size-limit@14.2.0`, `prettier@3.4.2`, `tsx@4.19.2`, `concurrently@9.1.0` |
-| **Frontend SPA (`apps/web`)** | React 18, Vite 6, Tailwind CSS 3 | `react@18.3.1`, `react-dom@18.3.1`, `vite@6.0.3`, `tailwindcss@3.4.16`, `motion@14.1.0`, `cmdk@1.1.1`, `sonner@2.0.8`, `vaul@1.1.2`, `@use-gesture/react@10.3.1`, `@tanstack/react-virtual@3.10.9`, `client-zip@2.4.5`, `thumbhash@0.1.1`, `@number-flow/react@0.6.2`, `@fontsource/roboto@5.3.0`, `@radix-ui/*` primitives (dialog, alert-dialog, dropdown-menu, context-menu, popover, tooltip, tabs, slot) |
-| **Backend Worker (`apps/worker`)** | Cloudflare Workers, Hono 4 | `hono@4.6.14`, `@cloudflare/workers-types@4.20241205.0`, `wrangler@3.99.0`, `@hono/node-server@2.1.4` (dev only) |
-| **Crypto Package (`packages/crypto`)** | Pure WebCrypto (zero runtime deps) | Runtime: 0 dependencies (SubtleCrypto only). Dev: `fast-check@3.23.1` (property-based testing) |
-| **Mock Telegram (`tools/mock-telegram`)**| Node HTTP Server | Pure Node.js HTTP server replicating Telegram Bot API with fault injection |
+
+| Component                                 | Runtime / Framework                | Core Dependencies & Versions                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Root Monorepo**                         | Node.js 20+, npm workspaces        | `typescript@5.7.2`, `vitest@2.1.8`, `@playwright/test@1.49.0`, `@axe-core/playwright@4.13.0`, `size-limit@14.2.0`, `prettier@3.4.2`, `tsx@4.19.2`, `concurrently@9.1.0`                                                                                                                                                                                                                                       |
+| **Frontend SPA (`apps/web`)**             | React 18, Vite 6, Tailwind CSS 3   | `react@18.3.1`, `react-dom@18.3.1`, `vite@6.0.3`, `tailwindcss@3.4.16`, `motion@14.1.0`, `cmdk@1.1.1`, `sonner@2.0.8`, `vaul@1.1.2`, `@use-gesture/react@10.3.1`, `@tanstack/react-virtual@3.10.9`, `client-zip@2.4.5`, `thumbhash@0.1.1`, `@number-flow/react@0.6.2`, `@fontsource/roboto@5.3.0`, `@radix-ui/*` primitives (dialog, alert-dialog, dropdown-menu, context-menu, popover, tooltip, tabs, slot) |
+| **Backend Worker (`apps/worker`)**        | Cloudflare Workers, Hono 4         | `hono@4.6.14`, `@cloudflare/workers-types@4.20241205.0`, `wrangler@3.99.0`, `@hono/node-server@2.1.4` (dev only)                                                                                                                                                                                                                                                                                              |
+| **Crypto Package (`packages/crypto`)**    | Pure WebCrypto (zero runtime deps) | Runtime: 0 dependencies (SubtleCrypto only). Dev: `fast-check@3.23.1` (property-based testing)                                                                                                                                                                                                                                                                                                                |
+| **Mock Telegram (`tools/mock-telegram`)** | Node HTTP Server                   | Pure Node.js HTTP server replicating Telegram Bot API with fault injection                                                                                                                                                                                                                                                                                                                                    |
 
 ### Repository Tree (Depth 3, excluding node_modules / .git)
+
 ```
 .
 ├── apps/
@@ -130,25 +136,27 @@
 ```
 
 ### NPM Scripts & Operational Commands
-| Script Command | What It Does |
-|---|---|
-| `npm run dev` | Runs concurrently: mock Telegram server (`:8788`), Worker dev server (`:8787`), and Vite web dev server (`:5173`). |
-| `npm run build` | Builds production artifacts for all workspaces (`@televault/web`, `@televault/crypto`). |
-| `npm run typecheck` | Executes `tsc -b` across all monorepo project references in strict mode. |
-| `npm run test` | Executes Vitest unit tests across `packages/crypto`, `apps/worker`, `apps/web`, and `tools/mock-telegram`. |
-| `npm run test:e2e` | Executes Playwright E2E suites against local dev stack. |
-| `npm run test:secrets` | Runs `scripts/secret-scan.mjs` checking for exposed tokens/keys. |
-| `npm run size` | Runs headless Chrome bundle audit via `size-limit` (budget <= 200 kB). |
-| `npm run test:all` | Monolithic CI pipeline: `typecheck && test && test:secrets && build && size`. |
-| `npm run setup` | Generates access token, session secret, and scaffolds `.dev.vars`. |
-| `npm run doctor` | Runs Telegram Bot API diagnostic checks against channel and bot admin rights. |
-| `npm run find-channel-id` | Polls Telegram Bot API `getUpdates` to identify target channel numeric ID. |
-| `npm run restore` | Disaster recovery CLI entry point. |
-| `npm run live-smoke` | Runs ephemeral vault integration test against live Telegram channel. |
-| `npm run deploy` | Builds web bundle, runs D1 remote migrations, uploads secrets, and deploys Worker. |
-| `npm run purge` | Complete purge utility: wipes all Telegram channel messages and resets remote D1 tables. |
+
+| Script Command            | What It Does                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `npm run dev`             | Runs concurrently: mock Telegram server (`:8788`), Worker dev server (`:8787`), and Vite web dev server (`:5173`). |
+| `npm run build`           | Builds production artifacts for all workspaces (`@televault/web`, `@televault/crypto`).                            |
+| `npm run typecheck`       | Executes `tsc -b` across all monorepo project references in strict mode.                                           |
+| `npm run test`            | Executes Vitest unit tests across `packages/crypto`, `apps/worker`, `apps/web`, and `tools/mock-telegram`.         |
+| `npm run test:e2e`        | Executes Playwright E2E suites against local dev stack.                                                            |
+| `npm run test:secrets`    | Runs `scripts/secret-scan.mjs` checking for exposed tokens/keys.                                                   |
+| `npm run size`            | Runs headless Chrome bundle audit via `size-limit` (budget <= 200 kB).                                             |
+| `npm run test:all`        | Monolithic CI pipeline: `typecheck && test && test:secrets && build && size`.                                      |
+| `npm run setup`           | Generates access token, session secret, and scaffolds `.dev.vars`.                                                 |
+| `npm run doctor`          | Runs Telegram Bot API diagnostic checks against channel and bot admin rights.                                      |
+| `npm run find-channel-id` | Polls Telegram Bot API `getUpdates` to identify target channel numeric ID.                                         |
+| `npm run restore`         | Disaster recovery CLI entry point.                                                                                 |
+| `npm run live-smoke`      | Runs ephemeral vault integration test against live Telegram channel.                                               |
+| `npm run deploy`          | Builds web bundle, runs D1 remote migrations, uploads secrets, and deploys Worker.                                 |
+| `npm run purge`           | Complete purge utility: wipes all Telegram channel messages and resets remote D1 tables.                           |
 
 ### Configuration & Secret Bindings (Redacted)
+
 - **`apps/worker/wrangler.toml` Config:**
   - `name`: `"televault"`
   - `main`: `"src/index.ts"`
@@ -169,43 +177,43 @@
 
 ## 3. Features: What Works Right Now
 
-| Feature | Status | Evidence (File / Test) | Notes |
-|---|---|---|---|
-| **Access Token Login** | Working | `apps/worker/src/auth.ts:51`, `tests/e2e/journey.spec.ts:49` | Authenticates against `ACCESS_TOKEN` using `constantTimeCompare`, sets `tv_session` HttpOnly cookie. |
-| **Setup Wizard** | Working | `apps/web/src/components/SetupWizard.tsx`, `tests/e2e/journey.spec.ts:49` | 4-step wizard: Doctor check, passphrase strength meter, recovery key confirmation, vault creation. |
-| **Passphrase Unlock** | Working | `apps/web/src/components/UnlockScreen.tsx`, `tests/e2e/journey.spec.ts:140` | Derives PBKDF2 KEK, decrypts vault header, restores master key. |
-| **Recovery Key Unlock** | Working | `apps/web/src/components/UnlockScreen.tsx:57`, `tests/e2e/journey.spec.ts:160` | Decrypts `wrappedMK_rk` using HKDF-derived recovery KEK. |
-| **Chunked File Upload** | Working | `apps/web/src/upload/uploader.ts:180`, `tests/e2e/journey.spec.ts:88` | Slices files into 16 MiB chunks, client-side AES-GCM encryption with chunk-binding AAD. |
-| **Folder Upload** | Working | `apps/web/src/upload/folderUpload.ts`, `apps/web/src/App.tsx:1223` | Preserves directory tree structure recursively via `webkitdirectory`. |
-| **Drag & Drop Upload** | Working | `apps/web/src/components/DriveMainView.tsx:327`, `apps/web/src/App.tsx:478` | Full-screen drop overlay with drop target validation. |
-| **Upload Resume** | Working | `apps/web/src/upload/uploader.ts:220`, `apps/web/src/db.ts:123` | Remembers confirmed chunk indices in IndexedDB `uploadJobs`. Re-uploading skips completed chunks. |
-| **SHA-256 Deduplication** | Working | `apps/web/src/upload/uploader.ts:189`, `apps/web/src/workers/workerBridge.ts:40` | Computes SHA-256 off-thread; skips upload if hash already committed in library. |
-| **Thumbnails & ThumbHash**| Working | `apps/web/src/upload/media.ts:18`, `apps/web/src/utils/thumbnailQueue.ts:30` | Extracts image/video thumbnails (<=16KB WebP) and 25-byte ThumbHash blur placeholder stored in manifest. |
-| **Grid / Timeline View** | Working | `apps/web/src/components/TimelineGrid.tsx`, `tests/e2e/journey.spec.ts:119` | Virtualized media timeline with date group headers and multi-select. |
-| **List View** | Working | `apps/web/src/components/DriveMainView.tsx:238`, `tests/e2e/search-settings.spec.ts:60` | Tabular file browser with name, owner, modified date, and size columns. |
-| **Virtual Folders** | Working | `apps/web/src/utils/folderTree.ts`, `tests/e2e/mobile.spec.ts:60` | Nested folders via `parentId` pointers in encrypted manifests. |
-| **Item Rename** | Working | `apps/web/src/components/DriveDialogs.tsx:16`, `apps/web/src/App.tsx:578` | Updates manifest with incremented `rev` using optimistic concurrency (`PUT /api/items/:id`). |
-| **Item Move** | Working | `apps/web/src/components/DriveDialogs.tsx:128`, `apps/web/src/App.tsx:608` | Circular ancestor move prevention; updates `parentId`. |
-| **Star / Favorite** | Working | `apps/web/src/App.tsx:520`, `tests/e2e/journey.spec.ts:178` | Toggles `starred` boolean inside encrypted manifest; dedicated Starred navigation route. |
-| **Move to Trash** | Working | `apps/web/src/App.tsx:645`, `tests/e2e/journey.spec.ts:188` | Sets `trashed: true` and `trashedAt` timestamp; filtered from main views. |
-| **Restore from Trash** | Working | `apps/web/src/App.tsx:681`, `tests/e2e/journey.spec.ts:198` | Restores trashed item back to original folder hierarchy. |
-| **Delete Permanently** | Working | `apps/worker/src/index.ts:377`, `tests/e2e/journey.spec.ts:206` | Calls Telegram `deleteMessage` for each chunk, deletes D1 rows, and records tombstone sequence. |
-| **Lightbox Preview** | Working | `apps/web/src/components/DrivePreview.tsx`, `tests/e2e/journey.spec.ts:125` | Modal preview with keyboard navigation (Esc, Left, Right), zoom/pan, and drag-to-dismiss. |
-| **Video Playback** | Working | `apps/web/src/components/DrivePreview.tsx:327` | Plays decrypted video in HTML5 video player from memory Blob URL. |
-| **Single File Download** | Working | `apps/web/src/components/DrivePreview.tsx:130`, `tests/e2e/journey.spec.ts:133` | Decrypts chunks, concatenates, and triggers browser save/download. Verified byte-matching. |
-| **Bulk ZIP Download** | Working | `apps/web/src/utils/zipExport.ts`, `apps/web/src/App.tsx:825` | Packages selected files and folder subtrees into a structured ZIP archive via `client-zip`. |
-| **Search & Filters** | Working | `apps/web/src/components/DriveFilterChips.tsx`, `tests/e2e/search-settings.spec.ts:35` | Instant client-side search by name, type chips (photos, videos, documents), and modified date. |
-| **Details Panel** | Working | `apps/web/src/components/DriveDetailsPanel.tsx` | Slide-out panel displaying metadata, dimensions, duration, size, and chunk breakdown. |
-| **Settings Modal** | Working | `apps/web/src/components/SettingsModal.tsx`, `tests/e2e/search-settings.spec.ts:103` | Authentic Google Drive 2-column layout (General, Telegram Health, Storage, Security). |
-| **Change Passphrase** | **Broken** | `apps/web/src/components/SettingsModal.tsx:123`, `packages/crypto/src/vault.ts:80` | **BUG:** Fails because `masterKey` is non-extractable (`CryptoKey.extractable = false`), and no current passphrase input is provided to re-derive it. |
-| **Disaster Recovery Backup**| Working | `apps/worker/src/index.ts:472`, `apps/web/src/components/SettingsModal.tsx:91` | Packs signed snapshot binary, uploads to Telegram, and pins message. |
-| **Scheduled Nightly Backup**| **Broken** | `apps/worker/src/index.ts:578` | **BUG:** The cron handler instantiates an unexecuted Request object and never dispatches it to build snapshots. |
-| **Restore CLI (`scripts/restore.ts`)**| **Broken** | `scripts/restore.ts:32` | **BUG:** CLI script is an unfinished stub that prints a placeholder message and exits without restoring. |
-| **Telegram Doctor Diagnostics**| Working | `apps/worker/src/doctor.ts`, `tests/e2e/journey.spec.ts:60` | Checks bot token, channel type, member count (<=2), and admin rights (`can_delete_messages`, `can_edit_messages`). |
-| **Theme System (Light/Dark)** | Working | `apps/web/src/components/ui/ThemeSwitch.tsx`, `tests/e2e/search-settings.spec.ts:25` | Clean theme toggle switch in header bar and settings modal; persists in localStorage. |
-| **Mobile Layout** | Working | `apps/web/src/components/ui/Sheet.tsx`, `tests/e2e/mobile.spec.ts:13` | Bottom navigation bar, slide-out drawer, Vaul bottom sheet for uploads. |
-| **Command Palette (`Cmd+K`)**| Working | `apps/web/src/components/CommandPaletteModal.tsx`, `tests/e2e/polish.spec.ts:13` | Global keyboard-driven search and navigation via `cmdk`. |
-| **PWA Installability** | **Missing** | `apps/web/public/` | No Web App Manifest (`manifest.json` / `manifest.webmanifest`) and no service worker registered. |
+| Feature                                | Status      | Evidence (File / Test)                                                                  | Notes                                                                                                                                                 |
+| -------------------------------------- | ----------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Access Token Login**                 | Working     | `apps/worker/src/auth.ts:51`, `tests/e2e/journey.spec.ts:49`                            | Authenticates against `ACCESS_TOKEN` using `constantTimeCompare`, sets `tv_session` HttpOnly cookie.                                                  |
+| **Setup Wizard**                       | Working     | `apps/web/src/components/SetupWizard.tsx`, `tests/e2e/journey.spec.ts:49`               | 4-step wizard: Doctor check, passphrase strength meter, recovery key confirmation, vault creation.                                                    |
+| **Passphrase Unlock**                  | Working     | `apps/web/src/components/UnlockScreen.tsx`, `tests/e2e/journey.spec.ts:140`             | Derives PBKDF2 KEK, decrypts vault header, restores master key.                                                                                       |
+| **Recovery Key Unlock**                | Working     | `apps/web/src/components/UnlockScreen.tsx:57`, `tests/e2e/journey.spec.ts:160`          | Decrypts `wrappedMK_rk` using HKDF-derived recovery KEK.                                                                                              |
+| **Chunked File Upload**                | Working     | `apps/web/src/upload/uploader.ts:180`, `tests/e2e/journey.spec.ts:88`                   | Slices files into 16 MiB chunks, client-side AES-GCM encryption with chunk-binding AAD.                                                               |
+| **Folder Upload**                      | Working     | `apps/web/src/upload/folderUpload.ts`, `apps/web/src/App.tsx:1223`                      | Preserves directory tree structure recursively via `webkitdirectory`.                                                                                 |
+| **Drag & Drop Upload**                 | Working     | `apps/web/src/components/DriveMainView.tsx:327`, `apps/web/src/App.tsx:478`             | Full-screen drop overlay with drop target validation.                                                                                                 |
+| **Upload Resume**                      | Working     | `apps/web/src/upload/uploader.ts:220`, `apps/web/src/db.ts:123`                         | Remembers confirmed chunk indices in IndexedDB `uploadJobs`. Re-uploading skips completed chunks.                                                     |
+| **SHA-256 Deduplication**              | Working     | `apps/web/src/upload/uploader.ts:189`, `apps/web/src/workers/workerBridge.ts:40`        | Computes SHA-256 off-thread; skips upload if hash already committed in library.                                                                       |
+| **Thumbnails & ThumbHash**             | Working     | `apps/web/src/upload/media.ts:18`, `apps/web/src/utils/thumbnailQueue.ts:30`            | Extracts image/video thumbnails (<=16KB WebP) and 25-byte ThumbHash blur placeholder stored in manifest.                                              |
+| **Grid / Timeline View**               | Working     | `apps/web/src/components/TimelineGrid.tsx`, `tests/e2e/journey.spec.ts:119`             | Virtualized media timeline with date group headers and multi-select.                                                                                  |
+| **List View**                          | Working     | `apps/web/src/components/DriveMainView.tsx:238`, `tests/e2e/search-settings.spec.ts:60` | Tabular file browser with name, owner, modified date, and size columns.                                                                               |
+| **Virtual Folders**                    | Working     | `apps/web/src/utils/folderTree.ts`, `tests/e2e/mobile.spec.ts:60`                       | Nested folders via `parentId` pointers in encrypted manifests.                                                                                        |
+| **Item Rename**                        | Working     | `apps/web/src/components/DriveDialogs.tsx:16`, `apps/web/src/App.tsx:578`               | Updates manifest with incremented `rev` using optimistic concurrency (`PUT /api/items/:id`).                                                          |
+| **Item Move**                          | Working     | `apps/web/src/components/DriveDialogs.tsx:128`, `apps/web/src/App.tsx:608`              | Circular ancestor move prevention; updates `parentId`.                                                                                                |
+| **Star / Favorite**                    | Working     | `apps/web/src/App.tsx:520`, `tests/e2e/journey.spec.ts:178`                             | Toggles `starred` boolean inside encrypted manifest; dedicated Starred navigation route.                                                              |
+| **Move to Trash**                      | Working     | `apps/web/src/App.tsx:645`, `tests/e2e/journey.spec.ts:188`                             | Sets `trashed: true` and `trashedAt` timestamp; filtered from main views.                                                                             |
+| **Restore from Trash**                 | Working     | `apps/web/src/App.tsx:681`, `tests/e2e/journey.spec.ts:198`                             | Restores trashed item back to original folder hierarchy.                                                                                              |
+| **Delete Permanently**                 | Working     | `apps/worker/src/index.ts:377`, `tests/e2e/journey.spec.ts:206`                         | Calls Telegram `deleteMessage` for each chunk, deletes D1 rows, and records tombstone sequence.                                                       |
+| **Lightbox Preview**                   | Working     | `apps/web/src/components/DrivePreview.tsx`, `tests/e2e/journey.spec.ts:125`             | Modal preview with keyboard navigation (Esc, Left, Right), zoom/pan, and drag-to-dismiss.                                                             |
+| **Video Playback**                     | Working     | `apps/web/src/components/DrivePreview.tsx:327`                                          | Plays decrypted video in HTML5 video player from memory Blob URL.                                                                                     |
+| **Single File Download**               | Working     | `apps/web/src/components/DrivePreview.tsx:130`, `tests/e2e/journey.spec.ts:133`         | Decrypts chunks, concatenates, and triggers browser save/download. Verified byte-matching.                                                            |
+| **Bulk ZIP Download**                  | Working     | `apps/web/src/utils/zipExport.ts`, `apps/web/src/App.tsx:825`                           | Packages selected files and folder subtrees into a structured ZIP archive via `client-zip`.                                                           |
+| **Search & Filters**                   | Working     | `apps/web/src/components/DriveFilterChips.tsx`, `tests/e2e/search-settings.spec.ts:35`  | Instant client-side search by name, type chips (photos, videos, documents), and modified date.                                                        |
+| **Details Panel**                      | Working     | `apps/web/src/components/DriveDetailsPanel.tsx`                                         | Slide-out panel displaying metadata, dimensions, duration, size, and chunk breakdown.                                                                 |
+| **Settings Modal**                     | Working     | `apps/web/src/components/SettingsModal.tsx`, `tests/e2e/search-settings.spec.ts:103`    | Authentic Google Drive 2-column layout (General, Telegram Health, Storage, Security).                                                                 |
+| **Change Passphrase**                  | **Broken**  | `apps/web/src/components/SettingsModal.tsx:123`, `packages/crypto/src/vault.ts:80`      | **BUG:** Fails because `masterKey` is non-extractable (`CryptoKey.extractable = false`), and no current passphrase input is provided to re-derive it. |
+| **Disaster Recovery Backup**           | Working     | `apps/worker/src/index.ts:472`, `apps/web/src/components/SettingsModal.tsx:91`          | Packs signed snapshot binary, uploads to Telegram, and pins message.                                                                                  |
+| **Scheduled Nightly Backup**           | **Broken**  | `apps/worker/src/index.ts:578`                                                          | **BUG:** The cron handler instantiates an unexecuted Request object and never dispatches it to build snapshots.                                       |
+| **Restore CLI (`scripts/restore.ts`)** | **Broken**  | `scripts/restore.ts:32`                                                                 | **BUG:** CLI script is an unfinished stub that prints a placeholder message and exits without restoring.                                              |
+| **Telegram Doctor Diagnostics**        | Working     | `apps/worker/src/doctor.ts`, `tests/e2e/journey.spec.ts:60`                             | Checks bot token, channel type, member count (<=2), and admin rights (`can_delete_messages`, `can_edit_messages`).                                    |
+| **Theme System (Light/Dark)**          | Working     | `apps/web/src/components/ui/ThemeSwitch.tsx`, `tests/e2e/search-settings.spec.ts:25`    | Clean theme toggle switch in header bar and settings modal; persists in localStorage.                                                                 |
+| **Mobile Layout**                      | Working     | `apps/web/src/components/ui/Sheet.tsx`, `tests/e2e/mobile.spec.ts:13`                   | Bottom navigation bar, slide-out drawer, Vaul bottom sheet for uploads.                                                                               |
+| **Command Palette (`Cmd+K`)**          | Working     | `apps/web/src/components/CommandPaletteModal.tsx`, `tests/e2e/polish.spec.ts:13`        | Global keyboard-driven search and navigation via `cmdk`.                                                                                              |
+| **PWA Installability**                 | **Missing** | `apps/web/public/`                                                                      | No Web App Manifest (`manifest.json` / `manifest.webmanifest`) and no service worker registered.                                                      |
 
 ---
 
@@ -214,6 +222,7 @@
 ### End-to-End Data Flows
 
 #### 1. Upload Flow
+
 ```
 [Browser: User drops file]
    │
@@ -237,6 +246,7 @@
 ```
 
 #### 2. Download & Lightbox View Flow
+
 ```
 [Browser: User clicks file in Drive grid]
    │
@@ -255,26 +265,28 @@
 ```
 
 ### Worker API Routes Implemented
-| Method | Path | Auth Required? | Input Validation | Purpose |
-|---|---|---|---|---|
-| `GET` | `/api/health` | No | None | Public health check. Returns `{ ok: true }`. |
-| `POST` | `/api/auth/login` | No | String token check, rate limit (5 failures/15m) | Validates access token with constant-time compare; sets HttpOnly cookie. |
-| `POST` | `/api/auth/logout` | Yes | None | Clears `tv_session` cookie. |
-| `GET` | `/api/vault` | Yes | None | Fetches encrypted vault header from D1. |
-| `PUT` | `/api/vault` | Yes | Body size <= 32 KB | Initializes vault header once (returns 409 if already initialized). |
-| `POST` | `/api/vault/rewrap` | Yes | `expectedRev` number, header size <= 32 KB | Rewraps vault header with optimistic concurrency check. |
-| `POST` | `/api/chunks` | Yes | Size <= 17 MiB, `x-upload-id`, `x-chunk-index` headers | Uploads chunk to Telegram, records in `pending_chunks`. |
-| `GET` | `/api/chunks/:fileId` | Yes | `fileId` length <= 128 | Streams chunk ciphertext from Telegram. |
-| `GET` | `/api/items` | Yes | `since` int, `limit` capped at 500 | Incremental item manifest sync with tombstone sequence numbers. |
-| `POST` | `/api/items` | Yes | Manifest <= 128 KB, chunks array <= 2000 | Commits new encrypted item, moves pending chunks to `chunks` table. |
-| `PUT` | `/api/items/:id` | Yes | Manifest <= 128 KB, `expectedRev` number | Updates manifest with revision conflict detection (409). |
-| `DELETE`| `/api/items/:id` | Yes | `id` length <= 64 | Deletes Telegram messages for item chunks, deletes D1 rows, writes tombstone. |
-| `GET` | `/api/thumbs` | Yes | `ids` comma-separated list <= 64 items | Batch fetches encrypted thumbnail blobs. |
-| `GET` | `/api/stats` | Yes | None | Returns total items count, total bytes, total chunks, and tombstones count. |
-| `GET` | `/api/doctor` | Yes | None | Runs diagnostics against Telegram Bot API. |
-| `POST` | `/api/snapshot` | Yes | None | Creates and pins binary snapshot backup in Telegram. |
+
+| Method   | Path                  | Auth Required? | Input Validation                                       | Purpose                                                                       |
+| -------- | --------------------- | -------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `GET`    | `/api/health`         | No             | None                                                   | Public health check. Returns `{ ok: true }`.                                  |
+| `POST`   | `/api/auth/login`     | No             | String token check, rate limit (5 failures/15m)        | Validates access token with constant-time compare; sets HttpOnly cookie.      |
+| `POST`   | `/api/auth/logout`    | Yes            | None                                                   | Clears `tv_session` cookie.                                                   |
+| `GET`    | `/api/vault`          | Yes            | None                                                   | Fetches encrypted vault header from D1.                                       |
+| `PUT`    | `/api/vault`          | Yes            | Body size <= 32 KB                                     | Initializes vault header once (returns 409 if already initialized).           |
+| `POST`   | `/api/vault/rewrap`   | Yes            | `expectedRev` number, header size <= 32 KB             | Rewraps vault header with optimistic concurrency check.                       |
+| `POST`   | `/api/chunks`         | Yes            | Size <= 17 MiB, `x-upload-id`, `x-chunk-index` headers | Uploads chunk to Telegram, records in `pending_chunks`.                       |
+| `GET`    | `/api/chunks/:fileId` | Yes            | `fileId` length <= 128                                 | Streams chunk ciphertext from Telegram.                                       |
+| `GET`    | `/api/items`          | Yes            | `since` int, `limit` capped at 500                     | Incremental item manifest sync with tombstone sequence numbers.               |
+| `POST`   | `/api/items`          | Yes            | Manifest <= 128 KB, chunks array <= 2000               | Commits new encrypted item, moves pending chunks to `chunks` table.           |
+| `PUT`    | `/api/items/:id`      | Yes            | Manifest <= 128 KB, `expectedRev` number               | Updates manifest with revision conflict detection (409).                      |
+| `DELETE` | `/api/items/:id`      | Yes            | `id` length <= 64                                      | Deletes Telegram messages for item chunks, deletes D1 rows, writes tombstone. |
+| `GET`    | `/api/thumbs`         | Yes            | `ids` comma-separated list <= 64 items                 | Batch fetches encrypted thumbnail blobs.                                      |
+| `GET`    | `/api/stats`          | Yes            | None                                                   | Returns total items count, total bytes, total chunks, and tombstones count.   |
+| `GET`    | `/api/doctor`         | Yes            | None                                                   | Runs diagnostics against Telegram Bot API.                                    |
+| `POST`   | `/api/snapshot`       | Yes            | None                                                   | Creates and pins binary snapshot backup in Telegram.                          |
 
 ### D1 Database Schema (`apps/worker/migrations/0000_init.sql`)
+
 ```sql
 CREATE TABLE IF NOT EXISTS vault (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -331,6 +343,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('last_snapshot_seq', '0');
 ```
 
 ### Authentication & Session Design
+
 - **Login:** Compares submitted token against `c.env.ACCESS_TOKEN` using `constantTimeCompare` (HMAC-SHA256 signature comparison).
 - **Session Cookie:** Sets cookie `tv_session` with properties:
   - `HttpOnly`: `true`
@@ -342,6 +355,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('last_snapshot_seq', '0');
 - **CSRF Defense:** Origin header check on state-changing requests (`POST`, `PUT`, `DELETE`, `PATCH`) rejecting non-matching origins.
 
 ### Telegram Integration Details
+
 - **Methods Used:** `getMe`, `getChat`, `getChatMember`, `getChatMemberCount`, `sendDocument`, `getFile`, `file/bot<token>/<path>` (download), `deleteMessage`, `pinChatMessage`, `unpinAllChatMessages`.
 - **Chunk Size Cap:** 16 MiB plain (`CHUNK_PLAIN = 16,777,216 bytes`). Blob size is `16 MiB + 28 bytes` (12-byte IV + 16-byte GCM Tag), well under Telegram's 50 MiB bot upload cap and Cloudflare's 100 MiB body limit.
 - **Error & Rate Limit Handling:** `fetchWithRetry` implements exponential backoff on 5xx errors and honors `parameters.retry_after` on HTTP 429 responses (sleeps for `retry_after * 1000 + jitter` ms).
@@ -350,6 +364,7 @@ INSERT OR IGNORE INTO meta (key, value) VALUES ('last_snapshot_seq', '0');
 ### Security Headers & CSP Actually Served
 
 #### Local & API Endpoints (`/api/*` via Worker Hono Middleware)
+
 ```http
 Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';
 Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
@@ -362,6 +377,7 @@ Cache-Control: no-store, no-cache, must-revalidate
 ```
 
 #### Production Static Root (`GET /` on Cloudflare Workers)
+
 ```http
 HTTP/2 200
 date: Sun, 11 Oct 2026 07:04:40 GMT
@@ -370,9 +386,11 @@ cf-cache-status: HIT
 cache-control: public, max-age=0, must-revalidate
 server: cloudflare
 ```
-*(Notice: Cloudflare Workers static asset serving intercepts `/` before Worker middleware executes, causing static HTML responses to lack the CSP and security headers attached by the Worker middleware).*
+
+_(Notice: Cloudflare Workers static asset serving intercepts `/` before Worker middleware executes, causing static HTML responses to lack the CSP and security headers attached by the Worker middleware)._
 
 ### Scheduled Jobs (Cron)
+
 - **Cron Trigger:** `0 3 * * *` (Daily at 03:00 UTC, configured in `wrangler.toml:17`).
 - **Executed Operations:**
   1. Automated snapshot build (broken due to un-dispatched request object, see finding S-03).
@@ -383,6 +401,7 @@ server: cloudflare
 ## 5. Cryptography as Implemented
 
 ### Key Hierarchy & Derivation
+
 ```
 [User Passphrase (Unicode NFKC)]
         │
@@ -410,15 +429,17 @@ server: cloudflare
 ```
 
 ### Authenticated Additional Data (AAD) Specifications
-| Target | AAD Byte Structure | Purpose |
-|---|---|---|
-| **Vault Passphrase Wrapper** | `"tv1/vault"` | Prevents cross-context ciphertext substitution. |
-| **Vault Recovery Key Wrapper**| `"tv1/vault-rk"` | Prevents swap attacks between passphrase and recovery key wrappers. |
-| **File Chunk** | `"tv1/chunk" \|\| fileId(16B) \|\| u32be(chunkIndex) \|\| u32be(chunkCount)` | Cryptographically binds chunk to exact file, chunk index, and total chunk count. Prevents chunk reordering, truncation, or splicing. |
-| **Manifest** | `"tv1/manifest" \|\| itemId(16B) \|\| u32be(rev)` | Cryptographically binds manifest to item ID and monotonically increasing revision number. |
-| **Thumbnail** | `"tv1/thumb" \|\| itemId(16B)` | Binds thumbnail blob to item ID. |
+
+| Target                         | AAD Byte Structure                                                           | Purpose                                                                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Vault Passphrase Wrapper**   | `"tv1/vault"`                                                                | Prevents cross-context ciphertext substitution.                                                                                      |
+| **Vault Recovery Key Wrapper** | `"tv1/vault-rk"`                                                             | Prevents swap attacks between passphrase and recovery key wrappers.                                                                  |
+| **File Chunk**                 | `"tv1/chunk" \|\| fileId(16B) \|\| u32be(chunkIndex) \|\| u32be(chunkCount)` | Cryptographically binds chunk to exact file, chunk index, and total chunk count. Prevents chunk reordering, truncation, or splicing. |
+| **Manifest**                   | `"tv1/manifest" \|\| itemId(16B) \|\| u32be(rev)`                            | Cryptographically binds manifest to item ID and monotonically increasing revision number.                                            |
+| **Thumbnail**                  | `"tv1/thumb" \|\| itemId(16B)`                                               | Binds thumbnail blob to item ID.                                                                                                     |
 
 ### Browser Key Lifecycle
+
 - **Active Memory:** `masterKey`, `manifestKey`, `thumbKey` stored in React state as non-extractable `CryptoKey` objects.
 - **IndexedDB Session ("Remember Me"):** Optional persistence in IndexedDB object store `session` (key: `'masterKey'`). Expiry recorded as 7 days.
 - **Purge Triggers:**
@@ -432,6 +453,7 @@ server: cloudflare
 ## 6. Frontend
 
 ### Screens & Application State
+
 - **Root State Machine (`apps/web/src/App.tsx:59`):**
   - `'loading'`: Checking `/api/vault` and local IndexedDB session.
   - `'login'`: Access Token entry screen (`LoginScreen.tsx`).
@@ -441,6 +463,7 @@ server: cloudflare
 - **Navigation Routes:** Hash-based routing (`#/drive`, `#/drive/:folderId`, `#/photos`, `#/recent`, `#/starred`, `#/trash`, `#/search?q=`).
 
 ### Design System & Component Library Status
+
 - **Tokens & Typography:** Self-hosted `@fontsource/roboto` (weights 400, 500, 700), Google Material 3 tokens.
 - **Icons:** SVG icon library in `apps/web/src/components/ui/Icon.tsx` (60 distinct icons, 0 external font/icon network requests).
 - **Motion System:** Centralized `motion/react` spring configurations in `apps/web/src/lib/motion.ts`. Strict adherence to `prefers-reduced-motion: reduce`.
@@ -449,7 +472,9 @@ server: cloudflare
   - `COMPONENTS_POLISH_BRIEF.md`: **100% complete** (Radix UI primitives, ThumbHash blur placeholders, off-thread worker hashing, command palette, toast stack, bundle budget).
 
 ### Production Bundle Size
+
 Executed `npm run build && npm run size`:
+
 - **Vite Production Output:**
   - `dist/index.html`: 0.57 kB (gzip: 0.35 kB)
   - `dist/assets/index-Qljh0hFL.css`: 91.51 kB (gzip: 27.32 kB)
@@ -462,22 +487,25 @@ Executed `npm run build && npm run size`:
 ## 7. Tests: Real Execution Results
 
 ### 1. Test Command Results
-| Test Suite | Command | Result | Pass / Fail / Skip | Output Summary |
-|---|---|---|---|---|
-| **TypeScript Typecheck** | `npm run typecheck` | **PASS** | Clean (0 errors) | `tsc -b` exited with code 0. |
-| **Unit & Integration Tests** | `npm run test` | **PASS** | **59 passed**, 0 failed, 0 skipped | 9 test files passed (1.79s duration). |
-| **Secret Scan** | `npm run test:secrets` | **PASS** | Clean (0 secrets found) | AST/regex scanner exited with code 0. |
-| **Production Build** | `npm run build` | **PASS** | Built in 1.49s | All modules transformed cleanly. |
-| **Bundle Size Audit** | `npm run size` | **PASS** | 124.57 kB <= 200 kB | Headless Chrome budget passed. |
-| **Playwright E2E Suite** | `npm run test:e2e` | **PASS** | **13 passed**, 0 failed, 0 skipped | 13 tests passed across 4 spec files (11.9s duration). |
-| **Code Formatting Check** | `npx prettier --check .`| **FAIL** | 120 style warnings | Prettier style warnings in 120 files. No npm script configured. |
-| **NPM Security Audit** | `npm audit` | **FAIL** | **31 vulnerabilities** (2 critical, 23 high, 6 moderate) | All in development/build tooling (`vitest`, `wrangler`, `@size-limit/preset-app`, `tailwindcss`). 0 in production runtime dependencies. |
+
+| Test Suite                   | Command                  | Result   | Pass / Fail / Skip                                       | Output Summary                                                                                                                          |
+| ---------------------------- | ------------------------ | -------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **TypeScript Typecheck**     | `npm run typecheck`      | **PASS** | Clean (0 errors)                                         | `tsc -b` exited with code 0.                                                                                                            |
+| **Unit & Integration Tests** | `npm run test`           | **PASS** | **59 passed**, 0 failed, 0 skipped                       | 9 test files passed (1.79s duration).                                                                                                   |
+| **Secret Scan**              | `npm run test:secrets`   | **PASS** | Clean (0 secrets found)                                  | AST/regex scanner exited with code 0.                                                                                                   |
+| **Production Build**         | `npm run build`          | **PASS** | Built in 1.49s                                           | All modules transformed cleanly.                                                                                                        |
+| **Bundle Size Audit**        | `npm run size`           | **PASS** | 124.57 kB <= 200 kB                                      | Headless Chrome budget passed.                                                                                                          |
+| **Playwright E2E Suite**     | `npm run test:e2e`       | **PASS** | **13 passed**, 0 failed, 0 skipped                       | 13 tests passed across 4 spec files (11.9s duration).                                                                                   |
+| **Code Formatting Check**    | `npx prettier --check .` | **FAIL** | 120 style warnings                                       | Prettier style warnings in 120 files. No npm script configured.                                                                         |
+| **NPM Security Audit**       | `npm audit`              | **FAIL** | **31 vulnerabilities** (2 critical, 23 high, 6 moderate) | All in development/build tooling (`vitest`, `wrangler`, `@size-limit/preset-app`, `tailwindcss`). 0 in production runtime dependencies. |
 
 ### 2. Skipped, Disabled, or Flaky Tests
+
 - Searched all test files for `.skip`, `.only`, `xit`, `describe.skip`, `test.skip`.
 - **Result:** **0 skipped, 0 disabled, 0 `.only` tests**. Every test runs actively.
 
 ### 3. What Is NOT Covered by Any Test
+
 1. **WebKit Engine:** `playwright.config.ts` only declares a `chromium` project. WebKit is completely untested despite Mac/Safari target requirements.
 2. **Large File Streaming (300 MB):** Not tested in E2E. The test suite only tests small fixture images (`vacation-photo.jpg`, 1.4 MB).
 3. **20,000-Item Scalability:** No benchmark test exists for 20,000 virtualized items.
@@ -485,6 +513,7 @@ Executed `npm run build && npm run size`:
 5. **Low-Memory Mobile Devices:** Memory bounds under constrained RAM (e.g., iOS Safari tab limit) are not asserted.
 
 ### 4. Discrepancies with Documentation
+
 - **`docs/TESTING_REPORT.md`:** **Missing entirely**. `PROGRESS.md` line 82 erroneously claims `TESTING_REPORT.md` was completed in Phase 7, but the file does not exist in `docs/`.
 - **Live Smoke Test Record:** In `PROGRESS.md` line 78, `Run npm run live-smoke ephemeral vault test` remains marked unchecked (`[ ]`). No log or committed test run confirms a successful live smoke test run against the live Telegram bot.
 
@@ -493,12 +522,13 @@ Executed `npm run build && npm run size`:
 ## 8. Self-Audit: Mistakes, Risks, and Weaknesses
 
 ### Findings Summary
-| Severity | Count |
-|---|---|
-| **Critical** | 1 |
-| **High** | 5 |
-| **Medium** | 4 |
-| **Low** | 3 |
+
+| Severity           | Count  |
+| ------------------ | ------ |
+| **Critical**       | 1      |
+| **High**           | 5      |
+| **Medium**         | 4      |
+| **Low**            | 3      |
 | **Total Findings** | **13** |
 
 ---
@@ -506,14 +536,18 @@ Executed `npm run build && npm run size`:
 ### Critical Severity Findings
 
 #### `SEC-01`: Session Token Never Expires Server-Side
+
 - **Severity:** Critical
 - **Category:** SECURITY (Auth & Session)
 - **File & Line:** `apps/worker/src/auth.ts:84-91`
 - **What Is Wrong:** When a session cookie is verified, `verifySession` verifies the HMAC signature of `uid_${Date.now()}` against `SESSION_SECRET`. However, it **never checks the timestamp** in the payload!
 - **Evidence:**
   ```ts
-  export async function verifySession(token: string, secret: string): Promise<boolean> {
-    const parts = token.split('.');
+  export async function verifySession(
+    token: string,
+    secret: string,
+  ): Promise<boolean> {
+    const parts = token.split(".");
     if (parts.length !== 2) return false;
     const [payload, expectedSig] = parts;
 
@@ -529,6 +563,7 @@ Executed `npm run build && npm run size`:
 ### High Severity Findings
 
 #### `BUG-01`: Change Passphrase in Settings Modal Always Fails due to Non-Extractable CryptoKey
+
 - **Severity:** High
 - **Category:** CORRECTNESS (Settings / Vault)
 - **File & Line:** `apps/web/src/components/SettingsModal.tsx:123-129`, `packages/crypto/src/vault.ts:80,112`
@@ -540,14 +575,15 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Add a "Current Master Passphrase" input field in `SettingsModal.tsx` so the user provides their current passphrase, from which `rawMK` is decrypted and re-wrapped using `rewrapVault`.
 
 #### `BUG-02`: Scheduled Nightly Cron Never Builds Snapshots
+
 - **Severity:** High
 - **Category:** DATA SAFETY (Backup & Cron)
 - **File & Line:** `apps/worker/src/index.ts:578-583`
 - **What Is Wrong:** In the Worker's `scheduled` cron handler, if changes occurred (`currentSeq > lastSnapSeq`), the code constructs an unexecuted Request object:
   ```ts
-  const req = new Request('http://localhost/api/snapshot', {
-    method: 'POST',
-    headers: { Cookie: 'tv_session=bypass_cron' }
+  const req = new Request("http://localhost/api/snapshot", {
+    method: "POST",
+    headers: { Cookie: "tv_session=bypass_cron" },
   });
   // snapshot endpoint can also be invoked directly
   ```
@@ -556,6 +592,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Call the snapshot packing logic directly as an internal function within `scheduled` rather than instantiating an un-dispatched HTTP Request.
 
 #### `BUG-03`: Restored Library in D1 Corrupts File Sizes and Omits Chunks
+
 - **Severity:** High
 - **Category:** DATA SAFETY (Disaster Recovery)
 - **File & Line:** `apps/worker/src/restore.ts:86-89`
@@ -566,6 +603,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Update the snapshot container format (`SnapshotItemRecord`) to include chunk IDs and sizes, or have the client-side restore process decrypt manifests and sync the `chunks` table.
 
 #### `BUG-04`: Disaster Recovery CLI `scripts/restore.ts` Is a Non-Functional Stub
+
 - **Severity:** High
 - **Category:** OPERATIONAL / RECOVERY
 - **File & Line:** `scripts/restore.ts:31-33`
@@ -574,6 +612,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Connect `scripts/restore.ts` to `restoreFromTelegram` with remote D1 execution or D1 REST API.
 
 #### `SEC-02`: Static Asset Pipeline Bypasses Worker Security Headers on HTML Root
+
 - **Severity:** High
 - **Category:** SECURITY (Headers & CSP)
 - **File & Line:** `apps/worker/wrangler.toml:6-8`, `apps/worker/src/index.ts:19-43`
@@ -586,6 +625,7 @@ Executed `npm run build && npm run size`:
 ### Medium Severity Findings
 
 #### `SEC-03`: In-Memory Rate Limiting Is Ineffective Across Distributed Edge Isolates
+
 - **Severity:** Medium
 - **Category:** SECURITY (Brute-Force Protection)
 - **File & Line:** `apps/worker/src/auth.ts:11,14`
@@ -594,6 +634,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Back rate limits using Cloudflare D1, KV, or Cloudflare Web Application Firewall (WAF) rate limiting rules.
 
 #### `DATA-01`: Canceling Mid-Upload Leaves Orphaned Chunks in Telegram for Up to 24 Hours
+
 - **Severity:** Medium
 - **Category:** DATA SAFETY / STORAGE
 - **File & Line:** `apps/web/src/upload/uploader.ts:142-150`
@@ -602,6 +643,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Implement `DELETE /api/chunks/pending/:uploadId` and invoke it on upload cancellation.
 
 #### `PERF-01`: Bulk ZIP Export and Video Preview Buffer Entire Files in JS Memory
+
 - **Severity:** Medium
 - **Category:** PERFORMANCE / MEMORY
 - **File & Line:** `apps/web/src/utils/zipExport.ts:86-97`, `apps/web/src/components/DrivePreview.tsx:84-92`
@@ -610,6 +652,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Utilize Media Source Extensions (MSE) for progressive video streaming, and pass an `AsyncIterable` stream to `client-zip`.
 
 #### `TEST-01`: Missing WebKit and Mobile Viewport Projects in Playwright Configuration
+
 - **Severity:** Medium
 - **Category:** TESTING
 - **File & Line:** `playwright.config.ts:23-28`
@@ -622,6 +665,7 @@ Executed `npm run build && npm run size`:
 ### Low Severity Findings
 
 #### `CODE-01`: Prettier Formatting Inconsistencies in 120 Files
+
 - **Severity:** Low
 - **Category:** CODE QUALITY
 - **File & Line:** Monorepo-wide (`npx prettier --check .`)
@@ -629,6 +673,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Add `"format": "prettier --write ."` to `package.json` and run it.
 
 #### `CODE-02`: Use of `Math.random` for Upload Correlation IDs
+
 - **Severity:** Low
 - **Category:** CODE QUALITY
 - **File & Line:** `apps/web/src/upload/uploader.ts:105`
@@ -636,6 +681,7 @@ Executed `npm run build && npm run size`:
 - **Suggested Fix:** Replace with standard `crypto.randomUUID()`.
 
 #### `FEAT-01`: Missing PWA Web App Manifest
+
 - **Severity:** Low
 - **Category:** UX / PWA
 - **File & Line:** `apps/web/public/`
@@ -662,18 +708,19 @@ Executed `npm run build && npm run size`:
 ## 10. Appendix: Key Source Code (Verbatim)
 
 ### 1. `packages/crypto/src/kdf.ts` (114 lines)
+
 ```ts
 // Key derivation functions (PBKDF2 and HKDF) using WebCrypto
 
-import { toBufferSource } from './utils';
+import { toBufferSource } from "./utils";
 
-const HKDF_SALT = new TextEncoder().encode('tv1');
+const HKDF_SALT = new TextEncoder().encode("tv1");
 
 /**
  * Normalises a passphrase string with Unicode NFKC normalization and encodes as UTF-8.
  */
 export function normalizePassphrase(passphrase: string): Uint8Array {
-  const normalized = passphrase.normalize('NFKC');
+  const normalized = passphrase.normalize("NFKC");
   return new TextEncoder().encode(normalized);
 }
 
@@ -683,55 +730,57 @@ export function normalizePassphrase(passphrase: string): Uint8Array {
 export async function deriveKEK(
   passphrase: string,
   salt: Uint8Array,
-  iterations = 600_000
+  iterations = 600_000,
 ): Promise<CryptoKey> {
   const passphraseBytes = normalizePassphrase(passphrase);
 
   const baseKey = await crypto.subtle.importKey(
-    'raw',
+    "raw",
     toBufferSource(passphraseBytes),
-    { name: 'PBKDF2' },
+    { name: "PBKDF2" },
     false,
-    ['deriveKey', 'deriveBits']
+    ["deriveKey", "deriveBits"],
   );
 
   return crypto.subtle.deriveKey(
     {
-      name: 'PBKDF2',
+      name: "PBKDF2",
       salt: toBufferSource(salt),
       iterations,
-      hash: 'SHA-256'
+      hash: "SHA-256",
     },
     baseKey,
-    { name: 'AES-GCM', length: 256 },
+    { name: "AES-GCM", length: 256 },
     false,
-    ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
+    ["encrypt", "decrypt", "wrapKey", "unwrapKey"],
   );
 }
 
 /**
  * Derives a 256-bit AES-GCM key from a 32-byte Recovery Key using HKDF-SHA256.
  */
-export async function deriveRecoveryKEK(recoveryKeyBytes: Uint8Array): Promise<CryptoKey> {
+export async function deriveRecoveryKEK(
+  recoveryKeyBytes: Uint8Array,
+): Promise<CryptoKey> {
   const hkdfBaseKey = await crypto.subtle.importKey(
-    'raw',
+    "raw",
     toBufferSource(recoveryKeyBytes),
-    { name: 'HKDF' },
+    { name: "HKDF" },
     false,
-    ['deriveKey']
+    ["deriveKey"],
   );
 
   return crypto.subtle.deriveKey(
     {
-      name: 'HKDF',
-      hash: 'SHA-256',
+      name: "HKDF",
+      hash: "SHA-256",
       salt: toBufferSource(HKDF_SALT),
-      info: toBufferSource(new TextEncoder().encode('tv1/recovery'))
+      info: toBufferSource(new TextEncoder().encode("tv1/recovery")),
     },
     hkdfBaseKey,
-    { name: 'AES-GCM', length: 256 },
+    { name: "AES-GCM", length: 256 },
     false,
-    ['encrypt', 'decrypt']
+    ["encrypt", "decrypt"],
   );
 }
 
@@ -740,17 +789,17 @@ export async function deriveRecoveryKEK(recoveryKeyBytes: Uint8Array): Promise<C
  */
 export async function importMasterKey(
   rawMK: Uint8Array,
-  extractable = false
+  extractable = false,
 ): Promise<CryptoKey> {
   if (rawMK.length !== 32) {
     throw new Error(`Master key must be exactly 32 bytes, got ${rawMK.length}`);
   }
   return crypto.subtle.importKey(
-    'raw',
+    "raw",
     toBufferSource(rawMK),
-    { name: 'HKDF' },
+    { name: "HKDF" },
     extractable,
-    ['deriveKey', 'deriveBits']
+    ["deriveKey", "deriveBits"],
   );
 }
 
@@ -760,32 +809,33 @@ export async function importMasterKey(
  */
 export async function deriveSubkey(
   masterKey: CryptoKey,
-  info: string
+  info: string,
 ): Promise<CryptoKey> {
   const infoBytes = new TextEncoder().encode(info);
   return crypto.subtle.deriveKey(
     {
-      name: 'HKDF',
-      hash: 'SHA-256',
+      name: "HKDF",
+      hash: "SHA-256",
       salt: toBufferSource(HKDF_SALT),
-      info: toBufferSource(infoBytes)
+      info: toBufferSource(infoBytes),
     },
     masterKey,
-    { name: 'AES-GCM', length: 256 },
+    { name: "AES-GCM", length: 256 },
     false,
-    ['encrypt', 'decrypt']
+    ["encrypt", "decrypt"],
   );
 }
 ```
 
 ### 2. `packages/crypto/src/chunks.ts` (96 lines)
+
 ```ts
 // Chunk encryption and decryption with authenticated chunk-binding AAD
 
-import { u32be, concatBytes, randomBytes, toBufferSource } from './utils';
+import { u32be, concatBytes, randomBytes, toBufferSource } from "./utils";
 
 export const CHUNK_PLAIN = 16 * 1024 * 1024; // 16 MiB (16,777,216 bytes)
-const CHUNK_AAD_PREFIX = new TextEncoder().encode('tv1/chunk');
+const CHUNK_AAD_PREFIX = new TextEncoder().encode("tv1/chunk");
 
 /**
  * Builds the Authenticated Additional Data (AAD) for a chunk.
@@ -794,16 +844,18 @@ const CHUNK_AAD_PREFIX = new TextEncoder().encode('tv1/chunk');
 export function buildChunkAAD(
   fileIdBytes: Uint8Array,
   chunkIndex: number,
-  chunkCount: number
+  chunkCount: number,
 ): Uint8Array {
   if (fileIdBytes.length !== 16) {
-    throw new Error(`fileId must be exactly 16 bytes, got ${fileIdBytes.length}`);
+    throw new Error(
+      `fileId must be exactly 16 bytes, got ${fileIdBytes.length}`,
+    );
   }
   return concatBytes(
     CHUNK_AAD_PREFIX,
     fileIdBytes,
     u32be(chunkIndex),
-    u32be(chunkCount)
+    u32be(chunkCount),
   );
 }
 
@@ -816,15 +868,19 @@ export async function encryptChunk(
   fileIdBytes: Uint8Array,
   chunkIndex: number,
   chunkCount: number,
-  plaintextChunk: Uint8Array
+  plaintextChunk: Uint8Array,
 ): Promise<Uint8Array> {
   const iv = randomBytes(12);
   const aad = buildChunkAAD(fileIdBytes, chunkIndex, chunkCount);
 
   const ciphertextBuf = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: toBufferSource(iv), additionalData: toBufferSource(aad) },
+    {
+      name: "AES-GCM",
+      iv: toBufferSource(iv),
+      additionalData: toBufferSource(aad),
+    },
     fileKey,
-    toBufferSource(plaintextChunk)
+    toBufferSource(plaintextChunk),
   );
 
   return concatBytes(iv, new Uint8Array(ciphertextBuf));
@@ -839,11 +895,11 @@ export async function decryptChunk(
   fileIdBytes: Uint8Array,
   chunkIndex: number,
   chunkCount: number,
-  chunkBlob: Uint8Array
+  chunkBlob: Uint8Array,
 ): Promise<Uint8Array> {
   if (chunkBlob.length < 12 + 16) {
     throw new Error(
-      `Invalid chunk blob: length ${chunkBlob.length} is less than minimum 28 bytes (12 IV + 16 Tag)`
+      `Invalid chunk blob: length ${chunkBlob.length} is less than minimum 28 bytes (12 IV + 16 Tag)`,
     );
   }
 
@@ -853,14 +909,18 @@ export async function decryptChunk(
 
   try {
     const plaintextBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toBufferSource(iv), additionalData: toBufferSource(aad) },
+      {
+        name: "AES-GCM",
+        iv: toBufferSource(iv),
+        additionalData: toBufferSource(aad),
+      },
       fileKey,
-      toBufferSource(ciphertextWithTag)
+      toBufferSource(ciphertextWithTag),
     );
     return new Uint8Array(plaintextBuf);
   } catch (err) {
     throw new Error(
-      `Decryption failed for chunk ${chunkIndex}/${chunkCount}: data corrupted, wrong key, or AAD binding mismatch`
+      `Decryption failed for chunk ${chunkIndex}/${chunkCount}: data corrupted, wrong key, or AAD binding mismatch`,
     );
   }
 }
@@ -869,7 +929,10 @@ export async function decryptChunk(
  * Calculates the total chunk count for a given total file size and chunk size.
  * Note: An empty file (size 0) has 1 chunk containing 0 bytes.
  */
-export function calculateChunkCount(fileSize: number, chunkSize = CHUNK_PLAIN): number {
+export function calculateChunkCount(
+  fileSize: number,
+  chunkSize = CHUNK_PLAIN,
+): number {
   if (fileSize <= 0) {
     return 1;
   }
@@ -878,17 +941,23 @@ export function calculateChunkCount(fileSize: number, chunkSize = CHUNK_PLAIN): 
 ```
 
 ### 3. `packages/crypto/src/manifest.ts` (73 lines)
+
 ```ts
 // Item manifest encryption and decryption
 
-import { ItemManifest } from './types';
-import { u32be, concatBytes, randomBytes, toBufferSource } from './utils';
+import { ItemManifest } from "./types";
+import { u32be, concatBytes, randomBytes, toBufferSource } from "./utils";
 
-const MANIFEST_AAD_PREFIX = new TextEncoder().encode('tv1/manifest');
+const MANIFEST_AAD_PREFIX = new TextEncoder().encode("tv1/manifest");
 
-export function buildManifestAAD(itemIdBytes: Uint8Array, rev: number): Uint8Array {
+export function buildManifestAAD(
+  itemIdBytes: Uint8Array,
+  rev: number,
+): Uint8Array {
   if (itemIdBytes.length !== 16) {
-    throw new Error(`itemId must be exactly 16 bytes, got ${itemIdBytes.length}`);
+    throw new Error(
+      `itemId must be exactly 16 bytes, got ${itemIdBytes.length}`,
+    );
   }
   return concatBytes(MANIFEST_AAD_PREFIX, itemIdBytes, u32be(rev));
 }
@@ -901,7 +970,7 @@ export async function encryptManifest(
   manifestKey: CryptoKey,
   itemIdBytes: Uint8Array,
   rev: number,
-  manifest: ItemManifest
+  manifest: ItemManifest,
 ): Promise<Uint8Array> {
   const jsonStr = JSON.stringify(manifest);
   const plaintext = new TextEncoder().encode(jsonStr);
@@ -909,9 +978,13 @@ export async function encryptManifest(
   const aad = buildManifestAAD(itemIdBytes, rev);
 
   const ciphertextBuf = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: toBufferSource(iv), additionalData: toBufferSource(aad) },
+    {
+      name: "AES-GCM",
+      iv: toBufferSource(iv),
+      additionalData: toBufferSource(aad),
+    },
     manifestKey,
-    toBufferSource(plaintext)
+    toBufferSource(plaintext),
   );
 
   return concatBytes(iv, new Uint8Array(ciphertextBuf));
@@ -924,7 +997,7 @@ export async function decryptManifest(
   manifestKey: CryptoKey,
   itemIdBytes: Uint8Array,
   rev: number,
-  blob: Uint8Array
+  blob: Uint8Array,
 ): Promise<ItemManifest> {
   if (blob.length < 28) {
     throw new Error(`Manifest blob too short: ${blob.length} bytes`);
@@ -936,32 +1009,40 @@ export async function decryptManifest(
 
   try {
     const plaintextBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toBufferSource(iv), additionalData: toBufferSource(aad) },
+      {
+        name: "AES-GCM",
+        iv: toBufferSource(iv),
+        additionalData: toBufferSource(aad),
+      },
       manifestKey,
-      toBufferSource(ciphertextWithTag)
+      toBufferSource(ciphertextWithTag),
     );
     const jsonStr = new TextDecoder().decode(plaintextBuf);
     const parsed = JSON.parse(jsonStr) as ItemManifest;
-    if (!parsed.kind) parsed.kind = 'file';
+    if (!parsed.kind) parsed.kind = "file";
     if (parsed.parentId === undefined) parsed.parentId = null;
     if (parsed.starred === undefined) parsed.starred = parsed.favorite ?? false;
-    if (parsed.favorite === undefined) parsed.favorite = parsed.starred ?? false;
+    if (parsed.favorite === undefined)
+      parsed.favorite = parsed.starred ?? false;
     return parsed;
   } catch (err) {
-    throw new Error('Failed to decrypt manifest: data corrupted or AAD binding mismatch');
+    throw new Error(
+      "Failed to decrypt manifest: data corrupted or AAD binding mismatch",
+    );
   }
 }
 ```
 
 ### 4. `apps/worker/src/auth.ts` (197 lines)
+
 ```ts
 // Authentication, constant-time compare, session cookies, and rate limiting
 
-import { Context, MiddlewareHandler } from 'hono';
-import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { Env } from './types';
+import { Context, MiddlewareHandler } from "hono";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import { Env } from "./types";
 
-export const SESSION_COOKIE_NAME = 'tv_session';
+export const SESSION_COOKIE_NAME = "tv_session";
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days in seconds
 
 // In-memory / per-isolate rate limiter for login failures
@@ -970,7 +1051,10 @@ const loginFailures = new Map<string, { count: number; resetAt: number }>();
 // General API request rate limiter (max 300 requests per 60 seconds per IP)
 const apiRequests = new Map<string, { count: number; resetAt: number }>();
 
-export function checkGeneralRateLimit(ip: string, maxRequests = 300): { allowed: boolean; retryAfter?: number } {
+export function checkGeneralRateLimit(
+  ip: string,
+  maxRequests = 300,
+): { allowed: boolean; retryAfter?: number } {
   const now = Date.now();
   const entry = apiRequests.get(ip);
 
@@ -994,16 +1078,19 @@ export function checkGeneralRateLimit(ip: string, maxRequests = 300): { allowed:
 /**
  * Constant-time comparison of two strings using HMAC-SHA256 digests.
  */
-export async function constantTimeCompare(a: string, b: string): Promise<boolean> {
+export async function constantTimeCompare(
+  a: string,
+  b: string,
+): Promise<boolean> {
   const enc = new TextEncoder();
   const dummyKey = await crypto.subtle.generateKey(
-    { name: 'HMAC', hash: 'SHA-256' },
+    { name: "HMAC", hash: "SHA-256" },
     false,
-    ['sign']
+    ["sign"],
   );
 
-  const sigA = await crypto.subtle.sign('HMAC', dummyKey, enc.encode(a));
-  const sigB = await crypto.subtle.sign('HMAC', dummyKey, enc.encode(b));
+  const sigA = await crypto.subtle.sign("HMAC", dummyKey, enc.encode(a));
+  const sigB = await crypto.subtle.sign("HMAC", dummyKey, enc.encode(b));
 
   const bufA = new Uint8Array(sigA);
   const bufB = new Uint8Array(sigB);
@@ -1019,27 +1106,33 @@ export async function constantTimeCompare(a: string, b: string): Promise<boolean
 /**
  * Creates an HMAC-SHA256 signature for a session payload.
  */
-export async function signSession(payload: string, secret: string): Promise<string> {
+export async function signSession(
+  payload: string,
+  secret: string,
+): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
-    'raw',
+    "raw",
     enc.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
+    { name: "HMAC", hash: "SHA-256" },
     false,
-    ['sign']
+    ["sign"],
   );
-  const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(payload));
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
   const sigHex = Array.from(new Uint8Array(sigBuf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
   return `${payload}.${sigHex}`;
 }
 
 /**
  * Verifies an HMAC-SHA256 session token.
  */
-export async function verifySession(token: string, secret: string): Promise<boolean> {
-  const parts = token.split('.');
+export async function verifySession(
+  token: string,
+  secret: string,
+): Promise<boolean> {
+  const parts = token.split(".");
   if (parts.length !== 2) return false;
   const [payload, expectedSig] = parts;
 
@@ -1050,7 +1143,10 @@ export async function verifySession(token: string, secret: string): Promise<bool
 /**
  * Checks and updates login failure rate limiting.
  */
-export function checkLoginRateLimit(ip: string): { allowed: boolean; retryAfter?: number } {
+export function checkLoginRateLimit(ip: string): {
+  allowed: boolean;
+  retryAfter?: number;
+} {
   const now = Date.now();
   const entry = loginFailures.get(ip);
 
@@ -1083,48 +1179,66 @@ export function resetLoginFailure(ip: string) {
 /**
  * Middleware: Enforces authentication and rate limiting on all protected routes.
  */
-export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
+  c,
+  next,
+) => {
   const path = c.req.path;
 
   // Allow public health and login routes
-  if (path === '/api/health' || path === '/api/auth/login') {
+  if (path === "/api/health" || path === "/api/auth/login") {
     return next();
   }
 
   // 1. General API Rate Limiting per IP
-  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || '127.0.0.1';
+  const ip =
+    c.req.header("cf-connecting-ip") ||
+    c.req.header("x-forwarded-for") ||
+    "127.0.0.1";
   const rateLimit = checkGeneralRateLimit(ip);
   if (!rateLimit.allowed) {
     return c.json(
-      { ok: false, error: `Too many requests. Please slow down and retry in ${rateLimit.retryAfter}s.` },
-      429
+      {
+        ok: false,
+        error: `Too many requests. Please slow down and retry in ${rateLimit.retryAfter}s.`,
+      },
+      429,
     );
   }
 
   // 2. Strict Origin verification for state-changing requests (CSRF Defense-in-Depth)
-  const origin = c.req.header('origin');
-  if (origin && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(c.req.method)) {
+  const origin = c.req.header("origin");
+  if (origin && ["POST", "PUT", "DELETE", "PATCH"].includes(c.req.method)) {
     try {
       const originHost = new URL(origin).host;
-      const reqHost = c.req.header('host');
-      if (reqHost && originHost !== reqHost && c.env.ENVIRONMENT !== 'dev') {
-        return c.json({ ok: false, error: 'Forbidden: cross-origin request rejected' }, 403);
+      const reqHost = c.req.header("host");
+      if (reqHost && originHost !== reqHost && c.env.ENVIRONMENT !== "dev") {
+        return c.json(
+          { ok: false, error: "Forbidden: cross-origin request rejected" },
+          403,
+        );
       }
     } catch {
-      return c.json({ ok: false, error: 'Forbidden: invalid origin header' }, 403);
+      return c.json(
+        { ok: false, error: "Forbidden: invalid origin header" },
+        403,
+      );
     }
   }
 
   // 3. Session Cookie Authentication
   const sessionCookie = getCookie(c, SESSION_COOKIE_NAME);
   if (!sessionCookie) {
-    return c.json({ ok: false, error: 'Unauthorized: missing session' }, 401);
+    return c.json({ ok: false, error: "Unauthorized: missing session" }, 401);
   }
 
   const isValid = await verifySession(sessionCookie, c.env.SESSION_SECRET);
   if (!isValid) {
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
-    return c.json({ ok: false, error: 'Unauthorized: invalid or expired session' }, 401);
+    deleteCookie(c, SESSION_COOKIE_NAME, { path: "/" });
+    return c.json(
+      { ok: false, error: "Unauthorized: invalid or expired session" },
+      401,
+    );
   }
 
   return next();
@@ -1135,44 +1249,51 @@ export async function setSessionCookie(c: Context<{ Bindings: Env }>) {
   const signed = await signSession(payload, c.env.SESSION_SECRET);
 
   setCookie(c, SESSION_COOKIE_NAME, signed, {
-    path: '/',
+    path: "/",
     httpOnly: true,
-    secure: c.env.ENVIRONMENT !== 'dev', // Secure in production
-    sameSite: 'Strict',
-    maxAge: COOKIE_MAX_AGE
+    secure: c.env.ENVIRONMENT !== "dev", // Secure in production
+    sameSite: "Strict",
+    maxAge: COOKIE_MAX_AGE,
   });
 }
 
 export function clearSessionCookie(c: Context<{ Bindings: Env }>) {
   deleteCookie(c, SESSION_COOKIE_NAME, {
-    path: '/',
+    path: "/",
     httpOnly: true,
-    secure: c.env.ENVIRONMENT !== 'dev',
-    sameSite: 'Strict'
+    secure: c.env.ENVIRONMENT !== "dev",
+    sameSite: "Strict",
   });
 }
 ```
 
 ### 5. `apps/worker/src/index.ts` Chunk Routes (Lines 157–221)
+
 ```ts
 // --- Chunks Upload & Download ---
-app.post('/api/chunks', async (c) => {
-  const uploadId = c.req.header('x-upload-id');
-  const chunkIndexHeader = c.req.header('x-chunk-index');
+app.post("/api/chunks", async (c) => {
+  const uploadId = c.req.header("x-upload-id");
+  const chunkIndexHeader = c.req.header("x-chunk-index");
 
   if (!uploadId || chunkIndexHeader === undefined) {
-    return c.json({ ok: false, error: 'Missing X-Upload-Id or X-Chunk-Index headers' }, 400);
+    return c.json(
+      { ok: false, error: "Missing X-Upload-Id or X-Chunk-Index headers" },
+      400,
+    );
   }
 
   const chunkIndex = parseInt(chunkIndexHeader, 10);
   if (isNaN(chunkIndex)) {
-    return c.json({ ok: false, error: 'Invalid X-Chunk-Index' }, 400);
+    return c.json({ ok: false, error: "Invalid X-Chunk-Index" }, 400);
   }
 
   const chunkBytes = await c.req.arrayBuffer();
   // Max chunk size: 17 MiB cap
   if (chunkBytes.byteLength > 17 * 1024 * 1024) {
-    return c.json({ ok: false, error: 'Chunk exceeds maximum allowed size' }, 413);
+    return c.json(
+      { ok: false, error: "Chunk exceeds maximum allowed size" },
+      413,
+    );
   }
 
   // S3 compliance: Upload as random-named binary file with no caption
@@ -1184,7 +1305,7 @@ app.post('/api/chunks', async (c) => {
   // Record into pending_chunks
   const now = Date.now();
   await c.env.DB.prepare(
-    'INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at) VALUES (?, ?, ?, ?, ?)'
+    "INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at) VALUES (?, ?, ?, ?, ?)",
   )
     .bind(uploadId, chunkIndex, tgResult.messageId, tgResult.fileId, now)
     .run();
@@ -1193,14 +1314,14 @@ app.post('/api/chunks', async (c) => {
     ok: true,
     messageId: tgResult.messageId,
     fileId: tgResult.fileId,
-    size: tgResult.size
+    size: tgResult.size,
   });
 });
 
-app.get('/api/chunks/:fileId', async (c) => {
-  const fileId = c.req.param('fileId');
-  if (!fileId || typeof fileId !== 'string' || fileId.length > 128) {
-    return c.json({ ok: false, error: 'Invalid fileId parameter' }, 400);
+app.get("/api/chunks/:fileId", async (c) => {
+  const fileId = c.req.param("fileId");
+  if (!fileId || typeof fileId !== "string" || fileId.length > 128) {
+    return c.json({ ok: false, error: "Invalid fileId parameter" }, 400);
   }
   const tg = new TelegramClient(c.env);
 
@@ -1212,17 +1333,21 @@ app.get('/api/chunks/:fileId', async (c) => {
     return new Response(downloadRes.body, {
       status: 200,
       headers: {
-        'Content-Type': 'application/octet-stream',
-        'Cache-Control': 'private, max-age=31536000, immutable'
-      }
+        "Content-Type": "application/octet-stream",
+        "Cache-Control": "private, max-age=31536000, immutable",
+      },
     });
   } catch (err: any) {
-    return c.json({ ok: false, error: tg.sanitize(err.message || 'Chunk download failed') }, 404);
+    return c.json(
+      { ok: false, error: tg.sanitize(err.message || "Chunk download failed") },
+      404,
+    );
   }
 });
 ```
 
 ### 6. Additional Source Files Listed by Path and Line Count
+
 - `packages/crypto/src/vault.ts`: 187 lines (Passphrase & recovery key wrapping/unwrapping)
 - `packages/crypto/src/thumb.ts`: 62 lines (Thumbnail encryption/decryption)
 - `packages/crypto/src/snapshot.ts`: 113 lines (Disaster recovery binary container)

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Icon } from './Icon';
+import React from "react";
+import { Icon } from "./Icon";
 
 export interface ChipProps {
   label: string;
@@ -16,7 +16,7 @@ export const Chip: React.FC<ChipProps> = ({
   onClick,
   onClear,
   hasDropdown = true,
-  className = ''
+  className = "",
 }) => {
   if (active && onClear) {
     return (
@@ -29,7 +29,13 @@ export const Chip: React.FC<ChipProps> = ({
           className="flex items-center gap-1.5 h-full pl-3 pr-1.5 focus:outline-none hover:opacity-90 transition-opacity"
         >
           <span>{label}</span>
-          {hasDropdown && <Icon name="chevron_down" size={14} className="opacity-70 shrink-0" />}
+          {hasDropdown && (
+            <Icon
+              name="chevron_down"
+              size={14}
+              className="opacity-70 shrink-0"
+            />
+          )}
         </button>
         <button
           type="button"
@@ -56,7 +62,9 @@ export const Chip: React.FC<ChipProps> = ({
       className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border select-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent bg-surface text-text-secondary border-divider hover:bg-hover hover:text-text-primary ${className}`}
     >
       <span>{label}</span>
-      {hasDropdown && <Icon name="chevron_down" size={14} className="opacity-70 shrink-0" />}
+      {hasDropdown && (
+        <Icon name="chevron_down" size={14} className="opacity-70 shrink-0" />
+      )}
     </button>
   );
 };

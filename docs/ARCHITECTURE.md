@@ -30,6 +30,7 @@ tele-vault/
 ## 2. Data Flow
 
 ### Upload Flow
+
 1. **User Selection:** User drops a photo or video into the Web SPA.
 2. **Client Thumbnail Generation:** Canvas draws a downsampled thumbnail (max 400px) and calculates ThumbHash.
 3. **Client-Side Chunking:** Files are sliced into deterministic 16 MiB chunks (`CHUNK_PLAIN = 16,777,216 bytes`).
@@ -43,6 +44,7 @@ tele-vault/
 8. **Cancellation:** If an upload is cancelled, `DELETE /api/uploads/:uploadId` purges the orphaned chunk messages from Telegram immediately.
 
 ### Playback & Lightbox Flow
+
 1. **Timeline Grid:** Fetches encrypted thumbnails in batches from `/api/thumbs`. Decrypted in memory using thumbnail subkey, cached in IndexedDB with LRU eviction.
 2. **Media Playback:** When clicked, the Web SPA downloads chunks via `/api/chunks/:fileId`. Worker confirms chunk existence in D1 before querying Telegram.
 3. **Decryption & Streaming:** Browser decrypts chunks with WebCrypto AES-256-GCM. Single files write to disk chunk-by-chunk via `showSaveFilePicker`; large video previews show warnings to conserve memory on mobile.
@@ -67,4 +69,3 @@ tele-vault/
 - **Direct Scheduled Cron:** Cloudflare Cron Trigger triggers snapshot creation when `seq_counter` has advanced since the last backup. Older snapshot messages in Telegram are deleted, keeping the channel clean.
 - **Pending Chunk Garbage Collection:** Background jobs clean up uncommitted chunks from aborted sessions after 24 hours.
 - **Security Headers & PWA:** Full CSP and security headers served on static assets via `_headers` and API responses. Minimal PWA manifest enables standalone mobile installation.
-

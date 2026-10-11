@@ -6,14 +6,14 @@ const pendingCallbacks = new Map<
 >();
 
 function getWorker(): Worker | null {
-  if (typeof window === 'undefined' || typeof Worker === 'undefined') {
+  if (typeof window === "undefined" || typeof Worker === "undefined") {
     return null;
   }
   if (!workerInstance) {
     try {
       workerInstance = new Worker(
-        new URL('./crypto.worker.ts', import.meta.url),
-        { type: 'module' }
+        new URL("./crypto.worker.ts", import.meta.url),
+        { type: "module" },
       );
       workerInstance.onmessage = (e: MessageEvent) => {
         const { id, success, result, error } = e.data;
@@ -25,7 +25,7 @@ function getWorker(): Worker | null {
         }
       };
       workerInstance.onerror = (err) => {
-        console.warn('Crypto worker error:', err);
+        console.warn("Crypto worker error:", err);
       };
     } catch {
       workerInstance = null;
@@ -43,12 +43,12 @@ export async function workerSha256(buffer: ArrayBuffer): Promise<string> {
     return new Promise((resolve, reject) => {
       const id = ++messageId;
       pendingCallbacks.set(id, { resolve, reject });
-      worker.postMessage({ id, type: 'hash', payload: { buffer } }, [buffer]);
+      worker.postMessage({ id, type: "hash", payload: { buffer } }, [buffer]);
     });
   }
 
   // Fallback to SubtleCrypto directly on main thread
-  const hashBuf = await crypto.subtle.digest('SHA-256', buffer);
+  const hashBuf = await crypto.subtle.digest("SHA-256", buffer);
   const hashArr = Array.from(new Uint8Array(hashBuf));
-  return hashArr.map((b) => b.toString(16).padStart(2, '0')).join('');
+  return hashArr.map((b) => b.toString(16).padStart(2, "0")).join("");
 }

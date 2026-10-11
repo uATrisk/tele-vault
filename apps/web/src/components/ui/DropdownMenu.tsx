@@ -1,7 +1,7 @@
-import React from 'react';
-import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-import { cn } from '../../lib/utils';
-import { Icon, IconName } from './Icon';
+import React from "react";
+import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
+import { cn } from "../../lib/utils";
+import { Icon, IconName } from "./Icon";
 
 export const DropdownMenuRoot = DropdownMenuPrimitive.Root;
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
@@ -19,8 +19,8 @@ export const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[200px] overflow-hidden rounded-xl border border-divider/40 bg-surface p-1.5 text-text-primary shadow-[0_6px_28px_rgba(0,0,0,0.15)] select-none duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
-        className
+        "z-50 min-w-[200px] overflow-hidden rounded-xl border border-divider/40 bg-surface p-1.5 text-text-primary shadow-[0_6px_28px_rgba(0,0,0,0.15)] select-none duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+        className,
       )}
       {...props}
     />
@@ -39,11 +39,11 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm font-medium outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
+      "relative flex h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm font-medium outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
       danger
-        ? 'text-danger focus:bg-danger/10 focus:text-danger'
-        : 'text-text-primary focus:bg-hover focus:text-text-primary',
-      className
+        ? "text-danger focus:bg-danger/10 focus:text-danger"
+        : "text-text-primary focus:bg-hover focus:text-text-primary",
+      className,
     )}
     {...props}
   >
@@ -51,7 +51,10 @@ export const DropdownMenuItem = React.forwardRef<
       <Icon
         name={icon}
         size={18}
-        className={cn('shrink-0', danger ? 'text-danger' : 'text-text-secondary')}
+        className={cn(
+          "shrink-0",
+          danger ? "text-danger" : "text-text-secondary",
+        )}
       />
     )}
     <span className="flex-1 truncate">{children}</span>
@@ -70,7 +73,7 @@ export const DropdownMenuSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Separator
     ref={ref}
-    className={cn('my-1.5 border-t border-divider/30', className)}
+    className={cn("my-1.5 border-t border-divider/30", className)}
     {...props}
   />
 ));

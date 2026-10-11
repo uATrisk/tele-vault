@@ -1,6 +1,6 @@
-@import '@fontsource/roboto/400.css';
-@import '@fontsource/roboto/500.css';
-@import '@fontsource/roboto/700.css';
+@import "@fontsource/roboto/400.css";
+@import "@fontsource/roboto/500.css";
+@import "@fontsource/roboto/700.css";
 
 @tailwind base;
 @tailwind components;
@@ -8,24 +8,28 @@
 
 /* Google Drive Design Tokens */
 :root {
-  --bg-page: #F8FAFD;
-  --bg-surface: #FFFFFF;
-  --bg-search: #E9EEF6;
-  --bg-card: #F0F4F9;
-  --bg-selected: #C2E7FF;
+  --bg-page: #f8fafd;
+  --bg-surface: #ffffff;
+  --bg-search: #e9eef6;
+  --bg-card: #f0f4f9;
+  --bg-selected: #c2e7ff;
   --bg-hover: rgba(31, 31, 31, 0.08);
-  --text-primary: #1F1F1F;
+  --text-primary: #1f1f1f;
   --text-secondary: #444746;
-  --text-on-selected: #001D35;
-  --divider: #E1E3E1;
-  --accent: #0B57D0;
-  --danger: #B3261E;
+  --text-on-selected: #001d35;
+  --divider: #e1e3e1;
+  --accent: #0b57d0;
+  --danger: #b3261e;
 
   --shadow-menu: 0 4px 16px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
-  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.08);
-  --shadow-card: 0 1px 3px 0 rgba(60, 64, 67, 0.08), 0 1px 2px 0 rgba(60, 64, 67, 0.06);
-  --shadow-fab: 0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
-  --shadow-fab-hover: 0 2px 6px 0 rgba(60, 64, 67, 0.3), 0 8px 16px 4px rgba(60, 64, 67, 0.15);
+  --shadow-dialog:
+    0 16px 48px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.08);
+  --shadow-card:
+    0 1px 3px 0 rgba(60, 64, 67, 0.08), 0 1px 2px 0 rgba(60, 64, 67, 0.06);
+  --shadow-fab:
+    0 1px 3px 0 rgba(60, 64, 67, 0.3), 0 4px 8px 3px rgba(60, 64, 67, 0.15);
+  --shadow-fab-hover:
+    0 2px 6px 0 rgba(60, 64, 67, 0.3), 0 8px 16px 4px rgba(60, 64, 67, 0.15);
 
   /* Density tokens (Comfortable default) */
   --density-row-h: 44px;
@@ -51,45 +55,50 @@ html.dark,
 [data-theme="dark"],
 :root[data-theme="dark"] {
   --bg-page: #131314;
-  --bg-surface: #1E1F20;
-  --bg-search: #282A2C;
-  --bg-card: #282A2C;
-  --bg-selected: #004A77;
+  --bg-surface: #1e1f20;
+  --bg-search: #282a2c;
+  --bg-card: #282a2c;
+  --bg-selected: #004a77;
   --bg-hover: rgba(227, 227, 227, 0.08);
-  --text-primary: #E3E3E3;
-  --text-secondary: #C4C7C5;
-  --text-on-selected: #C2E7FF;
+  --text-primary: #e3e3e3;
+  --text-secondary: #c4c7c5;
+  --text-on-selected: #c2e7ff;
   --divider: #444746;
-  --accent: #A8C7FA;
-  --danger: #F2B8B5;
+  --accent: #a8c7fa;
+  --danger: #f2b8b5;
 
   --shadow-menu: 0 4px 20px rgba(0, 0, 0, 0.5), 0 0 6px rgba(0, 0, 0, 0.3);
-  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.6), 0 4px 16px rgba(0, 0, 0, 0.4);
+  --shadow-dialog:
+    0 16px 48px rgba(0, 0, 0, 0.6), 0 4px 16px rgba(0, 0, 0, 0.4);
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-fab: 0 1px 3px 0 rgba(0, 0, 0, 0.5), 0 4px 8px 3px rgba(0, 0, 0, 0.3);
-  --shadow-fab-hover: 0 2px 6px 0 rgba(0, 0, 0, 0.6), 0 8px 16px 4px rgba(0, 0, 0, 0.4);
+  --shadow-fab:
+    0 1px 3px 0 rgba(0, 0, 0, 0.5), 0 4px 8px 3px rgba(0, 0, 0, 0.3);
+  --shadow-fab-hover:
+    0 2px 6px 0 rgba(0, 0, 0, 0.6), 0 8px 16px 4px rgba(0, 0, 0, 0.4);
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
     --bg-page: #131314;
-    --bg-surface: #1E1F20;
-    --bg-search: #282A2C;
-    --bg-card: #282A2C;
-    --bg-selected: #004A77;
+    --bg-surface: #1e1f20;
+    --bg-search: #282a2c;
+    --bg-card: #282a2c;
+    --bg-selected: #004a77;
     --bg-hover: rgba(227, 227, 227, 0.08);
-    --text-primary: #E3E3E3;
-    --text-secondary: #C4C7C5;
-    --text-on-selected: #C2E7FF;
+    --text-primary: #e3e3e3;
+    --text-secondary: #c4c7c5;
+    --text-on-selected: #c2e7ff;
     --divider: #444746;
-    --accent: #A8C7FA;
-    --danger: #F2B8B5;
+    --accent: #a8c7fa;
+    --danger: #f2b8b5;
   }
 }
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Google Sans', 'Google Sans Text', 'Roboto', 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Google Sans", "Google Sans Text",
+    "Roboto", "Segoe UI", Helvetica, Arial, sans-serif;
   font-size: 14px;
   line-height: 20px;
   color: var(--text-primary);
@@ -154,4 +163,3 @@ body {
   background-size: 200% 100%;
   animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
-

@@ -7,6 +7,7 @@ This guide outlines the exact, step-by-step procedures for the repository owner 
 ## 1. Prerequisites
 
 Before running the smoke tests, ensure that:
+
 1. Production Cloudflare Worker and D1 migrations are deployed (`npm run deploy`).
 2. `.dev.vars` or production environment contains:
    - `TELEGRAM_BOT_TOKEN`: Valid Bot API token from `@BotFather`.
@@ -21,11 +22,13 @@ Before running the smoke tests, ensure that:
 The live smoke script tests the live Telegram Bot API connection using ephemeral test vaults and automatically cleans up every message created.
 
 Run the script from the project root:
+
 ```bash
 npm run live-smoke
 ```
 
 ### What It Tests:
+
 1. **Telegram Channel Diagnostics (`runDoctor`)**:
    - Confirms channel is private (no public username).
    - Confirms bot is administrator with post/delete rights.
@@ -85,12 +88,12 @@ After `npm run live-smoke` passes:
 
 ## 4. Failure Modes to Watch For
 
-| Error Code / Symptom | Root Cause | Solution |
-|---|---|---|
-| **Cloudflare Error 1102 (Worker Exceeded CPU Limit)** | Free-tier Cloudflare Workers have a 50ms CPU limit. AES-GCM streaming or large chunk handling in worker exceeded CPU. | Follow Fallback Plan below to reduce `CHUNK_PLAIN`. |
-| **HTTP 413 Payload Too Large** | Request body exceeded Worker or Cloudflare request limits. | Ensure chunks do not exceed 17 MiB. |
-| **HTTP 502 / 504 from Telegram** | Telegram Bot API timeout or network hiccup. | Handled automatically by retry loop with exponential backoff. |
-| **HTTP 429 Too Many Requests** | Telegram rate limit hit. | Worker respects `retry_after` parameter. |
+| Error Code / Symptom                                  | Root Cause                                                                                                            | Solution                                                      |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| **Cloudflare Error 1102 (Worker Exceeded CPU Limit)** | Free-tier Cloudflare Workers have a 50ms CPU limit. AES-GCM streaming or large chunk handling in worker exceeded CPU. | Follow Fallback Plan below to reduce `CHUNK_PLAIN`.           |
+| **HTTP 413 Payload Too Large**                        | Request body exceeded Worker or Cloudflare request limits.                                                            | Ensure chunks do not exceed 17 MiB.                           |
+| **HTTP 502 / 504 from Telegram**                      | Telegram Bot API timeout or network hiccup.                                                                           | Handled automatically by retry loop with exponential backoff. |
+| **HTTP 429 Too Many Requests**                        | Telegram rate limit hit.                                                                                              | Worker respects `retry_after` parameter.                      |
 
 ---
 

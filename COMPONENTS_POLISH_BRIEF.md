@@ -9,7 +9,7 @@ The app works and has (or is getting) a Google-Drive-style layout (`UI_REDESIGN_
 ## 0. For the human
 
 1. Save this file in the project root as `COMPONENTS_POLISH_BRIEF.md`.
-2. Optional but very effective: put screenshots or screen recordings of apps whose *feel* you love into `reference/feel/` (Google Drive, Google Photos, iCloud Photos, Dropbox, Linear, Vercel dashboard, Raycast, anything). The agent will study them.
+2. Optional but very effective: put screenshots or screen recordings of apps whose _feel_ you love into `reference/feel/` (Google Drive, Google Photos, iCloud Photos, Dropbox, Linear, Vercel dashboard, Raycast, anything). The agent will study them.
 3. Send Gemini in Antigravity:
 
    > Read `COMPONENTS_POLISH_BRIEF.md` completely, then execute it end to end and autonomously. Use your browser tool to study the component sites listed in it, and copy or install the best components. Keep a log in `PROGRESS.md`. Never claim something works unless you ran it and saw the result. Stop only at the HUMAN GATE in section 10.
@@ -21,7 +21,7 @@ The app works and has (or is getting) a Google-Drive-style layout (`UI_REDESIGN_
 When someone uses the app, it should feel like a product built by a small, obsessive design team:
 
 - **Instant:** every action responds in under 100 ms (optimistic UI). Nothing freezes, even while uploading 50 photos or scrolling 20,000 items.
-- **Smooth:** 60 fps motion. Things move *from* where they were *to* where they go (no teleporting). Lists reflow gracefully when items are added or removed.
+- **Smooth:** 60 fps motion. Things move _from_ where they were _to_ where they go (no teleporting). Lists reflow gracefully when items are added or removed.
 - **Calm:** motion has a purpose (orientation, feedback, continuity). No decoration for its own sake.
 - **Considered:** consistent spacing, type, colour, states, and copy. Every detail (hover, focus, pressed, disabled, loading, empty, error) is designed.
 - **Accessible:** keyboard, screen reader, reduced motion, high contrast. Polished and accessible are the same goal.
@@ -43,38 +43,38 @@ When someone uses the app, it should feel like a product built by a small, obses
 
 Use your **browser tool** to open these, look at the live demos, read the source, and judge quality yourself. Verify each site still exists and each component's licence before using it. Prefer components that you can **copy into the repo** (so you own and can tune them) or small, well-maintained npm packages.
 
-| Site | Use it for |
-|---|---|
-| **ui.shadcn.com** (shadcn/ui, built on Radix UI) | The base layer: Button, Dialog, AlertDialog, DropdownMenu, ContextMenu, Tooltip, Tabs, Popover, Command, Sheet, Skeleton, Progress, Checkbox, Select, Switch, Slider, ScrollArea, Breadcrumb, Sidebar, Table |
-| **21st.dev** | Community-built polished variations of the above (inputs, upload dropzones, stepper, empty states, file lists). Check each author's licence |
-| **magicui.design** | Selected subtle effects: number ticker, blur-fade, animated circular progress, animated list, file-tree style lists |
-| **motion-primitives.com** | Small, tasteful motion building blocks (transitions, morphing, text effects, disclosure) |
-| **originui.com** (or its successor) | Refined form inputs, OTP input, passwords, buttons |
+| Site                                                         | Use it for                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **ui.shadcn.com** (shadcn/ui, built on Radix UI)             | The base layer: Button, Dialog, AlertDialog, DropdownMenu, ContextMenu, Tooltip, Tabs, Popover, Command, Sheet, Skeleton, Progress, Checkbox, Select, Switch, Slider, ScrollArea, Breadcrumb, Sidebar, Table |
+| **21st.dev**                                                 | Community-built polished variations of the above (inputs, upload dropzones, stepper, empty states, file lists). Check each author's licence                                                                  |
+| **magicui.design**                                           | Selected subtle effects: number ticker, blur-fade, animated circular progress, animated list, file-tree style lists                                                                                          |
+| **motion-primitives.com**                                    | Small, tasteful motion building blocks (transitions, morphing, text effects, disclosure)                                                                                                                     |
+| **originui.com** (or its successor)                          | Refined form inputs, OTP input, passwords, buttons                                                                                                                                                           |
 | **animata.design**, **reactbits.dev**, **ui.aceternity.com** | Inspiration and **occasional** pieces only. **Check licences carefully** (some are Commons Clause or Pro). Most of their effects are showy and make an app look "template-made": use sparingly or not at all |
-| **npm packages (below)** | The behaviour-heavy parts (toasts, sheets, command palette, gestures, OTP, number animation) |
+| **npm packages (below)**                                     | The behaviour-heavy parts (toasts, sheets, command palette, gestures, OTP, number animation)                                                                                                                 |
 
 If you cannot reach a site, install the equivalent npm packages and build from their docs.
 
 ### Core stack to adopt (verify current versions, pin exact versions)
 
-| Need | Package | Notes |
-|---|---|---|
-| Styling system | **Tailwind CSS v4** with CSS variables mapped to the tokens already defined in `UI_REDESIGN_BRIEF.md` | Keep the Drive look; tokens remain the single source of truth for light/dark |
-| Component base | **shadcn/ui** (copied into `src/components/ui`) over **Radix UI** (or Base UI) | Accessible primitives. **Do not leave shadcn defaults untouched** (see section 4) |
-| Motion | **`motion`** (successor to Framer Motion). Use `LazyMotion` with the small `domAnimation` feature set and `m` components to keep the bundle light | Layout animations, shared-element transitions, exit animations, springs, gestures |
-| Toasts | **Sonner** | Undo actions, promise toasts, stacking. Test under the CSP |
-| Sheets/drawers (mobile) | **Vaul** | Bottom sheets with drag-to-dismiss |
-| Command palette | **cmdk** (via shadcn Command) | `Ctrl/Cmd+K`: search files, jump to folders, run actions (Upload, New folder, Toggle theme, Lock) |
-| OTP input | **input-otp** | Paste support, auto-advance, a11y (for the email code) |
-| Number animation | **`@number-flow/react`** | Storage meter, upload percentages and counts animate digit by digit |
-| Gestures | **`@use-gesture/react`** | Pinch/drag in the preview, swipe to dismiss |
-| Image placeholders | **`thumbhash`** | Tiny blur placeholder (about 25 bytes) stored **inside the encrypted manifest** (zero-knowledge preserved), shown instantly before the real thumbnail decrypts. Add a field to the manifest (reader tolerates its absence) |
-| Virtual lists | **`@tanstack/react-virtual`** (already used) | Keep |
-| File drop | **`react-dropzone`** or `file-selector` | Folder drops need correct traversal; style it yourself |
-| QR code | a small bundled generator (e.g. `qrcode`) | For the Telegram connect screen |
-| Utilities | `clsx`, `tailwind-merge`, `class-variance-authority` | shadcn conventions |
-| Icons | **One** icon set only (the Material-style set from the UI brief). Do not mix with Lucide etc. | Consistent stroke, size, optical alignment |
-| Hotkeys | `react-hotkeys-hook` (optional) | Only if simpler than the existing handler |
+| Need                    | Package                                                                                                                                           | Notes                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Styling system          | **Tailwind CSS v4** with CSS variables mapped to the tokens already defined in `UI_REDESIGN_BRIEF.md`                                             | Keep the Drive look; tokens remain the single source of truth for light/dark                                                                                                                                               |
+| Component base          | **shadcn/ui** (copied into `src/components/ui`) over **Radix UI** (or Base UI)                                                                    | Accessible primitives. **Do not leave shadcn defaults untouched** (see section 4)                                                                                                                                          |
+| Motion                  | **`motion`** (successor to Framer Motion). Use `LazyMotion` with the small `domAnimation` feature set and `m` components to keep the bundle light | Layout animations, shared-element transitions, exit animations, springs, gestures                                                                                                                                          |
+| Toasts                  | **Sonner**                                                                                                                                        | Undo actions, promise toasts, stacking. Test under the CSP                                                                                                                                                                 |
+| Sheets/drawers (mobile) | **Vaul**                                                                                                                                          | Bottom sheets with drag-to-dismiss                                                                                                                                                                                         |
+| Command palette         | **cmdk** (via shadcn Command)                                                                                                                     | `Ctrl/Cmd+K`: search files, jump to folders, run actions (Upload, New folder, Toggle theme, Lock)                                                                                                                          |
+| OTP input               | **input-otp**                                                                                                                                     | Paste support, auto-advance, a11y (for the email code)                                                                                                                                                                     |
+| Number animation        | **`@number-flow/react`**                                                                                                                          | Storage meter, upload percentages and counts animate digit by digit                                                                                                                                                        |
+| Gestures                | **`@use-gesture/react`**                                                                                                                          | Pinch/drag in the preview, swipe to dismiss                                                                                                                                                                                |
+| Image placeholders      | **`thumbhash`**                                                                                                                                   | Tiny blur placeholder (about 25 bytes) stored **inside the encrypted manifest** (zero-knowledge preserved), shown instantly before the real thumbnail decrypts. Add a field to the manifest (reader tolerates its absence) |
+| Virtual lists           | **`@tanstack/react-virtual`** (already used)                                                                                                      | Keep                                                                                                                                                                                                                       |
+| File drop               | **`react-dropzone`** or `file-selector`                                                                                                           | Folder drops need correct traversal; style it yourself                                                                                                                                                                     |
+| QR code                 | a small bundled generator (e.g. `qrcode`)                                                                                                         | For the Telegram connect screen                                                                                                                                                                                            |
+| Utilities               | `clsx`, `tailwind-merge`, `class-variance-authority`                                                                                              | shadcn conventions                                                                                                                                                                                                         |
+| Icons                   | **One** icon set only (the Material-style set from the UI brief). Do not mix with Lucide etc.                                                     | Consistent stroke, size, optical alignment                                                                                                                                                                                 |
+| Hotkeys                 | `react-hotkeys-hook` (optional)                                                                                                                   | Only if simpler than the existing handler                                                                                                                                                                                  |
 
 Each package must pass the vetting rules in section 7 before being added.
 
@@ -85,6 +85,7 @@ Each package must pass the vetting rules in section 7 before being added.
 Default component libraries and AI output share a recognisable "look". Avoid it on purpose.
 
 **Do not:**
+
 - use purple-to-blue gradients, glowing orbs, aurora backgrounds, particles, sparkles, spotlight/border-beam effects on every card, marquees, bento grids, or glassmorphism everywhere;
 - use emoji as icons or decoration ("Welcome back 👋");
 - put everything in oversized `rounded-2xl` cards with the same soft shadow;
@@ -93,6 +94,7 @@ Default component libraries and AI output share a recognisable "look". Avoid it 
 - animate for show (bouncing logos, pulsing buttons, constant shimmer).
 
 **Do:**
+
 - Build a **tight, consistent system**: 4px spacing grid, a defined type scale (use tabular numerals for sizes, dates, counts), 2 to 3 radii only, borders and subtle tint changes instead of heavy shadows, one accent colour used sparingly.
 - Keep the **Google-Drive-style structure** from the UI brief (that is the intended identity) and raise the finish: pixel-aligned icons and text, proper truncation (**middle-ellipsis for long file names so the extension stays visible**), correct line heights, hover/pressed/focus/disabled states on every control, visible focus rings, custom scrollbars, selection colour, `cursor` states.
 - Offer **density** (Comfortable / Compact) in Settings.
@@ -117,6 +119,7 @@ Create `src/lib/motion.ts` (and CSS variables) as the only source of motion valu
 - **Reduced motion:** a single wrapper (`MotionConfig reducedMotion="user"` plus CSS) turns springs and slides into instant or opacity-only changes. Test it.
 
 **Rules**
+
 - Animate only `transform` and `opacity` (and `filter` sparingly). Never animate `width/height/top/left` of large areas.
 - Use **layout animations** only on small sets (the upload tray, toolbars, dialogs, breadcrumbs). **Not on every virtualised grid row**; handle grid insert/remove with targeted enter/exit on visible items only.
 - Respect scroll: no animations on items that are scrolling in or out of view.
@@ -130,35 +133,39 @@ Create `src/lib/motion.ts` (and CSS variables) as the only source of motion valu
 Go through **every** row. If an interaction is not listed but exists in the app, treat it the same way.
 
 ### 6.1 Uploading
-| Moment | Component and behaviour |
-|---|---|
-| Drag files over the window | Animated drop overlay (fade and scale in, dashed border, "Drop to upload to **Folder name**"); folder targets under the cursor highlight with a spring |
-| Files accepted | Items appear **immediately** in the grid/list as **optimistic placeholder tiles**: local thumbnail (or ThumbHash) with a progress ring overlay; they slide into their sorted position (layout animation on the visible set) |
-| Progress | Upload tray (bottom-right, as in the UI brief) built with Motion layout animation: each row has file thumbnail, middle-ellipsis name, circular progress with **NumberFlow** percentage, speed and time left, pause/resume/cancel buttons with press feedback. Collapse/expand animates smoothly |
-| Success | Ring turns into a check with a short stroke-draw animation; the tile's overlay fades out; one grouped Sonner toast "12 files uploaded" with a **View** action, not 12 toasts |
-| Error | Subtle shake on the row, red state, **Retry** button; the tile shows an error badge |
-| Large file or many files | Overall progress in the header (thin top progress bar) and in the tab title, so users can switch tabs |
+
+| Moment                     | Component and behaviour                                                                                                                                                                                                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Drag files over the window | Animated drop overlay (fade and scale in, dashed border, "Drop to upload to **Folder name**"); folder targets under the cursor highlight with a spring                                                                                                                                          |
+| Files accepted             | Items appear **immediately** in the grid/list as **optimistic placeholder tiles**: local thumbnail (or ThumbHash) with a progress ring overlay; they slide into their sorted position (layout animation on the visible set)                                                                     |
+| Progress                   | Upload tray (bottom-right, as in the UI brief) built with Motion layout animation: each row has file thumbnail, middle-ellipsis name, circular progress with **NumberFlow** percentage, speed and time left, pause/resume/cancel buttons with press feedback. Collapse/expand animates smoothly |
+| Success                    | Ring turns into a check with a short stroke-draw animation; the tile's overlay fades out; one grouped Sonner toast "12 files uploaded" with a **View** action, not 12 toasts                                                                                                                    |
+| Error                      | Subtle shake on the row, red state, **Retry** button; the tile shows an error badge                                                                                                                                                                                                             |
+| Large file or many files   | Overall progress in the header (thin top progress bar) and in the tab title, so users can switch tabs                                                                                                                                                                                           |
 
 ### 6.2 Loading, refreshing, syncing
-| Moment | Component and behaviour |
-|---|---|
-| First load, folder change, search | **Skeletons shaped exactly like the content** (grid tiles with the real aspect ratio, list rows with name/date/size placeholders) with a gentle single-direction shimmer; zero layout shift when real content replaces them |
-| Thumbnails | ThumbHash blur placeholder shows instantly, then crossfades to the decrypted thumbnail (about 150 ms); decoding is async and off-screen items are cancelled |
-| Refresh / sync | Small sync indicator in the header (icon rotates while syncing, then shows "Synced just now" updating with `Intl.RelativeTimeFormat`); new items from another device fade in; on mobile a custom **pull-to-refresh** with rubber-band physics |
-| Stale session / offline | Non-blocking banner that slides in; actions queue and retry |
-| Route/view changes | Short crossfade/slide (View Transitions API as progressive enhancement, Motion `AnimatePresence` fallback), under 200 ms |
-| Theme switch | Smooth colour transition without a flash; optional circular-reveal via View Transitions on capable browsers; disabled under reduced motion |
+
+| Moment                            | Component and behaviour                                                                                                                                                                                                                       |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First load, folder change, search | **Skeletons shaped exactly like the content** (grid tiles with the real aspect ratio, list rows with name/date/size placeholders) with a gentle single-direction shimmer; zero layout shift when real content replaces them                   |
+| Thumbnails                        | ThumbHash blur placeholder shows instantly, then crossfades to the decrypted thumbnail (about 150 ms); decoding is async and off-screen items are cancelled                                                                                   |
+| Refresh / sync                    | Small sync indicator in the header (icon rotates while syncing, then shows "Synced just now" updating with `Intl.RelativeTimeFormat`); new items from another device fade in; on mobile a custom **pull-to-refresh** with rubber-band physics |
+| Stale session / offline           | Non-blocking banner that slides in; actions queue and retry                                                                                                                                                                                   |
+| Route/view changes                | Short crossfade/slide (View Transitions API as progressive enhancement, Motion `AnimatePresence` fallback), under 200 ms                                                                                                                      |
+| Theme switch                      | Smooth colour transition without a flash; optional circular-reveal via View Transitions on capable browsers; disabled under reduced motion                                                                                                    |
 
 ### 6.3 Deleting, trashing, restoring
-| Moment | Component and behaviour |
-|---|---|
-| Move to trash | **Optimistic**: item exits (scale to 0.96 plus fade, 150 ms), neighbours reflow smoothly; Sonner toast "Moved to trash" with **Undo** and a thin countdown; Undo springs the item back into place |
-| Bulk delete | Selection toolbar count uses NumberFlow; items exit with a short stagger (first 8 only); one toast "14 items moved to trash · Undo" |
+
+| Moment                       | Component and behaviour                                                                                                                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Move to trash                | **Optimistic**: item exits (scale to 0.96 plus fade, 150 ms), neighbours reflow smoothly; Sonner toast "Moved to trash" with **Undo** and a thin countdown; Undo springs the item back into place                        |
+| Bulk delete                  | Selection toolbar count uses NumberFlow; items exit with a short stagger (first 8 only); one toast "14 items moved to trash · Undo"                                                                                      |
 | Delete forever / Empty trash | Radix **AlertDialog** (destructive styling, explicit wording that data is removed from Telegram when possible, focus on the safe button); progress dialog for large deletions with a determinate bar and a cancel option |
-| Restore | Item animates out of Trash with a "Restored · Show in folder" toast action |
-| Failure | Rolls back with a spring and shows an error toast with **Retry** |
+| Restore                      | Item animates out of Trash with a "Restored · Show in folder" toast action                                                                                                                                               |
+| Failure                      | Rolls back with a spring and shows an error toast with **Retry**                                                                                                                                                         |
 
 ### 6.4 Everything else (non-exhaustive, do all)
+
 - **Sidebar:** the active pill **slides between items** (shared `layoutId`); hover/press states; collapsible with animation; storage meter with NumberFlow.
 - **List/Grid toggle, filters chips, sort:** segmented control with sliding indicator; chips animate in/out; menus are Radix `DropdownMenu`.
 - **Selection:** circular checkbox scales with a spring; selection toolbar slides in/out; rubber-band selection rectangle with soft fill; shift/ctrl selection feedback.
@@ -200,6 +207,7 @@ Reject and replace anything that fails. Prefer fewer, better components.
 Performance work is not optional. Lag is the number one thing that makes a UI feel cheap.
 
 **Engineering rules**
+
 - **Crypto, hashing, thumbnail generation and ZIP streaming run in Web Workers**, never on the main thread. Use `OffscreenCanvas` where available and transfer buffers, do not copy. The UI thread should only coordinate.
 - Thumbnails: decrypt and decode through a **priority queue** (visible items first, cancel when scrolled away, concurrency limit), `decoding="async"`, `content-visibility: auto` for long sections, reserve aspect-ratio boxes to avoid layout shift.
 - Keep lists **virtualised**; memoise rows; avoid re-rendering the whole grid on selection or progress ticks (progress updates are throttled to about 10 per second and isolated to the affected row).
@@ -210,15 +218,16 @@ Performance work is not optional. Lag is the number one thing that makes a UI fe
 - Use `LazyMotion` and avoid animating many elements at once.
 
 **Budgets (measure and record in `docs/PERFORMANCE.md`)**
-| Metric | Target |
-|---|---|
-| Initial JavaScript (gzip) on the main route | ≤ 200 kB (lazy-load everything else) |
-| LCP on the drive page (mobile emulation, throttled) | ≤ 2.5 s |
-| CLS | ≤ 0.05 |
-| INP | ≤ 200 ms |
+
+| Metric                                                           | Target                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------- |
+| Initial JavaScript (gzip) on the main route                      | ≤ 200 kB (lazy-load everything else)                    |
+| LCP on the drive page (mobile emulation, throttled)              | ≤ 2.5 s                                                 |
+| CLS                                                              | ≤ 0.05                                                  |
+| INP                                                              | ≤ 200 ms                                                |
 | Long tasks (> 50 ms) on the main thread while uploading 20 files | none attributable to our code (crypto stays in workers) |
-| Scrolling a 20,000-item library with 4× CPU throttle | no sustained frame drops (report p95 frame time) |
-| Opening the preview and navigating next/prev | next image visible in ≤ 150 ms when cached |
+| Scrolling a 20,000-item library with 4× CPU throttle             | no sustained frame drops (report p95 frame time)        |
+| Opening the preview and navigating next/prev                     | next image visible in ≤ 150 ms when cached              |
 
 Enforce the bundle budget in the build (e.g. `size-limit`) so regressions fail `npm run test:all`.
 
@@ -229,6 +238,7 @@ Enforce the bundle budget in the build (e.g. `size-limit`) so regressions fail `
 Add to the existing suite (never remove tests):
 
 **Automated**
+
 - **Playwright interaction tests** for each row in section 6: the end state is correct (item gone, toast with Undo present, Undo restores, progress ring reaches 100%, placeholder tile replaced by the real tile, etc.). Run with animations **enabled** at least once per flow and with them **disabled** for stable assertions.
 - **Reduced-motion run** of the main flows (`prefers-reduced-motion: reduce`): nothing slides or bounces; everything still works.
 - **Layout-shift test:** measure CLS across load, folder navigation, upload, delete; must meet the budget.
@@ -240,6 +250,7 @@ Add to the existing suite (never remove tests):
 - A **dev-only design showcase route** (e.g. `#/_design`) listing every component with all its states (default, hover, focus, pressed, disabled, loading, error). It must be **excluded from the production build** (add a test).
 
 **Manual-style verification (do it yourself with your browser tool)**
+
 - Record short screen recordings or frame sequences of: upload, delete + undo, folder navigation, preview open/close, theme switch, mobile sheet. Check for jank, flicker, layout jumps, wrong easing.
 - **AI-ness review:** go screen by screen against section 4 and the references in `reference/feel/`. Write `docs/DESIGN_REVIEW.md` listing what looked templated, what you changed, and what remains. Save before/after screenshots in `docs/screenshots/polish/`.
 
@@ -257,6 +268,7 @@ Add to the existing suite (never remove tests):
 **⛔ HUMAN GATE.** Stop after P5. Tell the owner: "Polish complete locally; tests green; screenshots and recordings in `docs/`." Wait for approval before deploying. After approval, `npm run deploy` as usual, then run the post-deploy header/CSP check and the existing live checks. Update `docs/MANUAL_TEST_CHECKLIST.md` with a short "feel check" (upload, delete and undo, navigate, preview, theme switch, phone).
 
 **Definition of done**
+
 - [ ] Every interaction in section 6 uses a proper component with considered motion and states; no plain unstyled leftovers.
 - [ ] No third-party runtime requests; CSP tests pass; licences recorded in `COMPONENT_SOURCES.md`.
 - [ ] Performance budgets met and recorded; crypto and heavy work off the main thread.

@@ -7,6 +7,7 @@ Even in the catastrophic scenario where the Cloudflare D1 database is deleted or
 ## 1. Pinned Snapshot Architecture (v2 Container)
 
 Every 24 hours via scheduled Cron (or on demand from Settings), TeleVault builds a comprehensive encrypted library snapshot:
+
 1. **Container Structure (v2):** Contains the encrypted vault header, all encrypted `items` manifests, plus the complete `chunks` table records (`idx`, `messageId`, `fileId`, `size`) for every file.
 2. **Encryption:** Encrypted using the Snapshot Subkey derived from the Master Key.
 3. **Storage & Pinning:** Uploaded as an anonymous binary file to Telegram, and pinned to the channel head (`pinChatMessage`). Any older snapshot messages are automatically deleted to keep the channel uncluttered.
@@ -17,7 +18,9 @@ Every 24 hours via scheduled Cron (or on demand from Settings), TeleVault builds
 ## 2. Recovery Procedures
 
 ### Option A: Complete Database Restore via CLI (`npm run restore`)
+
 When D1 is wiped or you are spinning up a fresh instance:
+
 1. Ensure your Worker is running and configured with your `ACCESS_TOKEN` and credentials.
 2. Run the interactive restore script:
    ```bash
@@ -31,12 +34,13 @@ When D1 is wiped or you are spinning up a fresh instance:
    - Restores items, chunks, and vault headers, advancing `seq_counter`.
 
 ### Option B: Backward Compatibility & Client-Side Repair (v1 Snapshots)
+
 If restoring from an older v1 snapshot (which lacked chunk table rows):
+
 1. The user logs in and unlocks with their passphrase or recovery key.
 2. TeleVault automatically detects items without chunk entries in D1.
 3. TeleVault decrypts the client manifest and dispatches chunk metadata (`messageId`, `fileId`, `size`) to `POST /api/repair/chunks`.
 4. D1 chunk rows are immediately reconstructed, enabling instant downloads.
-
 
 ---
 
@@ -45,6 +49,7 @@ If restoring from an older v1 snapshot (which lacked chunk table rows):
 TeleVault uses HMAC-SHA256 stateless session cookies signed with `SESSION_SECRET`.
 
 If a device is lost, stolen, or compromised:
+
 - **Rotating `SESSION_SECRET` immediately invalidates all active sessions across all devices.**
 - Any subsequent request with an existing session cookie will fail signature verification, causing the server to reject the request with HTTP 401 and instruct the client to log out.
 - To rotate `SESSION_SECRET` in Cloudflare Workers:

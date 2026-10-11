@@ -1,4 +1,4 @@
-import { rgbaToThumbHash } from 'thumbhash';
+import { rgbaToThumbHash } from "thumbhash";
 
 // Client-side media metadata extraction and thumbnail generation
 
@@ -16,8 +16,8 @@ export interface MediaMeta {
  * plus a 25-byte ThumbHash blur placeholder stored in the encrypted manifest.
  */
 export async function processMediaFile(file: File): Promise<MediaMeta> {
-  const isImage = file.type.startsWith('image/');
-  const isVideo = file.type.startsWith('video/');
+  const isImage = file.type.startsWith("image/");
+  const isVideo = file.type.startsWith("video/");
 
   let width: number | null = null;
   let height: number | null = null;
@@ -58,7 +58,7 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
     durationMs,
     takenAt,
     thumbnailBytes,
-    thumbHash
+    thumbHash,
   };
 }
 
@@ -72,7 +72,7 @@ function createImageElement(file: File): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Image decode error'));
+      reject(new Error("Image decode error"));
     };
     img.src = url;
   });
@@ -87,8 +87,8 @@ function processVideoFrame(file: File): Promise<{
 }> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
+    const video = document.createElement("video");
+    video.preload = "metadata";
     video.muted = true;
     video.playsInline = true;
 
@@ -108,7 +108,7 @@ function processVideoFrame(file: File): Promise<{
             height,
             durationMs,
             thumbnailBytes: res.thumbnailBytes,
-            thumbHash: res.thumbHash
+            thumbHash: res.thumbHash,
           });
         } catch (err) {
           URL.revokeObjectURL(url);
@@ -119,7 +119,7 @@ function processVideoFrame(file: File): Promise<{
 
     video.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Video metadata decode error'));
+      reject(new Error("Video metadata decode error"));
     };
 
     video.src = url;
@@ -129,7 +129,7 @@ function processVideoFrame(file: File): Promise<{
 async function renderThumbnailCanvas(
   source: HTMLImageElement | HTMLVideoElement,
   srcW: number,
-  srcH: number
+  srcH: number,
 ): Promise<{ thumbnailBytes: Uint8Array; thumbHash: string | null }> {
   const maxDim = 320;
   let targetW = srcW || maxDim;
@@ -147,11 +147,11 @@ async function renderThumbnailCanvas(
     }
   }
 
-  const canvas = document.createElement('canvas');
+  const canvas = document.createElement("canvas");
   canvas.width = targetW;
   canvas.height = targetH;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable');
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context unavailable");
 
   ctx.drawImage(source, 0, 0, targetW, targetH);
 
@@ -168,37 +168,37 @@ async function renderThumbnailCanvas(
     // Try WebP first with quality 0.75 for tight <= 16 KB budget
     canvas.toBlob(
       async (blob) => {
-        if (!blob) return reject(new Error('Canvas toBlob failed'));
+        if (!blob) return reject(new Error("Canvas toBlob failed"));
         const buf = await blob.arrayBuffer();
         resolve({ thumbnailBytes: new Uint8Array(buf), thumbHash });
       },
-      'image/webp',
-      0.75
+      "image/webp",
+      0.75,
     );
   });
 }
 
 function generatePlaceholderThumb(fileName: string): Uint8Array {
-  const canvas = document.createElement('canvas');
+  const canvas = document.createElement("canvas");
   canvas.width = 160;
   canvas.height = 160;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext("2d");
   if (!ctx) return new Uint8Array(0);
 
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = "#1e293b";
   ctx.fillRect(0, 0, 160, 160);
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "bold 14px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
 
-  const ext = fileName.split('.').pop()?.toUpperCase() || 'FILE';
+  const ext = fileName.split(".").pop()?.toUpperCase() || "FILE";
   ctx.fillText(ext.substring(0, 5), 80, 80);
 
   // Return minimal data URL converted to bytes
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-  const base64 = dataUrl.split(',')[1];
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+  const base64 = dataUrl.split(",")[1];
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {

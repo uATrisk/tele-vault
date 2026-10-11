@@ -1,14 +1,17 @@
-import React from 'react';
-import { Drawer as DrawerPrimitive } from 'vaul';
-import { cn } from '../../lib/utils';
+import React from "react";
+import { Drawer as DrawerPrimitive } from "vaul";
+import { cn } from "../../lib/utils";
 
 export const SheetRoot = ({
   shouldScaleBackground = false,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) => (
-  <DrawerPrimitive.Root shouldScaleBackground={shouldScaleBackground} {...props} />
+  <DrawerPrimitive.Root
+    shouldScaleBackground={shouldScaleBackground}
+    {...props}
+  />
 );
-SheetRoot.displayName = 'SheetRoot';
+SheetRoot.displayName = "SheetRoot";
 
 export const SheetTrigger = DrawerPrimitive.Trigger;
 export const SheetPortal = DrawerPrimitive.Portal;
@@ -20,7 +23,7 @@ export const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Overlay
     ref={ref}
-    className={cn('fixed inset-0 z-50 bg-black/50 backdrop-blur-xs', className)}
+    className={cn("fixed inset-0 z-50 bg-black/50 backdrop-blur-xs", className)}
     {...props}
   />
 ));
@@ -35,8 +38,8 @@ export const SheetContent = React.forwardRef<
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-3xl border-t border-divider/40 bg-surface text-text-primary p-5 pb-8 shadow-dialog outline-none select-none',
-        className
+        "fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-3xl border-t border-divider/40 bg-surface text-text-primary p-5 pb-8 shadow-dialog outline-none select-none",
+        className,
       )}
       {...props}
     >
@@ -54,7 +57,10 @@ export const SheetTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Title
     ref={ref}
-    className={cn('text-base font-semibold text-text-primary tracking-tight', className)}
+    className={cn(
+      "text-base font-semibold text-text-primary tracking-tight",
+      className,
+    )}
     {...props}
   />
 ));
@@ -66,7 +72,7 @@ export const SheetDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DrawerPrimitive.Description
     ref={ref}
-    className={cn('text-xs text-text-secondary leading-relaxed', className)}
+    className={cn("text-xs text-text-secondary leading-relaxed", className)}
     {...props}
   />
 ));

@@ -1,17 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { DriveBreadcrumbRow } from './DriveBreadcrumbRow';
-import { DriveSelectionToolbar } from './DriveSelectionToolbar';
-import { DriveFilterChips, FilterCategory, FilterModified } from './DriveFilterChips';
-import { DriveFolderCard } from './DriveFolderCard';
-import { DriveFileCard } from './DriveFileCard';
-import { DriveListView, SortField, SortOrder } from './DriveListView';
-import { DriveEmptyState } from './DriveEmptyState';
-import { NavRoute } from './DriveSidebar';
-import { Button } from './ui/Button';
-import { Icon } from './ui/Icon';
-import { UploadQueueItem } from '../upload/uploader';
-import { getFileTypeMeta } from '../utils/fileType';
+import React, { useState, useEffect } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { DriveBreadcrumbRow } from "./DriveBreadcrumbRow";
+import { DriveSelectionToolbar } from "./DriveSelectionToolbar";
+import {
+  DriveFilterChips,
+  FilterCategory,
+  FilterModified,
+} from "./DriveFilterChips";
+import { DriveFolderCard } from "./DriveFolderCard";
+import { DriveFileCard } from "./DriveFileCard";
+import { DriveListView, SortField, SortOrder } from "./DriveListView";
+import { DriveEmptyState } from "./DriveEmptyState";
+import { NavRoute } from "./DriveSidebar";
+import { Button } from "./ui/Button";
+import { Icon } from "./ui/Icon";
+import { UploadQueueItem } from "../upload/uploader";
+import { getFileTypeMeta } from "../utils/fileType";
 
 interface DriveMainViewProps {
   currentRoute: NavRoute;
@@ -57,11 +61,11 @@ const DriveUploadingCard: React.FC<{
   item: UploadQueueItem;
   onCancel?: () => void;
 }> = ({ item, onCancel }) => {
-  const meta = getFileTypeMeta(item.file.type, 'file', item.file.name);
+  const meta = getFileTypeMeta(item.file.type, "file", item.file.name);
   const [localUrl, setLocalUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (item.file.type.startsWith('image/')) {
+    if (item.file.type.startsWith("image/")) {
       const url = URL.createObjectURL(item.file);
       setLocalUrl(url);
       return () => URL.revokeObjectURL(url);
@@ -73,7 +77,11 @@ const DriveUploadingCard: React.FC<{
       {/* 1. Main Canvas (On Top - Matches DriveFileCard) */}
       <div className="relative w-full aspect-[16/10] bg-[#F8FAFD] dark:bg-[#131314] rounded-xl overflow-hidden flex items-center justify-center border border-black/[0.06] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] mb-2.5">
         {localUrl ? (
-          <img src={localUrl} alt={item.name} className="w-full h-full object-cover filter brightness-[0.7] blur-[1px]" />
+          <img
+            src={localUrl}
+            alt={item.name}
+            className="w-full h-full object-cover filter brightness-[0.7] blur-[1px]"
+          />
         ) : (
           <div className="w-full h-full bg-[#E9EEF6]/60 dark:bg-[#282A2C]/60" />
         )}
@@ -82,7 +90,14 @@ const DriveUploadingCard: React.FC<{
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/45 backdrop-blur-[2px] text-white p-2 text-center">
           <div className="w-9 h-9 relative flex items-center justify-center">
             <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
-              <circle cx="18" cy="18" r="14" fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="3.5" />
+              <circle
+                cx="18"
+                cy="18"
+                r="14"
+                fill="none"
+                stroke="rgba(255,255,255,0.25)"
+                strokeWidth="3.5"
+              />
               <circle
                 cx="18"
                 cy="18"
@@ -91,23 +106,31 @@ const DriveUploadingCard: React.FC<{
                 stroke="#60A5FA"
                 strokeWidth="3.5"
                 strokeDasharray={87.96}
-                strokeDashoffset={87.96 - (87.96 * Math.max(5, item.progress)) / 100}
+                strokeDashoffset={
+                  87.96 - (87.96 * Math.max(5, item.progress)) / 100
+                }
                 className="transition-all duration-150 ease-out"
               />
             </svg>
-            <span className="absolute text-[10px] font-mono font-bold tracking-tight">{item.progress}%</span>
+            <span className="absolute text-[10px] font-mono font-bold tracking-tight">
+              {item.progress}%
+            </span>
           </div>
 
           <span className="text-[11px] font-medium tracking-tight text-white/95 drop-shadow-sm flex items-center gap-1">
-            {item.subStatus === 'encrypting' ? (
+            {item.subStatus === "encrypting" ? (
               <>
-                <Icon name="lock" size={11} className="animate-spin text-blue-300" />
+                <Icon
+                  name="lock"
+                  size={11}
+                  className="animate-spin text-blue-300"
+                />
                 Encrypting...
               </>
-            ) : item.subStatus === 'finalizing' ? (
-              'Finalizing...'
+            ) : item.subStatus === "finalizing" ? (
+              "Finalizing..."
             ) : (
-              'Uploading...'
+              "Uploading..."
             )}
           </span>
         </div>
@@ -116,8 +139,15 @@ const DriveUploadingCard: React.FC<{
       {/* 2. File Name Row (Below Canvas - Matches DriveFileCard) */}
       <div className="flex items-center justify-between h-7 gap-1.5 min-w-0">
         <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
-          <Icon name={meta.icon} size={18} className={`${meta.color} shrink-0`} />
-          <span className="text-[13px] font-medium truncate tracking-tight text-text-primary" title={item.name}>
+          <Icon
+            name={meta.icon}
+            size={18}
+            className={`${meta.color} shrink-0`}
+          />
+          <span
+            className="text-[13px] font-medium truncate tracking-tight text-text-primary"
+            title={item.name}
+          >
             {item.name}
           </span>
         </div>
@@ -174,51 +204,54 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   modifiedFilter,
   onModifiedFilterChange,
   searchQuery,
-  onSearchChange
+  onSearchChange,
 }) => {
   const [isGridView, setIsGridView] = useState<boolean>(() => {
-    const saved = localStorage.getItem('tv_view_mode');
-    return saved ? saved === 'grid' : true;
+    const saved = localStorage.getItem("tv_view_mode");
+    return saved ? saved === "grid" : true;
   });
   const [sortField, setSortField] = useState<SortField>(() => {
-    const saved = localStorage.getItem('tv_sort_field') as SortField;
-    return saved || 'name';
+    const saved = localStorage.getItem("tv_sort_field") as SortField;
+    return saved || "name";
   });
   const [sortOrder, setSortOrder] = useState<SortOrder>(() => {
-    const saved = localStorage.getItem('tv_sort_order') as SortOrder;
-    return saved || 'asc';
+    const saved = localStorage.getItem("tv_sort_order") as SortOrder;
+    return saved || "asc";
   });
   const [isDragOverOverlay, setIsDragOverOverlay] = useState(false);
 
   const handleToggleViewMode = (grid: boolean) => {
     setIsGridView(grid);
-    localStorage.setItem('tv_view_mode', grid ? 'grid' : 'list');
+    localStorage.setItem("tv_view_mode", grid ? "grid" : "list");
   };
 
   const handleSortChange = (field: SortField) => {
     if (sortField === field) {
-      const nextOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+      const nextOrder = sortOrder === "asc" ? "desc" : "asc";
       setSortOrder(nextOrder);
-      localStorage.setItem('tv_sort_order', nextOrder);
+      localStorage.setItem("tv_sort_order", nextOrder);
     } else {
       setSortField(field);
-      setSortOrder('asc');
-      localStorage.setItem('tv_sort_field', field);
-      localStorage.setItem('tv_sort_order', 'asc');
+      setSortOrder("asc");
+      localStorage.setItem("tv_sort_field", field);
+      localStorage.setItem("tv_sort_order", "asc");
     }
   };
 
   // Sort items according to sortField and sortOrder
   const sortComparator = (a: ItemManifest, b: ItemManifest) => {
     let cmp = 0;
-    if (sortField === 'name') {
-      cmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    } else if (sortField === 'modified') {
+    if (sortField === "name") {
+      cmp = a.name.localeCompare(b.name, undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+    } else if (sortField === "modified") {
       cmp = new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime();
-    } else if (sortField === 'size') {
+    } else if (sortField === "size") {
       cmp = a.size - b.size;
     }
-    return sortOrder === 'asc' ? cmp : -cmp;
+    return sortOrder === "asc" ? cmp : -cmp;
   };
 
   const sortedFolders = [...folders].sort(sortComparator);
@@ -227,23 +260,25 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   const activeFolderUploads = (uploadQueue || []).filter(
     (u) =>
       (u.parentId ?? null) === (currentFolder?.id ?? null) &&
-      u.status !== 'done' &&
-      u.status !== 'skipped'
+      u.status !== "done" &&
+      u.status !== "skipped",
   );
   const hasContent = totalItemsCount > 0 || activeFolderUploads.length > 0;
   const selectedCount = selectedIds.size;
   const selectedItems = allItems.filter((i) => selectedIds.has(i.id));
 
-  const isFiltering = Boolean(searchQuery.trim() || categoryFilter !== 'all' || modifiedFilter !== 'all');
+  const isFiltering = Boolean(
+    searchQuery.trim() || categoryFilter !== "all" || modifiedFilter !== "all",
+  );
 
   // Determine empty state type
   const getEmptyType = () => {
-    if (isFiltering) return 'search';
-    if (currentRoute === 'starred') return 'starred';
-    if (currentRoute === 'trash') return 'trash';
-    if (currentRoute === 'recent') return 'recent';
-    if (currentFolder) return 'folder';
-    return 'drive';
+    if (isFiltering) return "search";
+    if (currentRoute === "starred") return "starred";
+    if (currentRoute === "trash") return "trash";
+    if (currentRoute === "recent") return "recent";
+    if (currentFolder) return "folder";
+    return "drive";
   };
 
   return (
@@ -251,7 +286,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       className="relative flex-1 flex flex-col h-full bg-white dark:bg-[#131314] rounded-panel overflow-hidden border border-divider/30 shadow-[0_1px_3px_0_rgba(60,64,67,0.08),0_4px_12px_2px_rgba(60,64,67,0.05)]"
       onDragOver={(e) => {
         // Only trigger drop overlay if dragging external OS files
-        if (e.dataTransfer.types.includes('Files')) {
+        if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
           setIsDragOverOverlay(true);
         }
@@ -276,13 +311,20 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           onClearSelection={onClearSelection}
           onDownload={onBulkDownloadZip}
           onMoveTo={() => onMoveItems(selectedItems)}
-          isStarred={selectedItems.length > 0 && selectedItems.every((i) => i.starred || i.favorite)}
+          isStarred={
+            selectedItems.length > 0 &&
+            selectedItems.every((i) => i.starred || i.favorite)
+          }
           onToggleStar={() => onToggleStarItems(selectedItems)}
           onTrash={() => onTrashItems(selectedItems)}
           onRestore={() => onRestoreItems(selectedItems)}
           onDeleteForever={() => onDeleteForeverItems(selectedItems)}
-          isTrashView={currentRoute === 'trash'}
-          onRename={selectedCount === 1 ? () => onRenameItem(selectedItems[0]) : undefined}
+          isTrashView={currentRoute === "trash"}
+          onRename={
+            selectedCount === 1
+              ? () => onRenameItem(selectedItems[0])
+              : undefined
+          }
           onOpenDetails={onToggleDetails}
         />
       ) : (
@@ -293,9 +335,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           isFiltering={isFiltering}
           searchQuery={searchQuery}
           onClearSearch={() => {
-            onCategoryFilterChange('all');
-            onModifiedFilterChange('all');
-            onSearchChange?.('');
+            onCategoryFilterChange("all");
+            onModifiedFilterChange("all");
+            onSearchChange?.("");
           }}
           onNavigate={onNavigateFolder}
           isGridView={isGridView}
@@ -306,8 +348,12 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           onUploadFile={onTriggerFileUpload}
           onUploadFolder={onTriggerFolderUpload}
           onDownloadFolder={currentFolder ? onBulkDownloadZip : undefined}
-          onRenameFolder={currentFolder ? () => onRenameItem(currentFolder) : undefined}
-          onTrashFolder={currentFolder ? () => onTrashItems([currentFolder]) : undefined}
+          onRenameFolder={
+            currentFolder ? () => onRenameItem(currentFolder) : undefined
+          }
+          onTrashFolder={
+            currentFolder ? () => onTrashItems([currentFolder]) : undefined
+          }
         />
       )}
 
@@ -320,11 +366,13 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       />
 
       {/* 3. Trash View Banner */}
-      {currentRoute === 'trash' && (
+      {currentRoute === "trash" && (
         <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 bg-[#EDF2FA] dark:bg-[#1E1F20] border-b border-divider/40 text-xs text-text-secondary shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Icon name="info" size={16} className="text-accent shrink-0" />
-            <span className="truncate">Items stay in trash until you delete them forever.</span>
+            <span className="truncate">
+              Items stay in trash until you delete them forever.
+            </span>
           </div>
           {totalItemsCount > 0 && (
             <button
@@ -352,7 +400,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             {/* Folders Section */}
             {sortedFolders.length > 0 && (
               <section className="space-y-3">
-                <h3 className="text-sm font-semibold text-text-primary tracking-tight">Folders</h3>
+                <h3 className="text-sm font-semibold text-text-primary tracking-tight">
+                  Folders
+                </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                   {sortedFolders.map((folder) => (
                     <DriveFolderCard
@@ -365,8 +415,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       onMoveTo={() => onMoveItems([folder])}
                       onTrash={() => onTrashItems([folder])}
                       onToggleStar={() => onToggleStarItems([folder])}
-                      onDropMove={(droppedIds) => onDropMoveToFolder(folder.id, droppedIds)}
-                      isTrashView={currentRoute === 'trash'}
+                      onDropMove={(droppedIds) =>
+                        onDropMoveToFolder(folder.id, droppedIds)
+                      }
+                      isTrashView={currentRoute === "trash"}
                       onRestore={() => onRestoreItems([folder])}
                       onDeleteForever={() => onDeleteForeverItems([folder])}
                     />
@@ -378,14 +430,20 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             {/* Files Section */}
             {(sortedFiles.length > 0 || activeFolderUploads.length > 0) && (
               <section className="space-y-3">
-                <h3 className="text-sm font-semibold text-text-primary tracking-tight">Files</h3>
+                <h3 className="text-sm font-semibold text-text-primary tracking-tight">
+                  Files
+                </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4.5">
                   {/* Optimistic In-Grid Uploading Cards */}
                   {activeFolderUploads.map((item) => (
                     <DriveUploadingCard
                       key={item.id}
                       item={item}
-                      onCancel={onCancelUpload ? () => onCancelUpload(item.id) : undefined}
+                      onCancel={
+                        onCancelUpload
+                          ? () => onCancelUpload(item.id)
+                          : undefined
+                      }
                     />
                   ))}
                   {sortedFiles.map((file) => (
@@ -402,7 +460,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       onTrash={() => onTrashItems([file])}
                       onToggleStar={() => onToggleStarItems([file])}
                       onOpenDetails={onToggleDetails}
-                      isTrashView={currentRoute === 'trash'}
+                      isTrashView={currentRoute === "trash"}
                       onRestore={() => onRestoreItems([file])}
                       onDeleteForever={() => onDeleteForeverItems([file])}
                     />
@@ -421,12 +479,16 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             onToggleSelect={onToggleSelect}
             onSelectAll={onSelectAll}
             onClearSelection={onClearSelection}
-            onOpenItem={(item) => (item.kind === 'folder' ? onNavigateFolder(item.id) : onOpenFile(item))}
+            onOpenItem={(item) =>
+              item.kind === "folder"
+                ? onNavigateFolder(item.id)
+                : onOpenFile(item)
+            }
             onDownload={onDownloadItem}
             onRename={onRenameItem}
             onToggleStar={(item) => onToggleStarItems([item])}
             onTrash={(item) => onTrashItems([item])}
-            isTrashView={currentRoute === 'trash'}
+            isTrashView={currentRoute === "trash"}
             onRestoreItem={(item) => onRestoreItems([item])}
             onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
             sortField={sortField}
@@ -443,9 +505,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             <Icon name="upload" size={40} />
           </div>
           <h3 className="text-xl font-semibold text-text-primary text-center">
-            Drop files to upload to{' '}
+            Drop files to upload to{" "}
             <strong className="text-[#1A73E8] dark:text-[#8AB4F8]">
-              {currentFolder ? currentFolder.name : 'My Drive'}
+              {currentFolder ? currentFolder.name : "My Drive"}
             </strong>
           </h3>
           <p className="text-xs text-text-secondary mt-1.5 text-center">

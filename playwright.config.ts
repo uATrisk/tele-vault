@@ -1,43 +1,43 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
-  testDir: './tests/e2e',
+  testDir: "./tests/e2e",
   timeout: 60000,
   expect: {
-    timeout: 10000
+    timeout: 10000,
   },
   fullyParallel: false,
   workers: 1,
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure'
+    baseURL: "http://127.0.0.1:5173",
+    trace: "on-first-retry",
+    screenshot: "only-on-failure",
   },
   webServer: {
-    command: 'npm run dev',
-    url: 'http://127.0.0.1:5173',
+    command: "npm run dev",
+    url: "http://127.0.0.1:5173",
     reuseExistingServer: !process.env.CI,
-    timeout: 60000
+    timeout: 60000,
   },
   projects: [
     {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] }
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
     },
     {
-      name: 'webkit',
-      use: { ...devices['Desktop Safari'] }
+      name: "webkit",
+      use: { ...devices["Desktop Safari"] },
     },
     {
-      name: 'Mobile Chrome',
-      use: { ...devices['Pixel 5'] },
-      testMatch: /mobile\.spec\.ts/
+      name: "Mobile Chrome",
+      use: { ...devices["Pixel 5"] },
+      testMatch: /mobile\.spec\.ts/,
     },
     {
-      name: 'Mobile Safari',
-      use: { ...devices['iPhone 12'] },
-      testMatch: /mobile\.spec\.ts/
-    }
-  ]
+      name: "Mobile Safari",
+      use: { ...devices["iPhone 12"] },
+      testMatch: /mobile\.spec\.ts/,
+    },
+  ],
 });

@@ -35,12 +35,12 @@ For in-depth architectural specifications, see [docs/ARCHITECTURE.md](docs/ARCHI
 
 ## 🔒 Cryptographic Specification
 
-| Component | Standard / Parameter | Purpose |
-| :--- | :--- | :--- |
-| **KDF** | PBKDF2 HMAC-SHA256 (600,000 iterations, 32-byte salt) | Key derivation from master passphrase |
-| **Subkey HKDF** | HKDF SHA-256 | Derives distinct subkeys for chunks, manifests, and search hashes |
-| **Cipher** | AES-256-GCM (12-byte random IV, 16-byte authentication tag) | Symmetric encryption of all media, thumbnails, and metadata |
-| **Search Index** | HMAC-SHA256 blind indexing | Allows encrypted filtering without exposing search terms |
+| Component        | Standard / Parameter                                        | Purpose                                                           |
+| :--------------- | :---------------------------------------------------------- | :---------------------------------------------------------------- |
+| **KDF**          | PBKDF2 HMAC-SHA256 (600,000 iterations, 32-byte salt)       | Key derivation from master passphrase                             |
+| **Subkey HKDF**  | HKDF SHA-256                                                | Derives distinct subkeys for chunks, manifests, and search hashes |
+| **Cipher**       | AES-256-GCM (12-byte random IV, 16-byte authentication tag) | Symmetric encryption of all media, thumbnails, and metadata       |
+| **Search Index** | HMAC-SHA256 blind indexing                                  | Allows encrypted filtering without exposing search terms          |
 
 For full cryptographic analysis, proofs, and NIST test vector validation, see [docs/CRYPTO.md](docs/CRYPTO.md).
 
@@ -49,11 +49,13 @@ For full cryptographic analysis, proofs, and NIST test vector validation, see [d
 ## 🚀 Quick Start (Local Development)
 
 ### 1. Prerequisites
+
 - Node.js 20+ and npm 10+
 - A Telegram Bot Token from [@BotFather](https://t.me/BotFather)
 - A Private Telegram Channel with your bot added as Admin
 
 ### 2. Installation
+
 ```bash
 git clone git@github.com:uATrisk/tele-vault.git
 cd tele-vault
@@ -61,21 +63,27 @@ npm install
 ```
 
 ### 3. Run Pre-flight Diagnostics
+
 Verify your bot credentials and channel setup:
+
 ```bash
 npm run doctor
 ```
 
 ### 4. Run Smoke Test
+
 Test end-to-end encryption, Telegram roundtrip, and cleanup:
+
 ```bash
 npm run live-smoke
 ```
 
 ### 5. Launch Local Dev Stack
+
 ```bash
 npm run dev
 ```
+
 Open **`http://localhost:5173`** in your browser.
 
 - Enter your generated **Web Access Token** (stored in `.dev.vars`).
@@ -89,15 +97,18 @@ Open **`http://localhost:5173`** in your browser.
 Deploy to Cloudflare Workers with zero infrastructure costs:
 
 1. **Log in to Cloudflare:**
+
    ```bash
    npx wrangler login
    ```
 
 2. **Create D1 Database:**
+
    ```bash
    cd apps/worker
    npx wrangler d1 create televault-db
    ```
+
    Copy the `database_id` into `apps/worker/wrangler.toml`.
 
 3. **Deploy:**
@@ -113,15 +124,19 @@ Deploy to Cloudflare Workers with zero infrastructure costs:
 TeleVault maintains a strict automated test suite:
 
 - **Unit & Integration Tests:**
+
   ```bash
   npm run test:all
   ```
+
   Runs TypeScript typechecks, 32 WebCrypto tests, and 20 Worker API integration tests.
 
 - **Playwright End-to-End Suite:**
+
   ```bash
   npm run test:e2e
   ```
+
   Verifies the complete user journey (login, encryption, multi-chunk upload, lightbox viewing, locking, session restore, accessibility).
 
 - **Secret Leakage Scanner:**

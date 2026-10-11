@@ -1,9 +1,9 @@
-import React, { useState, useRef } from 'react';
-import { Icon } from './ui/Icon';
-import { IconButton } from './ui/IconButton';
-import { Tooltip } from './ui/Tooltip';
-import { Menu, MenuItemProps } from './ui/Menu';
-import NumberFlow from '@number-flow/react';
+import React, { useState, useRef } from "react";
+import { Icon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
+import { Tooltip } from "./ui/Tooltip";
+import { Menu, MenuItemProps } from "./ui/Menu";
+import NumberFlow from "@number-flow/react";
 
 interface DriveSelectionToolbarProps {
   selectedCount: number;
@@ -33,16 +33,16 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
   onDeleteForever,
   isTrashView = false,
   onRename,
-  onOpenDetails
+  onOpenDetails,
 }) => {
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const overflowBtnRef = useRef<HTMLButtonElement>(null);
 
   const overflowItems: MenuItemProps[] = [
     ...(onRename && selectedCount === 1
-      ? [{ label: 'Rename', icon: 'edit' as const, onClick: onRename }]
+      ? [{ label: "Rename", icon: "edit" as const, onClick: onRename }]
       : []),
-    { label: 'File details', icon: 'info' as const, onClick: onOpenDetails }
+    { label: "File details", icon: "info" as const, onClick: onOpenDetails },
   ];
 
   return (
@@ -77,7 +77,10 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
             )}
             {onDeleteForever && (
               <Tooltip text="Delete forever" align="right">
-                <IconButton aria-label="Delete forever" onClick={onDeleteForever}>
+                <IconButton
+                  aria-label="Delete forever"
+                  onClick={onDeleteForever}
+                >
                   <Icon name="delete_forever" size={20} />
                 </IconButton>
               </Tooltip>
@@ -95,9 +98,11 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
                 <Icon name="drive_file_move" size={20} />
               </IconButton>
             </Tooltip>
-            <Tooltip text={isStarred ? 'Remove from starred' : 'Add to starred'}>
+            <Tooltip
+              text={isStarred ? "Remove from starred" : "Add to starred"}
+            >
               <IconButton aria-label="Star" onClick={onToggleStar}>
-                <Icon name={isStarred ? 'star_filled' : 'star'} size={20} />
+                <Icon name={isStarred ? "star_filled" : "star"} size={20} />
               </IconButton>
             </Tooltip>
             <Tooltip text="Move to trash" align="right">
@@ -126,7 +131,7 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
             onClose={() => setIsOverflowOpen(false)}
             anchorPoint={{
               x: overflowBtnRef.current.getBoundingClientRect().right - 200,
-              y: overflowBtnRef.current.getBoundingClientRect().bottom + 4
+              y: overflowBtnRef.current.getBoundingClientRect().bottom + 4,
             }}
           />
         )}

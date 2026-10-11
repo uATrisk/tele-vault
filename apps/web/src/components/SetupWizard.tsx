@@ -1,29 +1,41 @@
-import React, { useState, useEffect } from 'react';
-import { createVault, base32Encode, formatRecoveryKey, randomBytes, VaultHeader } from '@televault/crypto';
-import { api, ApiDoctorResponse } from '../api';
-import { Icon } from './ui/Icon';
-import { Button } from './ui/Button';
+import React, { useState, useEffect } from "react";
+import {
+  createVault,
+  base32Encode,
+  formatRecoveryKey,
+  randomBytes,
+  VaultHeader,
+} from "@televault/crypto";
+import { api, ApiDoctorResponse } from "../api";
+import { Icon } from "./ui/Icon";
+import { Button } from "./ui/Button";
 
 interface SetupWizardProps {
   onSetupComplete: (masterKey: CryptoKey, header: VaultHeader) => void;
 }
 
-export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => {
-  const [step, setStep] = useState<'doctor' | 'passphrase' | 'recovery' | 'creating'>('doctor');
+export const SetupWizard: React.FC<SetupWizardProps> = ({
+  onSetupComplete,
+}) => {
+  const [step, setStep] = useState<
+    "doctor" | "passphrase" | "recovery" | "creating"
+  >("doctor");
 
   // Doctor state
   const [doctorLoading, setDoctorLoading] = useState(true);
-  const [doctorReport, setDoctorReport] = useState<ApiDoctorResponse['report'] | null>(null);
+  const [doctorReport, setDoctorReport] = useState<
+    ApiDoctorResponse["report"] | null
+  >(null);
   const [doctorError, setDoctorError] = useState<string | null>(null);
 
   // Passphrase state
-  const [passphrase, setPassphrase] = useState('');
-  const [confirmPassphrase, setConfirmPassphrase] = useState('');
+  const [passphrase, setPassphrase] = useState("");
+  const [confirmPassphrase, setConfirmPassphrase] = useState("");
 
   // Recovery Key state
   const [rawRecoveryKey] = useState(() => randomBytes(32));
-  const [recoveryKeyFormatted, setRecoveryKeyFormatted] = useState('');
-  const [confirmedLastChars, setConfirmedLastChars] = useState('');
+  const [recoveryKeyFormatted, setRecoveryKeyFormatted] = useState("");
+  const [confirmedLastChars, setConfirmedLastChars] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +51,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
       const res = await api.getDoctor();
       setDoctorReport(res.report);
     } catch (err: any) {
-      setDoctorError(err.message || 'Failed to run Telegram Doctor checks');
+      setDoctorError(err.message || "Failed to run Telegram Doctor checks");
     } finally {
       setDoctorLoading(false);
     }
@@ -50,8 +62,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
   }, []);
 
   // Passphrase strength calculation
-  const calculateStrength = (pass: string): { score: number; label: string; color: string } => {
-    if (!pass) return { score: 0, label: 'Empty', color: 'bg-divider' };
+  const calculateStrength = (
+    pass: string,
+  ): { score: number; label: string; color: string } => {
+    if (!pass) return { score: 0, label: "Empty", color: "bg-divider" };
     const words = pass.trim().split(/\s+/).length;
     let score = 0;
     if (pass.length >= 14 || words >= 5) score += 50;
@@ -59,9 +73,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
     if (/[A-Z]/.test(pass) && /[0-9]/.test(pass)) score += 15;
     if (/[^A-Za-z0-9]/.test(pass)) score += 10;
 
-    if (score < 50) return { score, label: 'Too Weak (min 14 chars)', color: 'bg-danger' };
-    if (score < 75) return { score, label: 'Moderate', color: 'bg-amber-500' };
-    return { score, label: 'Strong', color: 'bg-emerald-500' };
+    if (score < 50)
+      return { score, label: "Too Weak (min 14 chars)", color: "bg-danger" };
+    if (score < 75) return { score, label: "Moderate", color: "bg-amber-500" };
+    return { score, label: "Strong", color: "bg-emerald-500" };
   };
 
   const strength = calculateStrength(passphrase);
@@ -70,10 +85,10 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
     passphrase === confirmPassphrase;
 
   // Expected last 8 characters of recovery key
-  const cleanRk = recoveryKeyFormatted.replace(/-/g, '');
+  const cleanRk = recoveryKeyFormatted.replace(/-/g, "");
   const expectedLast8 = cleanRk.slice(-8);
   const isRecoveryConfirmed =
-    confirmedLastChars.toUpperCase().replace(/[\s-]/g, '') === expectedLast8;
+    confirmedLastChars.toUpperCase().replace(/[\s-]/g, "") === expectedLast8;
 
   const handleCopyRecoveryKey = () => {
     navigator.clipboard.writeText(recoveryKeyFormatted);
@@ -82,18 +97,22 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
   };
 
   const handleCreateVault = async () => {
-    setStep('creating');
+    setStep("creating");
     setError(null);
     try {
-      const { header, masterKey } = await createVault(passphrase, 600_000, rawRecoveryKey);
+      const { header, masterKey } = await createVault(
+        passphrase,
+        600_000,
+        rawRecoveryKey,
+      );
       const res = await api.initVault(header);
       if (!res.ok) {
-        throw new Error(res.error || 'Failed to save vault header on server');
+        throw new Error(res.error || "Failed to save vault header on server");
       }
       onSetupComplete(masterKey, header);
     } catch (err: any) {
-      setError(err.message || 'Vault creation failed');
-      setStep('recovery');
+      setError(err.message || "Vault creation failed");
+      setStep("recovery");
     }
   };
 
@@ -107,19 +126,23 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
               <Icon name="shield" size={22} />
             </div>
             <div>
-              <h2 className="text-lg font-medium text-text-primary tracking-tight">First-Run Vault Setup</h2>
-              <p className="text-xs text-text-secondary">Zero-knowledge end-to-end encryption</p>
+              <h2 className="text-lg font-medium text-text-primary tracking-tight">
+                First-Run Vault Setup
+              </h2>
+              <p className="text-xs text-text-secondary">
+                Zero-knowledge end-to-end encryption
+              </p>
             </div>
           </div>
           <div className="flex gap-1.5">
             <span
-              className={`w-3 h-1.5 rounded-full ${step === 'doctor' ? 'bg-accent' : 'bg-divider'}`}
+              className={`w-3 h-1.5 rounded-full ${step === "doctor" ? "bg-accent" : "bg-divider"}`}
             />
             <span
-              className={`w-3 h-1.5 rounded-full ${step === 'passphrase' ? 'bg-accent' : 'bg-divider'}`}
+              className={`w-3 h-1.5 rounded-full ${step === "passphrase" ? "bg-accent" : "bg-divider"}`}
             />
             <span
-              className={`w-3 h-1.5 rounded-full ${step === 'recovery' || step === 'creating' ? 'bg-accent' : 'bg-divider'}`}
+              className={`w-3 h-1.5 rounded-full ${step === "recovery" || step === "creating" ? "bg-accent" : "bg-divider"}`}
             />
           </div>
         </div>
@@ -132,20 +155,25 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
         )}
 
         {/* STEP 1: DOCTOR CHECK */}
-        {step === 'doctor' && (
+        {step === "doctor" && (
           <div className="space-y-6">
             <div>
               <h3 className="text-base font-medium text-text-primary mb-1">
                 Storage &amp; Privacy Diagnostics
               </h3>
               <p className="text-xs text-text-secondary">
-                Verifying Telegram bot connectivity, channel privacy, and administrator rights.
+                Verifying Telegram bot connectivity, channel privacy, and
+                administrator rights.
               </p>
             </div>
 
             {doctorLoading ? (
               <div className="p-12 text-center text-text-secondary space-y-3">
-                <Icon name="refresh" size={32} className="animate-spin mx-auto text-accent" />
+                <Icon
+                  name="refresh"
+                  size={32}
+                  className="animate-spin mx-auto text-accent"
+                />
                 <p className="text-sm">Running diagnostic checks...</p>
               </div>
             ) : doctorError ? (
@@ -167,20 +195,34 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
                     key={chk.name}
                     className="p-3.5 rounded-xl bg-card border border-divider/30 flex items-start gap-3 text-sm"
                   >
-                    {chk.status === 'pass' && (
-                      <Icon name="check_circle" size={20} className="text-emerald-500 shrink-0 mt-0.5" />
+                    {chk.status === "pass" && (
+                      <Icon
+                        name="check_circle"
+                        size={20}
+                        className="text-emerald-500 shrink-0 mt-0.5"
+                      />
                     )}
-                    {chk.status === 'warn' && (
-                      <Icon name="warning" size={20} className="text-amber-500 shrink-0 mt-0.5" />
+                    {chk.status === "warn" && (
+                      <Icon
+                        name="warning"
+                        size={20}
+                        className="text-amber-500 shrink-0 mt-0.5"
+                      />
                     )}
-                    {chk.status === 'fail' && (
-                      <Icon name="cancel" size={20} className="text-danger shrink-0 mt-0.5" />
+                    {chk.status === "fail" && (
+                      <Icon
+                        name="cancel"
+                        size={20}
+                        className="text-danger shrink-0 mt-0.5"
+                      />
                     )}
                     <div>
                       <p className="font-medium text-text-primary capitalize">
-                        {chk.name.replace(/_/g, ' ')}
+                        {chk.name.replace(/_/g, " ")}
                       </p>
-                      <p className="text-xs text-text-secondary mt-0.5">{chk.detail}</p>
+                      <p className="text-xs text-text-secondary mt-0.5">
+                        {chk.detail}
+                      </p>
                     </div>
                   </div>
                 ))}
@@ -199,7 +241,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
 
               <Button
                 variant="primary"
-                onClick={() => setStep('passphrase')}
+                onClick={() => setStep("passphrase")}
                 disabled={!doctorReport?.ok}
               >
                 Continue
@@ -209,21 +251,28 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
         )}
 
         {/* STEP 2: PASSPHRASE */}
-        {step === 'passphrase' && (
+        {step === "passphrase" && (
           <div className="space-y-6">
             <div>
               <h3 className="text-base font-medium text-text-primary mb-1">
                 Choose your Master Passphrase
               </h3>
               <p className="text-xs text-text-secondary">
-                Your passphrase derives the encryption key in your browser. It is NEVER sent to the server.
+                Your passphrase derives the encryption key in your browser. It
+                is NEVER sent to the server.
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-3">
-              <Icon name="warning" size={18} className="shrink-0 mt-0.5 text-amber-500" />
+              <Icon
+                name="warning"
+                size={18}
+                className="shrink-0 mt-0.5 text-amber-500"
+              />
               <span>
-                <strong>Zero Knowledge Warning:</strong> If you lose both your passphrase and recovery key, your files are unrecoverable by design.
+                <strong>Zero Knowledge Warning:</strong> If you lose both your
+                passphrase and recovery key, your files are unrecoverable by
+                design.
               </span>
             </div>
 
@@ -270,12 +319,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
             </div>
 
             <div className="pt-4 flex justify-between items-center border-t border-divider/30">
-              <Button variant="text" onClick={() => setStep('doctor')}>
+              <Button variant="text" onClick={() => setStep("doctor")}>
                 Back
               </Button>
               <Button
                 variant="primary"
-                onClick={() => setStep('recovery')}
+                onClick={() => setStep("recovery")}
                 disabled={!isPassphraseValid}
               >
                 Continue to Recovery Key
@@ -285,14 +334,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
         )}
 
         {/* STEP 3: RECOVERY KEY */}
-        {step === 'recovery' && (
+        {step === "recovery" && (
           <div className="space-y-6">
             <div>
               <h3 className="text-base font-medium text-text-primary mb-1">
                 Your 52-Character Recovery Key
               </h3>
               <p className="text-xs text-text-secondary">
-                Shown ONLY ONCE. Store this offline or in a password manager. It allows recovering your library if you forget your passphrase.
+                Shown ONLY ONCE. Store this offline or in a password manager. It
+                allows recovering your library if you forget your passphrase.
               </p>
             </div>
 
@@ -305,31 +355,41 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
                 onClick={handleCopyRecoveryKey}
                 className="mt-3 w-full py-2 bg-surface hover:bg-hover border border-divider text-text-primary text-xs font-medium rounded-lg transition flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Icon name={copied ? 'check' : 'copy'} size={16} className={copied ? 'text-emerald-500' : ''} />
-                <span>{copied ? 'Copied to Clipboard!' : 'Copy Recovery Key'}</span>
+                <Icon
+                  name={copied ? "check" : "copy"}
+                  size={16}
+                  className={copied ? "text-emerald-500" : ""}
+                />
+                <span>
+                  {copied ? "Copied to Clipboard!" : "Copy Recovery Key"}
+                </span>
               </button>
             </div>
 
             {/* Forced Confirmation */}
             <div className="p-4 rounded-xl bg-card border border-divider/40 space-y-2">
               <label className="block text-xs font-medium text-text-secondary">
-                Confirm: Re-type the <strong>last 8 characters</strong> of your recovery key:
+                Confirm: Re-type the <strong>last 8 characters</strong> of your
+                recovery key:
               </label>
               <input
                 type="text"
                 value={confirmedLastChars}
-                onChange={(e) => setConfirmedLastChars(e.target.value.toUpperCase())}
+                onChange={(e) =>
+                  setConfirmedLastChars(e.target.value.toUpperCase())
+                }
                 placeholder={`Last 8 chars (e.g. ${expectedLast8})`}
                 maxLength={9}
                 className="w-full bg-surface border border-divider rounded-lg px-3 py-2 text-text-primary font-mono text-sm placeholder:text-text-secondary/50 focus:outline-none focus:ring-2 focus:ring-accent"
               />
               <p className="text-[11px] text-text-secondary">
-                Required to ensure you have accurately copied and preserved your recovery key.
+                Required to ensure you have accurately copied and preserved your
+                recovery key.
               </p>
             </div>
 
             <div className="pt-4 flex justify-between items-center border-t border-divider/30">
-              <Button variant="text" onClick={() => setStep('passphrase')}>
+              <Button variant="text" onClick={() => setStep("passphrase")}>
                 Back
               </Button>
               <Button
@@ -344,12 +404,19 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onSetupComplete }) => 
         )}
 
         {/* STEP 4: INITIALIZING */}
-        {step === 'creating' && (
+        {step === "creating" && (
           <div className="py-12 text-center text-text-secondary space-y-4">
-            <Icon name="refresh" size={36} className="animate-spin mx-auto text-accent" />
-            <h3 className="text-base font-semibold text-text-primary">Deriving Keys &amp; Initializing Vault</h3>
+            <Icon
+              name="refresh"
+              size={36}
+              className="animate-spin mx-auto text-accent"
+            />
+            <h3 className="text-base font-semibold text-text-primary">
+              Deriving Keys &amp; Initializing Vault
+            </h3>
             <p className="text-xs text-text-secondary max-w-sm mx-auto">
-              Running PBKDF2 (600,000 iterations) and generating AES-256-GCM wrappers in WebCrypto...
+              Running PBKDF2 (600,000 iterations) and generating AES-256-GCM
+              wrappers in WebCrypto...
             </p>
           </div>
         )}

@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
-import { ItemManifest, decryptThumbnail, hexToBytes } from '@televault/crypto';
-import { Icon } from './ui/Icon';
-import { api } from '../api';
-import { idb } from '../db';
-import { DriveEmptyState } from './DriveEmptyState';
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ItemManifest, decryptThumbnail, hexToBytes } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import { api } from "../api";
+import { idb } from "../db";
+import { DriveEmptyState } from "./DriveEmptyState";
 
 interface TimelineGridProps {
   items: ItemManifest[];
@@ -24,7 +24,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   selectedIds,
   onToggleSelect,
   onItemClick,
-  onDropFiles
+  onDropFiles,
 }) => {
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const parentRef = useRef<HTMLDivElement>(null);
@@ -79,8 +79,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     for (const item of sorted) {
       const d = new Date(item.takenAt || item.uploadedAt);
       const title = d.toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'long'
+        year: "numeric",
+        month: "long",
       });
       if (!map.has(title)) {
         map.set(title, []);
@@ -95,7 +95,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   }, [items]);
 
   interface VirtualRow {
-    type: 'header' | 'grid';
+    type: "header" | "grid";
     title?: string;
     items?: ItemManifest[];
     startIndex?: number;
@@ -105,12 +105,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   const virtualRows: VirtualRow[] = useMemo(() => {
     const rows: VirtualRow[] = [];
     for (const group of groupedSections) {
-      rows.push({ type: 'header', title: group.title });
+      rows.push({ type: "header", title: group.title });
       for (let i = 0; i < group.items.length; i += columns) {
         rows.push({
-          type: 'grid',
+          type: "grid",
           items: group.items.slice(i, i + columns),
-          startIndex: i
+          startIndex: i,
         });
       }
     }
@@ -122,9 +122,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     getScrollElement: () => parentRef.current,
     estimateSize: (index) => {
       const row = virtualRows[index];
-      return row && row.type === 'header' ? 44 : rowHeight;
+      return row && row.type === "header" ? 44 : rowHeight;
     },
-    overscan: 4
+    overscan: 4,
   });
 
   // Batch load thumbnails in viewport
@@ -137,7 +137,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
 
     for (const vRow of visibleRows) {
       const row = virtualRows[vRow.index];
-      if (row && row.type === 'grid' && row.items) {
+      if (row && row.type === "grid" && row.items) {
         for (const item of row.items) {
           if (!thumbUrls[item.id]) {
             visibleIds.push(item.id);
@@ -155,7 +155,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       for (const id of visibleIds) {
         const cachedBytes = await idb.getCachedThumb(id);
         if (cachedBytes) {
-          newUrls[id] = URL.createObjectURL(new Blob([cachedBytes as BlobPart], { type: 'image/webp' }));
+          newUrls[id] = URL.createObjectURL(
+            new Blob([cachedBytes as BlobPart], { type: "image/webp" }),
+          );
         } else {
           toFetchFromApi.push(id);
         }
@@ -167,8 +169,14 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           for (const [id, hex] of Object.entries(fetchedHex)) {
             try {
               const cipherBytes = hexToBytes(hex);
-              const plainBytes = await decryptThumbnail(thumbKey!, hexToBytes(id), cipherBytes);
-              const blob = new Blob([plainBytes as BlobPart], { type: 'image/webp' });
+              const plainBytes = await decryptThumbnail(
+                thumbKey!,
+                hexToBytes(id),
+                cipherBytes,
+              );
+              const blob = new Blob([plainBytes as BlobPart], {
+                type: "image/webp",
+              });
               await idb.setCachedThumb(id, plainBytes);
               newUrls[id] = URL.createObjectURL(blob);
             } catch (err) {
@@ -176,7 +184,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
             }
           }
         } catch (err) {
-          console.error('Batch thumb fetch failed:', err);
+          console.error("Batch thumb fetch failed:", err);
         }
       }
 
@@ -213,26 +221,26 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       <div
         style={{
           height: `${rowVirtualizer.getTotalSize()}px`,
-          width: '100%',
-          position: 'relative'
+          width: "100%",
+          position: "relative",
         }}
       >
         {rowVirtualizer.getVirtualItems().map((virtualRow) => {
           const rowData = virtualRows[virtualRow.index];
           if (!rowData) return null;
 
-          if (rowData.type === 'header') {
+          if (rowData.type === "header") {
             return (
               <div
                 key={virtualRow.key}
                 ref={rowVirtualizer.measureElement}
                 data-index={virtualRow.index}
                 style={{
-                  position: 'absolute',
+                  position: "absolute",
                   top: 0,
                   left: 0,
-                  width: '100%',
-                  transform: `translateY(${virtualRow.start}px)`
+                  width: "100%",
+                  transform: `translateY(${virtualRow.start}px)`,
                 }}
                 className="flex items-center text-sm font-semibold text-text-primary px-1 pt-3 pb-2"
               >
@@ -247,25 +255,25 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
               ref={rowVirtualizer.measureElement}
               data-index={virtualRow.index}
               style={{
-                position: 'absolute',
+                position: "absolute",
                 top: 0,
                 left: 0,
-                width: '100%',
+                width: "100%",
                 transform: `translateY(${virtualRow.start}px)`,
-                paddingBottom: `${GAP}px`
+                paddingBottom: `${GAP}px`,
               }}
             >
               <div
                 style={{
-                  display: 'grid',
+                  display: "grid",
                   gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                  gap: `${GAP}px`
+                  gap: `${GAP}px`,
                 }}
                 className="px-1"
               >
                 {rowData.items?.map((item) => {
                   const isSelected = selectedIds.has(item.id);
-                  const isVideo = item.mime.startsWith('video/');
+                  const isVideo = item.mime.startsWith("video/");
                   const isStarred = item.starred || item.favorite;
                   const url = thumbUrls[item.id];
 
@@ -278,8 +286,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       onClick={() => onItemClick(item)}
                       className={`group relative aspect-square rounded-lg overflow-hidden bg-card cursor-pointer border-2 transition-all duration-150 ${
                         isSelected
-                          ? 'border-accent shadow-md'
-                          : 'border-transparent hover:border-divider'
+                          ? "border-accent shadow-md"
+                          : "border-transparent hover:border-divider"
                       }`}
                     >
                       {/* Hidden text for screen readers & Playwright accessibility tests */}
@@ -295,12 +303,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         }}
                         className={`absolute top-2 left-2 z-10 p-1 rounded-full transition-opacity ${
                           isSelected
-                            ? 'opacity-100 text-accent bg-surface shadow'
-                            : 'opacity-0 group-hover:opacity-100 text-white bg-black/40 hover:bg-black/60'
+                            ? "opacity-100 text-accent bg-surface shadow"
+                            : "opacity-0 group-hover:opacity-100 text-white bg-black/40 hover:bg-black/60"
                         }`}
                       >
                         <Icon
-                          name={isSelected ? 'check_circle' : ('circle' as any)}
+                          name={isSelected ? "check_circle" : ("circle" as any)}
                           size={20}
                         />
                       </button>
@@ -323,7 +331,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
                           <Icon
-                            name={isVideo ? 'video' : 'image'}
+                            name={isVideo ? "video" : "image"}
                             size={32}
                             className="text-text-secondary/50"
                           />
@@ -336,11 +344,11 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                           <Icon name="play_arrow" size={12} />
                           {item.durationMs
                             ? `${Math.floor(item.durationMs / 60000)}:${Math.floor(
-                                (item.durationMs % 60000) / 1000
+                                (item.durationMs % 60000) / 1000,
                               )
                                 .toString()
-                                .padStart(2, '0')}`
-                            : 'Video'}
+                                .padStart(2, "0")}`
+                            : "Video"}
                         </div>
                       )}
                     </div>

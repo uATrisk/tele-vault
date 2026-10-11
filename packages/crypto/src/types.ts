@@ -1,7 +1,7 @@
 // Type definitions for TeleVault cryptography and container schemas
 
 export interface VaultKdfParams {
-  name: 'PBKDF2-HMAC-SHA256';
+  name: "PBKDF2-HMAC-SHA256";
   salt: string; // hex
   iterations: number;
 }
@@ -23,7 +23,7 @@ export interface ChunkInfo {
   size: number; // ciphertext size
 }
 
-export type ItemKind = 'file' | 'folder';
+export type ItemKind = "file" | "folder";
 
 export interface ItemManifest {
   v: 1 | 2;

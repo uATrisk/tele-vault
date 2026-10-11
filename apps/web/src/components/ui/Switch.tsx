@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 
 export interface SwitchProps {
   checked: boolean;
@@ -13,7 +13,7 @@ export const Switch: React.FC<SwitchProps> = ({
   onChange,
   disabled = false,
   ariaLabel,
-  className = ''
+  className = "",
 }) => {
   return (
     <button
@@ -29,17 +29,15 @@ export const Switch: React.FC<SwitchProps> = ({
         }
       }}
       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 ${
-        disabled ? 'opacity-50 cursor-not-allowed' : ''
+        disabled ? "opacity-50 cursor-not-allowed" : ""
       } ${
-        checked
-          ? 'bg-accent'
-          : 'bg-[#C4C7C5] dark:bg-[#444746]'
+        checked ? "bg-accent" : "bg-[#C4C7C5] dark:bg-[#444746]"
       } ${className}`}
     >
       <span
         aria-hidden="true"
         className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out ${
-          checked ? 'translate-x-[18px]' : 'translate-x-[2px]'
+          checked ? "translate-x-[18px]" : "translate-x-[2px]"
         }`}
       />
     </button>

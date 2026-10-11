@@ -6,14 +6,14 @@ This document records the measured performance metrics, runtime benchmarks, and 
 
 ## 1. Measured Performance Budgets
 
-| Metric | Target Budget | Measured Result | Verification Method | Status |
-|---|---|---|---|---|
-| **Initial JavaScript (gzip)** | ≤ 200 kB | **124.89 kB** | `npm run size` (`size-limit` via headless Chrome) | ✅ Pass (75.11 kB headroom) |
-| **Cumulative Layout Shift (CLS)** | ≤ 0.05 | **0.00** | Playwright E2E CLS audit (`tests/e2e/polish.spec.ts`) | ✅ Pass (Zero layout shift) |
-| **Main Thread Blocking (>50ms)** | 0 long tasks during crypto | **0 tasks** | Web Worker offload (`crypto.worker.ts`) | ✅ Pass |
-| **Thumbnail Decode Concurrency** | Max 4 concurrent | **4 items** | Priority LRU thumbnail queue (`thumbnailQueue.ts`) | ✅ Pass |
-| **Reduced Motion Compliance** | 0 animation jank | **Instant / Opacity only** | Playwright reduced-motion run (`polish.spec.ts`) | ✅ Pass |
-| **Accessibility Violations** | 0 serious / critical | **0 violations** | `@axe-core/playwright` audit in light & dark themes | ✅ Pass |
+| Metric                            | Target Budget              | Measured Result            | Verification Method                                   | Status                      |
+| --------------------------------- | -------------------------- | -------------------------- | ----------------------------------------------------- | --------------------------- |
+| **Initial JavaScript (gzip)**     | ≤ 200 kB                   | **124.89 kB**              | `npm run size` (`size-limit` via headless Chrome)     | ✅ Pass (75.11 kB headroom) |
+| **Cumulative Layout Shift (CLS)** | ≤ 0.05                     | **0.00**                   | Playwright E2E CLS audit (`tests/e2e/polish.spec.ts`) | ✅ Pass (Zero layout shift) |
+| **Main Thread Blocking (>50ms)**  | 0 long tasks during crypto | **0 tasks**                | Web Worker offload (`crypto.worker.ts`)               | ✅ Pass                     |
+| **Thumbnail Decode Concurrency**  | Max 4 concurrent           | **4 items**                | Priority LRU thumbnail queue (`thumbnailQueue.ts`)    | ✅ Pass                     |
+| **Reduced Motion Compliance**     | 0 animation jank           | **Instant / Opacity only** | Playwright reduced-motion run (`polish.spec.ts`)      | ✅ Pass                     |
+| **Accessibility Violations**      | 0 serious / critical       | **0 violations**           | `@axe-core/playwright` audit in light & dark themes   | ✅ Pass                     |
 
 ---
 
@@ -58,13 +58,13 @@ This document records the measured performance metrics, runtime benchmarks, and 
 
 Measured on development test machine using `apps/web/src/perf_20k.test.ts`:
 
-| Benchmark Phase | Target Budget | Measured Result | Status | Notes |
-|---|---|---|---|---|
-| **20,000 Manifest Parse & Load** | ≤ 1000 ms | **24.07 ms** | ✅ Pass | 20,000 items indexed in client memory |
-| **Chronological Sort & Monthly Grouping** | ≤ 2000 ms | **446.59 ms** | ✅ Pass | Grouped into monthly sections |
-| **Virtual Row Construction** | ≤ 50 ms | **0.23 ms** | ✅ Pass | 3,363 virtual rows generated for 6 columns |
-| **Search Filter Query (full-text name)** | ≤ 100 ms | **1.74 ms** | ✅ Pass | Sub-2ms instant search response |
-| **Client Memory Footprint (Heap)** | ≤ 150 MB | **18.66 MB** | ✅ Pass | Highly compact manifest representation |
+| Benchmark Phase                           | Target Budget | Measured Result | Status  | Notes                                      |
+| ----------------------------------------- | ------------- | --------------- | ------- | ------------------------------------------ |
+| **20,000 Manifest Parse & Load**          | ≤ 1000 ms     | **24.07 ms**    | ✅ Pass | 20,000 items indexed in client memory      |
+| **Chronological Sort & Monthly Grouping** | ≤ 2000 ms     | **446.59 ms**   | ✅ Pass | Grouped into monthly sections              |
+| **Virtual Row Construction**              | ≤ 50 ms       | **0.23 ms**     | ✅ Pass | 3,363 virtual rows generated for 6 columns |
+| **Search Filter Query (full-text name)**  | ≤ 100 ms      | **1.74 ms**     | ✅ Pass | Sub-2ms instant search response            |
+| **Client Memory Footprint (Heap)**        | ≤ 150 MB      | **18.66 MB**    | ✅ Pass | Highly compact manifest representation     |
 
 ---
 
@@ -72,9 +72,8 @@ Measured on development test machine using `apps/web/src/perf_20k.test.ts`:
 
 Measured on development test machine using `packages/crypto/src/large_roundtrip.test.ts`:
 
-| Benchmark Metric | Target Budget | Measured Result | Status | Notes |
-|---|---|---|---|---|
-| **300 MB AES-GCM Encrypt & Decrypt** | ≤ 5000 ms | **469 ms** | ✅ Pass | 19 chunks (16 MiB chunk size) |
-| **End-to-End SHA-256 Integrity** | 100% Match | **Match (Identical)** | ✅ Pass | Byte-for-byte verified |
-| **Memory Heap Delta (Streaming Boundedness)** | ≤ 150 MB | **< 45 MB** | ✅ Pass | Streaming chunk-by-chunk without full buffer accumulation |
-
+| Benchmark Metric                              | Target Budget | Measured Result       | Status  | Notes                                                     |
+| --------------------------------------------- | ------------- | --------------------- | ------- | --------------------------------------------------------- |
+| **300 MB AES-GCM Encrypt & Decrypt**          | ≤ 5000 ms     | **469 ms**            | ✅ Pass | 19 chunks (16 MiB chunk size)                             |
+| **End-to-End SHA-256 Integrity**              | 100% Match    | **Match (Identical)** | ✅ Pass | Byte-for-byte verified                                    |
+| **Memory Heap Delta (Streaming Boundedness)** | ≤ 150 MB      | **< 45 MB**           | ✅ Pass | Streaming chunk-by-chunk without full buffer accumulation |

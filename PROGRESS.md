@@ -114,7 +114,6 @@
   - [x] Comprehensive testing report (`docs/TESTING_REPORT.md`).
   - [x] Extended `live-smoke.ts` with 15 MiB and 40 MB tests; written `docs/LIVE_TEST.md`.
 
-
 ---
 
 ## Components & Polish Brief Execution (`COMPONENTS_POLISH_BRIEF.md`)
@@ -153,4 +152,3 @@
   - [x] AI-ness review (`docs/DESIGN_REVIEW.md`), performance doc (`docs/PERFORMANCE.md`), and polish screenshots in `docs/screenshots/polish/`
   - [x] Fixed sun icon SVG path artifact and congested account menu
 - [ ] **⛔ HUMAN GATE: Await Owner Approval before Deploy**
-

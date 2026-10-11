@@ -1,9 +1,11 @@
 // Disaster-recovery snapshot binary container format
 
-import { VaultHeader, SnapshotItemRecord } from './types';
-import { u32be, readU32be, concatBytes } from './utils';
+import { VaultHeader, SnapshotItemRecord } from "./types";
+import { u32be, readU32be, concatBytes } from "./utils";
 
-const SNAPSHOT_MAGIC = new Uint8Array([0x54, 0x56, 0x31, 0x53, 0x4e, 0x41, 0x50, 0x00]); // "TV1SNAP\0"
+const SNAPSHOT_MAGIC = new Uint8Array([
+  0x54, 0x56, 0x31, 0x53, 0x4e, 0x41, 0x50, 0x00,
+]); // "TV1SNAP\0"
 const SNAPSHOT_VERSION = 1;
 
 /**
@@ -11,7 +13,7 @@ const SNAPSHOT_VERSION = 1;
  */
 export function packSnapshotPart(
   vaultHeader: VaultHeader,
-  items: SnapshotItemRecord[]
+  items: SnapshotItemRecord[],
 ): Uint8Array {
   const headerJson = JSON.stringify(vaultHeader);
   const headerBytes = new TextEncoder().encode(headerJson);
@@ -21,7 +23,7 @@ export function packSnapshotPart(
     u32be(SNAPSHOT_VERSION),
     u32be(headerBytes.length),
     headerBytes,
-    u32be(items.length)
+    u32be(items.length),
   ];
 
   for (const item of items) {
@@ -32,7 +34,7 @@ export function packSnapshotPart(
       u32be(item.seq),
       u32be(item.rev),
       u32be(item.manifestBlob.length),
-      item.manifestBlob
+      item.manifestBlob,
     );
   }
 
@@ -47,13 +49,13 @@ export function unpackSnapshotPart(data: Uint8Array): {
   items: SnapshotItemRecord[];
 } {
   if (data.length < 8 + 4 + 4 + 4) {
-    throw new Error('Snapshot container too small');
+    throw new Error("Snapshot container too small");
   }
 
   // 1. Verify Magic
   for (let i = 0; i < 8; i++) {
     if (data[i] !== SNAPSHOT_MAGIC[i]) {
-      throw new Error('Invalid snapshot magic header');
+      throw new Error("Invalid snapshot magic header");
     }
   }
 
@@ -68,7 +70,7 @@ export function unpackSnapshotPart(data: Uint8Array): {
   const headerLen = readU32be(data, offset);
   offset += 4;
   if (data.length < offset + headerLen) {
-    throw new Error('Corrupted snapshot: unexpected EOF reading vault header');
+    throw new Error("Corrupted snapshot: unexpected EOF reading vault header");
   }
   const headerBytes = data.subarray(offset, offset + headerLen);
   offset += headerLen;
@@ -82,7 +84,9 @@ export function unpackSnapshotPart(data: Uint8Array): {
   const items: SnapshotItemRecord[] = [];
   for (let i = 0; i < itemCount; i++) {
     if (data.length < offset + 4) {
-      throw new Error('Corrupted snapshot: unexpected EOF reading item id length');
+      throw new Error(
+        "Corrupted snapshot: unexpected EOF reading item id length",
+      );
     }
     const idLen = readU32be(data, offset);
     offset += 4;
@@ -104,7 +108,7 @@ export function unpackSnapshotPart(data: Uint8Array): {
       id,
       seq,
       rev,
-      manifestBlob
+      manifestBlob,
     });
   }
 

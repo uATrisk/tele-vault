@@ -11,13 +11,13 @@ import {
   randomBytes,
   bytesToHex,
   hexToBytes,
-  sha256Digest
-} from '@televault/crypto';
-import { api } from '../api';
-import { idb, UploadJobRecord } from '../db';
-import { processMediaFile } from './media';
-import { getUniqueName } from '../utils/folderTree';
-import { workerSha256 } from '../workers/workerBridge';
+  sha256Digest,
+} from "@televault/crypto";
+import { api } from "../api";
+import { idb, UploadJobRecord } from "../db";
+import { processMediaFile } from "./media";
+import { getUniqueName } from "../utils/folderTree";
+import { workerSha256 } from "../workers/workerBridge";
 
 export interface UploadQueueItem {
   id: string; // uploadId
@@ -30,8 +30,16 @@ export interface UploadQueueItem {
   totalChunks?: number;
   uploadedChunks?: number;
   speed: number; // bytes/sec
-  status: 'queued' | 'processing' | 'uploading' | 'paused' | 'done' | 'error' | 'skipped';
-  subStatus?: 'hashing' | 'encrypting' | 'uploading' | 'finalizing' | 'done' | 'error';
+  status:
+    | "queued"
+    | "processing"
+    | "uploading"
+    | "paused"
+    | "done"
+    | "error"
+    | "skipped";
+  subStatus?:
+    "hashing" | "encrypting" | "uploading" | "finalizing" | "done" | "error";
   error?: string;
   isDuplicate?: boolean;
 }
@@ -96,13 +104,13 @@ export class UploadManager {
   public enqueueFiles(
     files: FileList | File[],
     parentId: string | null = null,
-    existingNames: string[] = []
+    existingNames: string[] = [],
   ) {
     const fileArray = Array.from(files);
     const currentNames = [...existingNames];
 
     for (const file of fileArray) {
-      const uploadId = `up_${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+      const uploadId = `up_${Date.now()}_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
       const uniqueName = getUniqueName(currentNames, file.name);
       currentNames.push(uniqueName);
 
@@ -115,7 +123,7 @@ export class UploadManager {
         progress: 0,
         bytesUploaded: 0,
         speed: 0,
-        status: 'queued'
+        status: "queued",
       });
     }
     this.notify();
@@ -124,16 +132,16 @@ export class UploadManager {
 
   public pause(id: string) {
     const item = this.queue.find((q) => q.id === id);
-    if (item && item.status === 'uploading') {
-      item.status = 'paused';
+    if (item && item.status === "uploading") {
+      item.status = "paused";
       this.notify();
     }
   }
 
   public resume(id: string) {
     const item = this.queue.find((q) => q.id === id);
-    if (item && (item.status === 'paused' || item.status === 'error')) {
-      item.status = 'queued';
+    if (item && (item.status === "paused" || item.status === "error")) {
+      item.status = "queued";
       this.notify();
       this.processQueue();
     }
@@ -151,7 +159,7 @@ export class UploadManager {
   }
 
   public clearFinished() {
-    this.queue = this.queue.filter((q) => q.status !== 'done');
+    this.queue = this.queue.filter((q) => q.status !== "done");
     this.notify();
   }
 
@@ -159,18 +167,18 @@ export class UploadManager {
     if (!this.masterKey) return;
     if (this.activeUploads >= this.maxConcurrentFiles) return;
 
-    const nextItem = this.queue.find((q) => q.status === 'queued');
+    const nextItem = this.queue.find((q) => q.status === "queued");
     if (!nextItem) return;
 
     this.activeUploads++;
-    nextItem.status = 'processing';
+    nextItem.status = "processing";
     this.notify();
 
     try {
       await this.uploadFile(nextItem);
     } catch (err: any) {
-      nextItem.status = 'error';
-      nextItem.error = err.message || 'Upload failed';
+      nextItem.status = "error";
+      nextItem.error = err.message || "Upload failed";
       api.cancelUpload(nextItem.id).catch(() => {});
       this.notify();
     } finally {
@@ -184,14 +192,14 @@ export class UploadManager {
     const mk = this.masterKey!;
 
     // 1. Calculate SHA-256 for deduplication
-    item.status = 'processing';
-    item.subStatus = 'hashing';
+    item.status = "processing";
+    item.subStatus = "hashing";
     this.throttledNotify(true);
 
     const hash = await this.calculateFileSha256(file);
     if (this.existingHashes.has(hash)) {
-      item.status = 'skipped';
-      item.subStatus = 'done';
+      item.status = "skipped";
+      item.subStatus = "done";
       item.progress = 100;
       item.bytesUploaded = file.size;
       item.isDuplicate = true;
@@ -200,7 +208,7 @@ export class UploadManager {
     }
 
     // 2. Extract metadata & generate thumbnail
-    item.subStatus = 'encrypting';
+    item.subStatus = "encrypting";
     this.throttledNotify();
     const mediaMeta = await processMediaFile(file);
 
@@ -211,8 +219,8 @@ export class UploadManager {
     const fileIdHex = itemIdHex;
 
     const fileKey = await deriveSubkey(mk, `file/${fileIdHex}`);
-    const manifestKey = await deriveSubkey(mk, 'manifest');
-    const thumbKey = await deriveSubkey(mk, 'thumb');
+    const manifestKey = await deriveSubkey(mk, "manifest");
+    const thumbKey = await deriveSubkey(mk, "thumb");
 
     // 4. Chunk setup
     const chunkSize = CHUNK_PLAIN;
@@ -229,31 +237,34 @@ export class UploadManager {
         fileIdHex,
         name: file.name,
         size: file.size,
-        mime: file.type || 'application/octet-stream',
+        mime: file.type || "application/octet-stream",
         sha256: hash,
         chunkSize,
         totalChunks,
         confirmedChunks: [],
-        status: 'uploading',
-        updatedAt: Date.now()
+        status: "uploading",
+        updatedAt: Date.now(),
       };
       await idb.saveUploadJob(jobRecord);
     }
 
-    item.status = 'uploading';
-    item.subStatus = 'uploading';
+    item.status = "uploading";
+    item.subStatus = "uploading";
     item.totalChunks = totalChunks;
     item.uploadedChunks = jobRecord.confirmedChunks.length;
     this.throttledNotify(true);
 
     const confirmedChunks = [...jobRecord.confirmedChunks];
     let startTime = Date.now();
-    let bytesSentSinceStart = confirmedChunks.reduce((acc, c) => acc + (c.size || chunkSize), 0);
+    let bytesSentSinceStart = confirmedChunks.reduce(
+      (acc, c) => acc + (c.size || chunkSize),
+      0,
+    );
 
     // 5. Upload chunks sequentially or with small concurrency
     for (let i = 0; i < totalChunks; i++) {
-      if ((item.status as UploadQueueItem['status']) === 'paused') {
-        jobRecord.status = 'paused';
+      if ((item.status as UploadQueueItem["status"]) === "paused") {
+        jobRecord.status = "paused";
         await idb.saveUploadJob(jobRecord);
         return;
       }
@@ -276,18 +287,18 @@ export class UploadManager {
       const plaintextChunk = new Uint8Array(sliceBuf);
 
       // Encrypt chunk
-      item.subStatus = 'encrypting';
+      item.subStatus = "encrypting";
       this.throttledNotify();
       const encryptedChunk = await encryptChunk(
         fileKey,
         hexToBytes(jobRecord.fileIdHex),
         i,
         totalChunks,
-        plaintextChunk
+        plaintextChunk,
       );
 
       // Upload to Worker -> Telegram
-      item.subStatus = 'uploading';
+      item.subStatus = "uploading";
       this.throttledNotify();
       const chunkUploadRes = await api.uploadChunk(
         jobRecord.id,
@@ -296,20 +307,23 @@ export class UploadManager {
         (chunkLoaded) => {
           const totalSent = bytesSentSinceStart + chunkLoaded;
           item.bytesUploaded = Math.min(file.size, totalSent);
-          item.progress = Math.min(99, Math.round((item.bytesUploaded / file.size) * 100));
+          item.progress = Math.min(
+            99,
+            Math.round((item.bytesUploaded / file.size) * 100),
+          );
           const elapsedSec = (Date.now() - startTime) / 1000;
           if (elapsedSec > 0.4) {
             item.speed = Math.round(item.bytesUploaded / elapsedSec);
           }
           this.throttledNotify();
-        }
+        },
       );
 
       confirmedChunks.push({
         idx: i,
         messageId: chunkUploadRes.messageId,
         fileId: chunkUploadRes.fileId,
-        size: chunkUploadRes.size
+        size: chunkUploadRes.size,
       });
 
       jobRecord.confirmedChunks = confirmedChunks;
@@ -317,7 +331,7 @@ export class UploadManager {
       await idb.saveUploadJob(jobRecord);
 
       // Update progress & speed
-      bytesSentSinceStart += (end - start);
+      bytesSentSinceStart += end - start;
       const elapsedSec = (Date.now() - startTime) / 1000;
       if (elapsedSec > 0.4) {
         item.speed = Math.round(bytesSentSinceStart / elapsedSec);
@@ -326,28 +340,31 @@ export class UploadManager {
       item.bytesUploaded = Math.min(file.size, bytesSentSinceStart);
       item.totalChunks = totalChunks;
       item.uploadedChunks = confirmedChunks.length;
-      item.progress = Math.min(99, Math.round((confirmedChunks.length / totalChunks) * 100));
+      item.progress = Math.min(
+        99,
+        Math.round((confirmedChunks.length / totalChunks) * 100),
+      );
       this.throttledNotify();
     }
 
     // 6. Encrypt Manifest & Thumbnail
-    item.subStatus = 'finalizing';
+    item.subStatus = "finalizing";
     item.progress = 99;
     this.throttledNotify(true);
     const manifest: ItemManifest = {
       v: 2,
       id: jobRecord.itemId,
-      kind: 'file',
+      kind: "file",
       parentId: item.parentId ?? null,
       name: item.name,
-      mime: file.type || 'application/octet-stream',
+      mime: file.type || "application/octet-stream",
       size: file.size,
       sha256: hash,
       chunkSize,
       chunks: confirmedChunks.map((c) => ({
         messageId: c.messageId,
         fileId: c.fileId,
-        size: c.size
+        size: c.size,
       })),
       takenAt: mediaMeta.takenAt,
       uploadedAt: new Date().toISOString(),
@@ -358,20 +375,20 @@ export class UploadManager {
       starred: false,
       trashed: false,
       albumIds: [],
-      thumbHash: mediaMeta.thumbHash || null
+      thumbHash: mediaMeta.thumbHash || null,
     };
 
     const encryptedManifest = await encryptManifest(
       manifestKey,
       hexToBytes(jobRecord.itemId),
       1,
-      manifest
+      manifest,
     );
 
     const encryptedThumb = await encryptThumbnail(
       thumbKey,
       hexToBytes(jobRecord.itemId),
-      mediaMeta.thumbnailBytes
+      mediaMeta.thumbnailBytes,
     );
 
     // 7. Commit Item
@@ -382,7 +399,7 @@ export class UploadManager {
       chunks: confirmedChunks,
       sizeBytes: file.size,
       chunkCount: totalChunks,
-      uploadId: jobRecord.id
+      uploadId: jobRecord.id,
     });
 
     // Clean up IndexedDB upload record
@@ -391,8 +408,8 @@ export class UploadManager {
     // Cache thumbnail locally
     await idb.setCachedThumb(jobRecord.itemId, mediaMeta.thumbnailBytes);
 
-    item.status = 'done';
-    item.subStatus = 'done';
+    item.status = "done";
+    item.subStatus = "done";
     item.progress = 100;
     item.bytesUploaded = file.size;
     this.existingHashes.add(hash);
@@ -404,7 +421,9 @@ export class UploadManager {
   }
 
   private async calculateFileSha256(file: File): Promise<string> {
-    const slice = await file.slice(0, Math.min(file.size, 1024 * 1024)).arrayBuffer();
+    const slice = await file
+      .slice(0, Math.min(file.size, 1024 * 1024))
+      .arrayBuffer();
     if (file.size <= 20 * 1024 * 1024) {
       const fullBuf = await file.arrayBuffer();
       return workerSha256(fullBuf);

@@ -1,16 +1,16 @@
 // TeleVault Cloudflare Deployment CLI
-import { execSync } from 'node:child_process';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { execSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 export async function runDeployCLI() {
-  console.log('============================================');
-  console.log('       TeleVault Cloudflare Deployment      ');
-  console.log('============================================\n');
+  console.log("============================================");
+  console.log("       TeleVault Cloudflare Deployment      ");
+  console.log("============================================\n");
 
   const rootDir = process.cwd();
-  const workerDir = path.join(rootDir, 'apps/worker');
-  const devVarsPath = path.join(rootDir, '.dev.vars');
+  const workerDir = path.join(rootDir, "apps/worker");
+  const devVarsPath = path.join(rootDir, ".dev.vars");
 
   let botToken = process.env.TELEGRAM_BOT_TOKEN;
   let chatId = process.env.TELEGRAM_CHAT_ID;
@@ -18,7 +18,7 @@ export async function runDeployCLI() {
   let sessionSecret = process.env.SESSION_SECRET;
 
   if (fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, 'utf8');
+    const devVars = fs.readFileSync(devVarsPath, "utf8");
     const tokenMatch = devVars.match(/TELEGRAM_BOT_TOKEN=(.+)/);
     const chatMatch = devVars.match(/TELEGRAM_CHAT_ID=(.+)/);
     const accessMatch = devVars.match(/ACCESS_TOKEN=(.+)/);
@@ -31,52 +31,64 @@ export async function runDeployCLI() {
   }
 
   if (!botToken || !chatId || !accessToken || !sessionSecret) {
-    console.error('❌ Missing required secrets. Please run `npm run setup` first.');
+    console.error(
+      "❌ Missing required secrets. Please run `npm run setup` first.",
+    );
     process.exit(1);
   }
 
   // 1. Build Web App & Monorepo
-  console.log('Step 1: Building production Web SPA bundle and crypto package...');
-  execSync('npm run build', { stdio: 'inherit', cwd: rootDir });
-  console.log('✅ Production bundle built.\n');
+  console.log(
+    "Step 1: Building production Web SPA bundle and crypto package...",
+  );
+  execSync("npm run build", { stdio: "inherit", cwd: rootDir });
+  console.log("✅ Production bundle built.\n");
 
   // 2. Check Wrangler Authentication
-  console.log('Step 2: Checking Cloudflare authentication via Wrangler...');
+  console.log("Step 2: Checking Cloudflare authentication via Wrangler...");
   try {
-    execSync('npx wrangler whoami', { stdio: 'inherit', cwd: workerDir });
+    execSync("npx wrangler whoami", { stdio: "inherit", cwd: workerDir });
   } catch {
-    console.error('❌ You are not logged into Cloudflare. Please run `npx wrangler login` first.');
+    console.error(
+      "❌ You are not logged into Cloudflare. Please run `npx wrangler login` first.",
+    );
     process.exit(1);
   }
 
   // 3. Apply D1 Migrations (Remote)
-  console.log('\nStep 3: Applying D1 migrations on remote Cloudflare D1 database...');
+  console.log(
+    "\nStep 3: Applying D1 migrations on remote Cloudflare D1 database...",
+  );
   try {
-    execSync('npx wrangler d1 migrations apply televault-db --remote', {
-      stdio: 'inherit',
-      cwd: workerDir
+    execSync("npx wrangler d1 migrations apply televault-db --remote", {
+      stdio: "inherit",
+      cwd: workerDir,
     });
-    console.log('✅ D1 migrations applied.\n');
+    console.log("✅ D1 migrations applied.\n");
   } catch (err: any) {
-    console.warn('⚠️ If the database does not exist yet, create it with: npx wrangler d1 create televault-db');
-    console.warn('and paste the database_id into apps/worker/wrangler.toml before deploying.\n');
+    console.warn(
+      "⚠️ If the database does not exist yet, create it with: npx wrangler d1 create televault-db",
+    );
+    console.warn(
+      "and paste the database_id into apps/worker/wrangler.toml before deploying.\n",
+    );
   }
 
   // 4. Set Cloudflare Secrets
-  console.log('Step 4: Uploading encrypted secrets to Cloudflare Worker...');
+  console.log("Step 4: Uploading encrypted secrets to Cloudflare Worker...");
   const secrets: Record<string, string> = {
     TELEGRAM_BOT_TOKEN: botToken,
     TELEGRAM_CHAT_ID: chatId,
     ACCESS_TOKEN: accessToken,
     SESSION_SECRET: sessionSecret,
-    ENVIRONMENT: 'production'
+    ENVIRONMENT: "production",
   };
 
   for (const [key, val] of Object.entries(secrets)) {
     try {
       execSync(`echo "${val}" | npx wrangler secret put ${key}`, {
-        stdio: 'pipe',
-        cwd: workerDir
+        stdio: "pipe",
+        cwd: workerDir,
       });
       console.log(`✅ Secret ${key} set.`);
     } catch {
@@ -85,38 +97,54 @@ export async function runDeployCLI() {
   }
 
   // 5. Deploy Worker + Assets
-  console.log('\nStep 5: Deploying Cloudflare Worker and static assets...');
-  execSync('npx wrangler deploy', { stdio: 'inherit', cwd: workerDir });
+  console.log("\nStep 5: Deploying Cloudflare Worker and static assets...");
+  execSync("npx wrangler deploy", { stdio: "inherit", cwd: workerDir });
 
   // 6. Post-deploy CSP & Security Headers Verification (SEC-02)
-  console.log('\nStep 6: Verifying security headers and CSP on deployed root (GET /)...');
-  const targetUrl = process.env.DEPLOYED_URL || 'https://televault.dc-78b7430f.workers.dev';
+  console.log(
+    "\nStep 6: Verifying security headers and CSP on deployed root (GET /)...",
+  );
+  const targetUrl =
+    process.env.DEPLOYED_URL || "https://televault.dc-78b7430f.workers.dev";
   try {
-    const rawHeaders = execSync(`curl -sI "${targetUrl}/"`, { encoding: 'utf8' });
+    const rawHeaders = execSync(`curl -sI "${targetUrl}/"`, {
+      encoding: "utf8",
+    });
     const lower = rawHeaders.toLowerCase();
-    if (!lower.includes('content-security-policy')) {
-      console.error('❌ POST-DEPLOY CHECK FAILED: Content-Security-Policy header is missing on deployed root URL!');
+    if (!lower.includes("content-security-policy")) {
+      console.error(
+        "❌ POST-DEPLOY CHECK FAILED: Content-Security-Policy header is missing on deployed root URL!",
+      );
       process.exit(1);
     }
-    if (!lower.includes('x-frame-options') || !lower.includes('x-content-type-options')) {
-      console.error('❌ POST-DEPLOY CHECK FAILED: Required security headers missing on deployed root URL!');
+    if (
+      !lower.includes("x-frame-options") ||
+      !lower.includes("x-content-type-options")
+    ) {
+      console.error(
+        "❌ POST-DEPLOY CHECK FAILED: Required security headers missing on deployed root URL!",
+      );
       process.exit(1);
     }
-    console.log('✅ Deployed root verified: Content-Security-Policy and security headers are active.\n');
+    console.log(
+      "✅ Deployed root verified: Content-Security-Policy and security headers are active.\n",
+    );
   } catch (err: any) {
-    console.error('❌ Post-deploy curl verification failed:', err.message);
+    console.error("❌ Post-deploy curl verification failed:", err.message);
     process.exit(1);
   }
 
-  console.log('\n============================================');
-  console.log('🎉 DEPLOYMENT COMPLETE!');
-  console.log('Your private TeleVault instance is now live on Cloudflare Workers Free Tier!');
-  console.log('============================================\n');
+  console.log("\n============================================");
+  console.log("🎉 DEPLOYMENT COMPLETE!");
+  console.log(
+    "Your private TeleVault instance is now live on Cloudflare Workers Free Tier!",
+  );
+  console.log("============================================\n");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   runDeployCLI().catch((err) => {
-    console.error('Deployment failed:', err);
+    console.error("Deployment failed:", err);
     process.exit(1);
   });
 }

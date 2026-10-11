@@ -2,13 +2,13 @@
 
 ## 1. Adversary Assumptions & Trust Boundaries
 
-| Component | Trust Level | Mitigations |
-| :--- | :--- | :--- |
-| **User Browser** | **Trusted** | Crypto operations execute here. Session keys cleared on lock/idle. |
-| **Cloudflare Workers** | **Semi-Trusted** | Handles rate limiting & proxying. Never sees plaintext media or Master Key. |
-| **Cloudflare D1** | **Semi-Trusted** | Stores only encrypted metadata and IDs. Even if dumped, media cannot be decrypted. |
-| **Telegram Network** | **Untrusted** | Stores opaque binary chunks. Never sees original filenames, sizes, MIME types, or tags. |
-| **Network Transit** | **Untrusted** | All transit secured via TLS 1.3 + payload-level AES-256-GCM. |
+| Component              | Trust Level      | Mitigations                                                                             |
+| :--------------------- | :--------------- | :-------------------------------------------------------------------------------------- |
+| **User Browser**       | **Trusted**      | Crypto operations execute here. Session keys cleared on lock/idle.                      |
+| **Cloudflare Workers** | **Semi-Trusted** | Handles rate limiting & proxying. Never sees plaintext media or Master Key.             |
+| **Cloudflare D1**      | **Semi-Trusted** | Stores only encrypted metadata and IDs. Even if dumped, media cannot be decrypted.      |
+| **Telegram Network**   | **Untrusted**    | Stores opaque binary chunks. Never sees original filenames, sizes, MIME types, or tags. |
+| **Network Transit**    | **Untrusted**    | All transit secured via TLS 1.3 + payload-level AES-256-GCM.                            |
 
 ---
 

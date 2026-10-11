@@ -1,10 +1,10 @@
-import React, { useState, useRef } from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { Icon } from './ui/Icon';
-import { IconButton } from './ui/IconButton';
-import { Tooltip } from './ui/Tooltip';
-import { Menu, MenuItemProps } from './ui/Menu';
-import { NavRoute } from './DriveSidebar';
+import React, { useState, useRef } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
+import { Tooltip } from "./ui/Tooltip";
+import { Menu, MenuItemProps } from "./ui/Menu";
+import { NavRoute } from "./DriveSidebar";
 
 interface DriveBreadcrumbRowProps {
   breadcrumbs: ItemManifest[];
@@ -30,9 +30,9 @@ interface DriveBreadcrumbRowProps {
 export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
   breadcrumbs,
   currentFolder,
-  currentRoute = 'drive',
+  currentRoute = "drive",
   isFiltering = false,
-  searchQuery = '',
+  searchQuery = "",
   onClearSearch,
   onNavigate,
   isGridView,
@@ -44,22 +44,41 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
   onUploadFolder,
   onDownloadFolder,
   onRenameFolder,
-  onTrashFolder
+  onTrashFolder,
 }) => {
   const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLButtonElement>(null);
 
   const folderMenuItems: MenuItemProps[] = [
-    { label: 'New folder', icon: 'folder', onClick: onNewFolder },
-    { label: 'File upload', icon: 'upload', dividerAbove: true, onClick: onUploadFile },
-    { label: 'Folder upload', icon: 'drive_file_move', onClick: onUploadFolder },
+    { label: "New folder", icon: "folder", onClick: onNewFolder },
+    {
+      label: "File upload",
+      icon: "upload",
+      dividerAbove: true,
+      onClick: onUploadFile,
+    },
+    {
+      label: "Folder upload",
+      icon: "drive_file_move",
+      onClick: onUploadFolder,
+    },
     ...(currentFolder
       ? [
-          { label: 'Download', icon: 'download' as const, dividerAbove: true, onClick: onDownloadFolder },
-          { label: 'Rename', icon: 'edit' as const, onClick: onRenameFolder },
-          { label: 'Move to trash', icon: 'trash' as const, danger: true, onClick: onTrashFolder }
+          {
+            label: "Download",
+            icon: "download" as const,
+            dividerAbove: true,
+            onClick: onDownloadFolder,
+          },
+          { label: "Rename", icon: "edit" as const, onClick: onRenameFolder },
+          {
+            label: "Move to trash",
+            icon: "trash" as const,
+            danger: true,
+            onClick: onTrashFolder,
+          },
         ]
-      : [])
+      : []),
   ];
 
   return (
@@ -86,7 +105,7 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
               </button>
             )}
           </h2>
-        ) : currentRoute !== 'drive' ? (
+        ) : currentRoute !== "drive" ? (
           <h2 className="px-3 py-1.5 text-xl font-normal tracking-tight text-text-primary capitalize">
             {currentRoute}
           </h2>
@@ -98,7 +117,11 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xl font-normal tracking-tight text-text-primary hover:bg-hover transition-colors cursor-pointer"
           >
             <span>My Drive</span>
-            <Icon name="chevron_down" size={18} className="text-text-secondary mt-0.5" />
+            <Icon
+              name="chevron_down"
+              size={18}
+              className="text-text-secondary mt-0.5"
+            />
           </button>
         ) : (
           <>
@@ -115,7 +138,11 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
               if (isLast) {
                 return (
                   <React.Fragment key={crumb.id}>
-                    <Icon name="chevron_right" size={16} className="text-text-secondary/50 shrink-0" />
+                    <Icon
+                      name="chevron_right"
+                      size={16}
+                      className="text-text-secondary/50 shrink-0"
+                    />
                     <button
                       ref={dropdownRef}
                       type="button"
@@ -123,14 +150,22 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
                       className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xl font-normal tracking-tight text-text-primary hover:bg-hover transition-colors cursor-pointer max-w-[200px] sm:max-w-[320px] overflow-hidden"
                     >
                       <span className="truncate">{crumb.name}</span>
-                      <Icon name="chevron_down" size={18} className="text-text-secondary mt-0.5 shrink-0" />
+                      <Icon
+                        name="chevron_down"
+                        size={18}
+                        className="text-text-secondary mt-0.5 shrink-0"
+                      />
                     </button>
                   </React.Fragment>
                 );
               }
               return (
                 <React.Fragment key={crumb.id}>
-                  <Icon name="chevron_right" size={16} className="text-text-secondary/50 shrink-0" />
+                  <Icon
+                    name="chevron_right"
+                    size={16}
+                    className="text-text-secondary/50 shrink-0"
+                  />
                   <button
                     type="button"
                     onClick={() => onNavigate(crumb.id)}
@@ -151,7 +186,7 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
             onClose={() => setIsFolderMenuOpen(false)}
             anchorPoint={{
               x: dropdownRef.current.getBoundingClientRect().left,
-              y: dropdownRef.current.getBoundingClientRect().bottom + 4
+              y: dropdownRef.current.getBoundingClientRect().bottom + 4,
             }}
           />
         )}
@@ -167,7 +202,9 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
               aria-label="List view"
               onClick={() => onToggleViewMode(false)}
               className={`p-1.5 rounded-full transition-colors ${
-                !isGridView ? 'bg-surface text-accent shadow-sm' : 'text-text-secondary hover:text-text-primary'
+                !isGridView
+                  ? "bg-surface text-accent shadow-sm"
+                  : "text-text-secondary hover:text-text-primary"
               }`}
             >
               <Icon name="list_view" size={18} />
@@ -179,7 +216,9 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
               aria-label="Grid view"
               onClick={() => onToggleViewMode(true)}
               className={`p-1.5 rounded-full transition-colors ${
-                isGridView ? 'bg-surface text-accent shadow-sm' : 'text-text-secondary hover:text-text-primary'
+                isGridView
+                  ? "bg-surface text-accent shadow-sm"
+                  : "text-text-secondary hover:text-text-primary"
               }`}
             >
               <Icon name="grid_view" size={18} />

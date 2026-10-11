@@ -1,22 +1,25 @@
-import React from 'react';
-import { Dialog } from './ui/Dialog';
-import { Button } from './ui/Button';
+import React from "react";
+import { Dialog } from "./ui/Dialog";
+import { Button } from "./ui/Button";
 
 interface ShortcutsDialogProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ isOpen, onClose }) => {
+export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
+  isOpen,
+  onClose,
+}) => {
   const shortcuts = [
-    { key: '/', desc: 'Focus search bar' },
-    { key: 'Esc', desc: 'Clear selection or close modal' },
-    { key: 'Enter / Space', desc: 'Open folder or preview file' },
-    { key: 'Delete / Backspace', desc: 'Move selected item(s) to trash' },
-    { key: 'Ctrl / Cmd + A', desc: 'Select all items in current view' },
-    { key: 'F2', desc: 'Rename selected item' },
-    { key: '← / →', desc: 'Previous / next file in preview' },
-    { key: '?', desc: 'Show this keyboard shortcuts dialog' }
+    { key: "/", desc: "Focus search bar" },
+    { key: "Esc", desc: "Clear selection or close modal" },
+    { key: "Enter / Space", desc: "Open folder or preview file" },
+    { key: "Delete / Backspace", desc: "Move selected item(s) to trash" },
+    { key: "Ctrl / Cmd + A", desc: "Select all items in current view" },
+    { key: "F2", desc: "Rename selected item" },
+    { key: "← / →", desc: "Previous / next file in preview" },
+    { key: "?", desc: "Show this keyboard shortcuts dialog" },
   ];
 
   return (

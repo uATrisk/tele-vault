@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { Dialog } from './ui/Dialog';
-import { Button } from './ui/Button';
-import { Icon } from './ui/Icon';
-import { isInvalidMoveTarget, getFolderContents } from '../utils/folderTree';
+import React, { useState, useEffect, useRef } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Dialog } from "./ui/Dialog";
+import { Button } from "./ui/Button";
+import { Icon } from "./ui/Icon";
+import { isInvalidMoveTarget, getFolderContents } from "../utils/folderTree";
 
 // --- 1. Rename Dialog ---
 interface RenameDialogProps {
@@ -17,9 +17,9 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
   isOpen,
   onClose,
   item,
-  onRename
+  onRename,
 }) => {
-  const [name, setName] = useState('');
+  const [name, setName] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -29,8 +29,8 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
         if (!inputRef.current) return;
         inputRef.current.focus();
         // Select name without extension
-        const dotIndex = item.name.lastIndexOf('.');
-        if (dotIndex > 0 && item.kind !== 'folder') {
+        const dotIndex = item.name.lastIndexOf(".");
+        if (dotIndex > 0 && item.kind !== "folder") {
           inputRef.current.setSelectionRange(0, dotIndex);
         } else {
           inputRef.current.select();
@@ -57,7 +57,11 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
           <Button variant="text" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={!name.trim()}>
+          <Button
+            variant="primary"
+            onClick={handleSubmit}
+            disabled={!name.trim()}
+          >
             OK
           </Button>
         </>
@@ -86,14 +90,14 @@ interface NewFolderDialogProps {
 export const NewFolderDialog: React.FC<NewFolderDialogProps> = ({
   isOpen,
   onClose,
-  onCreateFolder
+  onCreateFolder,
 }) => {
-  const [folderName, setFolderName] = useState('Untitled folder');
+  const [folderName, setFolderName] = useState("Untitled folder");
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setFolderName('Untitled folder');
+      setFolderName("Untitled folder");
       setTimeout(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
@@ -119,7 +123,11 @@ export const NewFolderDialog: React.FC<NewFolderDialogProps> = ({
           <Button variant="text" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" onClick={handleSubmit} disabled={!folderName.trim()}>
+          <Button
+            variant="primary"
+            onClick={handleSubmit}
+            disabled={!folderName.trim()}
+          >
             Create
           </Button>
         </>
@@ -146,7 +154,10 @@ interface MoveDialogProps {
   itemsToMove: ItemManifest[];
   allItems: ItemManifest[];
   onMoveConfirm: (targetFolderId: string | null) => void;
-  onCreateFolderInTarget: (name: string, parentId: string | null) => Promise<string | null>;
+  onCreateFolderInTarget: (
+    name: string,
+    parentId: string | null,
+  ) => Promise<string | null>;
 }
 
 export const MoveDialog: React.FC<MoveDialogProps> = ({
@@ -155,23 +166,28 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
   itemsToMove,
   allItems,
   onMoveConfirm,
-  onCreateFolderInTarget
+  onCreateFolderInTarget,
 }) => {
   const [browseFolderId, setBrowseFolderId] = useState<string | null>(null);
   const [isCreatingSubfolder, setIsCreatingSubfolder] = useState(false);
-  const [newSubfolderName, setNewSubfolderName] = useState('Untitled folder');
+  const [newSubfolderName, setNewSubfolderName] = useState("Untitled folder");
 
   const contents = getFolderContents(allItems, browseFolderId);
   const currentBrowseFolder = allItems.find((i) => i.id === browseFolderId);
 
   // Check if current browsing folder is invalid for any moving item
   const hasInvalidItem = itemsToMove.some(
-    (i) => i.kind === 'folder' && isInvalidMoveTarget(allItems, i.id, browseFolderId)
+    (i) =>
+      i.kind === "folder" &&
+      isInvalidMoveTarget(allItems, i.id, browseFolderId),
   );
 
   const handleCreateSubfolder = async () => {
     if (!newSubfolderName.trim()) return;
-    const newId = await onCreateFolderInTarget(newSubfolderName.trim(), browseFolderId);
+    const newId = await onCreateFolderInTarget(
+      newSubfolderName.trim(),
+      browseFolderId,
+    );
     if (newId) {
       setBrowseFolderId(newId);
       setIsCreatingSubfolder(false);
@@ -214,9 +230,13 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
           </button>
           {browseFolderId && (
             <>
-              <Icon name="chevron_right" size={14} className="text-text-secondary" />
+              <Icon
+                name="chevron_right"
+                size={14}
+                className="text-text-secondary"
+              />
               <span className="truncate text-text-primary font-semibold">
-                {currentBrowseFolder?.name || 'Folder'}
+                {currentBrowseFolder?.name || "Folder"}
               </span>
             </>
           )}
@@ -227,7 +247,9 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
           {browseFolderId && (
             <button
               type="button"
-              onClick={() => setBrowseFolderId(currentBrowseFolder?.parentId ?? null)}
+              onClick={() =>
+                setBrowseFolderId(currentBrowseFolder?.parentId ?? null)
+              }
               className="flex items-center gap-3 w-full p-2.5 hover:bg-hover text-text-secondary text-left font-medium"
             >
               <Icon name="arrow_back" size={18} />
@@ -242,7 +264,9 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
           ) : (
             contents.folders.map((folder) => {
               const isDisabled = itemsToMove.some(
-                (m) => m.kind === 'folder' && isInvalidMoveTarget(allItems, m.id, folder.id)
+                (m) =>
+                  m.kind === "folder" &&
+                  isInvalidMoveTarget(allItems, m.id, folder.id),
               );
 
               return (
@@ -253,15 +277,23 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
                   onClick={() => setBrowseFolderId(folder.id)}
                   className={`flex items-center justify-between w-full p-3 text-left transition-colors ${
                     isDisabled
-                      ? 'opacity-40 cursor-not-allowed bg-card'
-                      : 'hover:bg-hover text-text-primary cursor-pointer'
+                      ? "opacity-40 cursor-not-allowed bg-card"
+                      : "hover:bg-hover text-text-primary cursor-pointer"
                   }`}
                 >
                   <div className="flex items-center gap-3 overflow-hidden">
-                    <Icon name="folder" size={20} className="text-[#5F6368] dark:text-[#9AA0A6]" />
+                    <Icon
+                      name="folder"
+                      size={20}
+                      className="text-[#5F6368] dark:text-[#9AA0A6]"
+                    />
                     <span className="truncate">{folder.name}</span>
                   </div>
-                  <Icon name="chevron_right" size={16} className="text-text-secondary" />
+                  <Icon
+                    name="chevron_right"
+                    size={16}
+                    className="text-text-secondary"
+                  />
                 </button>
               );
             })
@@ -281,7 +313,11 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
             <Button size="sm" variant="tonal" onClick={handleCreateSubfolder}>
               Create
             </Button>
-            <Button size="sm" variant="text" onClick={() => setIsCreatingSubfolder(false)}>
+            <Button
+              size="sm"
+              variant="text"
+              onClick={() => setIsCreatingSubfolder(false)}
+            >
               Cancel
             </Button>
           </div>
@@ -291,7 +327,7 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
             variant="text"
             icon={<Icon name="add" size={16} />}
             onClick={() => {
-              setNewSubfolderName('Untitled folder');
+              setNewSubfolderName("Untitled folder");
               setIsCreatingSubfolder(true);
             }}
           >
@@ -321,7 +357,7 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
   isEmptyTrash = false,
   onConfirm,
   isDeleting = false,
-  deleteProgress = null
+  deleteProgress = null,
 }) => {
   const current = deleteProgress?.current ?? 0;
   const total = deleteProgress?.total ?? Math.max(1, count);
@@ -331,7 +367,7 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={isDeleting ? () => {} : onClose}
-      title={isEmptyTrash ? 'Empty trash?' : 'Delete forever?'}
+      title={isEmptyTrash ? "Empty trash?" : "Delete forever?"}
       actions={
         <>
           <Button variant="text" onClick={onClose} disabled={isDeleting}>
@@ -342,7 +378,9 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
             disabled={isDeleting}
             onClick={() => onConfirm()}
           >
-            {isDeleting ? `Deleting (${current}/${total})...` : 'Delete forever'}
+            {isDeleting
+              ? `Deleting (${current}/${total})...`
+              : "Delete forever"}
           </Button>
         </>
       }
@@ -350,11 +388,12 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
       <div className="space-y-3 text-sm text-text-secondary">
         <p>
           {isEmptyTrash
-            ? 'All items in trash will be permanently deleted.'
+            ? "All items in trash will be permanently deleted."
             : `${count} item(s) will be permanently deleted.`}
         </p>
         <p className="text-xs text-danger font-medium">
-          Encrypted chunks will be permanently purged from your private Telegram storage. This action cannot be undone.
+          Encrypted chunks will be permanently purged from your private Telegram
+          storage. This action cannot be undone.
         </p>
 
         {isDeleting && (

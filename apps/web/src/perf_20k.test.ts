@@ -1,21 +1,22 @@
-import { describe, it, expect } from 'vitest';
-import { ItemManifest } from '@televault/crypto';
+import { describe, it, expect } from "vitest";
+import { ItemManifest } from "@televault/crypto";
 
-describe('20,000-Item Index & Scroll Performance (PROJECT_BRIEF Section 11 & 12)', () => {
-  it('handles 20,000 items under initial render and memory budgets', () => {
+describe("20,000-Item Index & Scroll Performance (PROJECT_BRIEF Section 11 & 12)", () => {
+  it("handles 20,000 items under initial render and memory budgets", () => {
     const t0 = performance.now();
     const items: ItemManifest[] = [];
-    const baseDate = new Date('2024-01-01T00:00:00.000Z').getTime();
+    const baseDate = new Date("2024-01-01T00:00:00.000Z").getTime();
 
     // 1. Seed 20,000 items
     for (let i = 0; i < 20000; i++) {
       items.push({
         v: 2,
-        id: 'item_' + i.toString(16).padStart(8, '0'),
+        id: "item_" + i.toString(16).padStart(8, "0"),
         name: `photo_sample_${i}.jpg`,
-        mime: 'image/jpeg',
+        mime: "image/jpeg",
         size: 2048576,
-        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        sha256:
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         chunkSize: 16777216,
         chunks: [{ messageId: 1000 + i, fileId: `fid_${i}`, size: 2048576 }],
         takenAt: new Date(baseDate + i * 3600000).toISOString(),
@@ -24,7 +25,7 @@ describe('20,000-Item Index & Scroll Performance (PROJECT_BRIEF Section 11 & 12)
         height: 1080,
         durationMs: null,
         trashed: false,
-        albumIds: []
+        albumIds: [],
       });
     }
     const seedTime = performance.now() - t0;
@@ -55,14 +56,17 @@ describe('20,000-Item Index & Scroll Performance (PROJECT_BRIEF Section 11 & 12)
     // 3. Virtual Row Chunking (responsive column layout, e.g. 6 columns)
     const tVirtualStart = performance.now();
     const columns = 6;
-    const virtualRows: Array<{ type: 'header' | 'grid'; items?: ItemManifest[] }> = [];
+    const virtualRows: Array<{
+      type: "header" | "grid";
+      items?: ItemManifest[];
+    }> = [];
 
     for (const [, list] of map.entries()) {
-      virtualRows.push({ type: 'header' });
+      virtualRows.push({ type: "header" });
       for (let i = 0; i < list.length; i += columns) {
         virtualRows.push({
-          type: 'grid',
-          items: list.slice(i, i + columns)
+          type: "grid",
+          items: list.slice(i, i + columns),
         });
       }
     }
@@ -74,12 +78,12 @@ describe('20,000-Item Index & Scroll Performance (PROJECT_BRIEF Section 11 & 12)
 
     // 4. Instant Filter / Search Query
     const tSearchStart = performance.now();
-    const query = 'photo_sample_19999';
+    const query = "photo_sample_19999";
     const matches = items.filter((it) => it.name.includes(query));
     const searchTime = performance.now() - tSearchStart;
 
     expect(matches.length).toBe(1);
-    expect(matches[0].name).toBe('photo_sample_19999.jpg');
+    expect(matches[0].name).toBe("photo_sample_19999.jpg");
     expect(searchTime).toBeLessThan(50); // Search filter < 50ms
 
     // 5. Memory check: Heap footprint should remain lightweight

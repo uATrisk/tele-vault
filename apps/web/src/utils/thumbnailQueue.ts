@@ -1,5 +1,5 @@
-import { decryptThumbnail, hexToBytes } from '@televault/crypto';
-import { thumbHashToDataURL } from 'thumbhash';
+import { decryptThumbnail, hexToBytes } from "@televault/crypto";
+import { thumbHashToDataURL } from "thumbhash";
 
 type ThumbnailListener = (url: string) => void;
 
@@ -27,7 +27,10 @@ class ThumbnailQueue {
   /**
    * Get instant blur placeholder from ThumbHash if available (synchronous)
    */
-  public getBlurPlaceholder(id: string, thumbHash?: string | null): string | null {
+  public getBlurPlaceholder(
+    id: string,
+    thumbHash?: string | null,
+  ): string | null {
     if (this.blurCache.has(id)) {
       return this.blurCache.get(id)!;
     }
@@ -56,7 +59,7 @@ class ThumbnailQueue {
     bytesOrFetcher: Uint8Array | ThumbnailFetcher,
     thumbKey: CryptoKey,
     onReady: ThumbnailListener,
-    priority = 0
+    priority = 0,
   ): () => void {
     if (this.cache.has(id)) {
       onReady(this.cache.get(id)!);
@@ -115,7 +118,7 @@ class ThumbnailQueue {
 
     try {
       let cipherBytes: Uint8Array | null = null;
-      if (typeof item.bytesOrFetcher === 'function') {
+      if (typeof item.bytesOrFetcher === "function") {
         cipherBytes = await item.bytesOrFetcher();
       } else {
         cipherBytes = item.bytesOrFetcher;
@@ -126,8 +129,14 @@ class ThumbnailQueue {
         return;
       }
 
-      const decrypted = await decryptThumbnail(item.thumbKey, hexToBytes(item.id), cipherBytes);
-      const blob = new Blob([new Uint8Array(decrypted)], { type: 'image/webp' });
+      const decrypted = await decryptThumbnail(
+        item.thumbKey,
+        hexToBytes(item.id),
+        cipherBytes,
+      );
+      const blob = new Blob([new Uint8Array(decrypted)], {
+        type: "image/webp",
+      });
       const url = URL.createObjectURL(blob);
 
       this.setCache(item.id, url);

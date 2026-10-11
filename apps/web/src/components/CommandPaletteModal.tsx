@@ -1,5 +1,5 @@
-import React from 'react';
-import { ItemManifest } from '@televault/crypto';
+import React from "react";
+import { ItemManifest } from "@televault/crypto";
 import {
   CommandDialog,
   CommandInput,
@@ -8,11 +8,11 @@ import {
   CommandGroup,
   CommandItem,
   CommandShortcut,
-  CommandSeparator
-} from './ui/Command';
-import { Icon } from './ui/Icon';
-import { truncateMiddle } from '../lib/utils';
-import { NavRoute } from './DriveSidebar';
+  CommandSeparator,
+} from "./ui/Command";
+import { Icon } from "./ui/Icon";
+import { truncateMiddle } from "../lib/utils";
+import { NavRoute } from "./DriveSidebar";
 
 export interface CommandPaletteModalProps {
   isOpen: boolean;
@@ -41,7 +41,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onLockVault,
   onNavigateRoute,
   onSelectItem,
-  isDark
+  isDark,
 }) => {
   return (
     <CommandDialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -84,8 +84,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               onToggleTheme();
             }}
           >
-            <Icon name={isDark ? 'light_mode' : 'dark_mode'} size={16} />
-            <span>Toggle theme ({isDark ? 'Switch to light' : 'Switch to dark'})</span>
+            <Icon name={isDark ? "light_mode" : "dark_mode"} size={16} />
+            <span>
+              Toggle theme ({isDark ? "Switch to light" : "Switch to dark"})
+            </span>
           </CommandItem>
           <CommandItem
             onSelect={() => {
@@ -113,7 +115,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <CommandItem
             onSelect={() => {
               onClose();
-              onNavigateRoute('drive');
+              onNavigateRoute("drive");
             }}
           >
             <Icon name="folder" size={16} />
@@ -122,7 +124,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <CommandItem
             onSelect={() => {
               onClose();
-              onNavigateRoute('photos');
+              onNavigateRoute("photos");
             }}
           >
             <Icon name="image" size={16} />
@@ -131,7 +133,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <CommandItem
             onSelect={() => {
               onClose();
-              onNavigateRoute('recent');
+              onNavigateRoute("recent");
             }}
           >
             <Icon name="refresh" size={16} />
@@ -140,7 +142,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <CommandItem
             onSelect={() => {
               onClose();
-              onNavigateRoute('starred');
+              onNavigateRoute("starred");
             }}
           >
             <Icon name="star" size={16} />
@@ -149,7 +151,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <CommandItem
             onSelect={() => {
               onClose();
-              onNavigateRoute('trash');
+              onNavigateRoute("trash");
             }}
           >
             <Icon name="trash" size={16} />
@@ -169,8 +171,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     onSelectItem(item);
                   }}
                 >
-                  <Icon name={item.kind === 'folder' ? 'folder' : 'file'} size={16} />
-                  <span className="truncate">{truncateMiddle(item.name, 35)}</span>
+                  <Icon
+                    name={item.kind === "folder" ? "folder" : "file"}
+                    size={16}
+                  />
+                  <span className="truncate">
+                    {truncateMiddle(item.name, 35)}
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

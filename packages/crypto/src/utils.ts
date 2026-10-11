@@ -1,6 +1,6 @@
 // Low-level binary, encoding, and random utilities using WebCrypto
 
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const BASE32_MAP: Record<string, number> = {};
 for (let i = 0; i < BASE32_ALPHABET.length; i++) {
   BASE32_MAP[BASE32_ALPHABET[i]] = i;
@@ -13,9 +13,9 @@ export function randomBytes(length: number): Uint8Array {
 }
 
 export function bytesToHex(bytes: Uint8Array): string {
-  let hex = '';
+  let hex = "";
   for (let i = 0; i < bytes.length; i++) {
-    hex += bytes[i].toString(16).padStart(2, '0');
+    hex += bytes[i].toString(16).padStart(2, "0");
   }
   return hex;
 }
@@ -47,7 +47,7 @@ export function u32be(value: number): Uint8Array {
 
 export function readU32be(bytes: Uint8Array, offset = 0): number {
   if (bytes.length < offset + 4) {
-    throw new RangeError('Buffer too small to read u32be');
+    throw new RangeError("Buffer too small to read u32be");
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset + offset, 4);
   return view.getUint32(0, false);
@@ -76,7 +76,7 @@ export function toBufferSource(arr: Uint8Array): BufferSource {
 }
 
 export async function sha256Digest(data: Uint8Array): Promise<string> {
-  const hashBuf = await crypto.subtle.digest('SHA-256', toBufferSource(data));
+  const hashBuf = await crypto.subtle.digest("SHA-256", toBufferSource(data));
   return bytesToHex(new Uint8Array(hashBuf));
 }
 
@@ -87,7 +87,7 @@ export async function sha256Digest(data: Uint8Array): Promise<string> {
 export function base32Encode(data: Uint8Array): string {
   let bits = 0;
   let value = 0;
-  let output = '';
+  let output = "";
 
   for (let i = 0; i < data.length; i++) {
     value = (value << 8) | data[i];
@@ -109,7 +109,7 @@ export function base32Encode(data: Uint8Array): string {
  * Decodes RFC 4648 Base32 string (without padding, case-insensitive).
  */
 export function base32Decode(input: string): Uint8Array {
-  const clean = input.toUpperCase().replace(/[\s-]/g, '');
+  const clean = input.toUpperCase().replace(/[\s-]/g, "");
   let bits = 0;
   let value = 0;
   const result: number[] = [];
@@ -136,15 +136,17 @@ export function base32Decode(input: string): Uint8Array {
  * (13 groups of 4 = 52 chars).
  */
 export function formatRecoveryKey(base32Str: string): string {
-  const clean = base32Str.toUpperCase().replace(/[\s-]/g, '');
+  const clean = base32Str.toUpperCase().replace(/[\s-]/g, "");
   if (clean.length !== 52) {
-    throw new Error(`Invalid recovery key character count: expected 52, got ${clean.length}`);
+    throw new Error(
+      `Invalid recovery key character count: expected 52, got ${clean.length}`,
+    );
   }
   const groups: string[] = [];
   for (let i = 0; i < clean.length; i += 4) {
     groups.push(clean.substring(i, i + 4));
   }
-  return groups.join('-');
+  return groups.join("-");
 }
 
 /**
@@ -153,7 +155,9 @@ export function formatRecoveryKey(base32Str: string): string {
 export function parseRecoveryKey(inputStr: string): Uint8Array {
   const bytes = base32Decode(inputStr);
   if (bytes.length !== 32) {
-    throw new Error(`Invalid recovery key byte length: expected 32 bytes, got ${bytes.length}`);
+    throw new Error(
+      `Invalid recovery key byte length: expected 32 bytes, got ${bytes.length}`,
+    );
   }
   return bytes;
 }

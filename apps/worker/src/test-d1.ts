@@ -1,19 +1,22 @@
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
 
 const require = createRequire(import.meta.url);
-const { DatabaseSync } = require('node:sqlite');
+const { DatabaseSync } = require("node:sqlite");
 
-export function createMockD1Database(dbPath = ':memory:'): D1Database {
+export function createMockD1Database(dbPath = ":memory:"): D1Database {
   const db = new DatabaseSync(dbPath);
 
   // Load and apply all migrations in sorted order
-  const migrationsDir = path.resolve(__dirname, '../migrations');
+  const migrationsDir = path.resolve(__dirname, "../migrations");
   if (fs.existsSync(migrationsDir)) {
-    const migrationFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    const migrationFiles = fs
+      .readdirSync(migrationsDir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort();
     for (const file of migrationFiles) {
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
       db.exec(sql);
     }
   }
@@ -43,31 +46,31 @@ export function createMockD1Database(dbPath = ':memory:'): D1Database {
             success: true,
             meta: {
               changes: result.changes,
-              last_row_id: Number(result.lastInsertRowid)
-            }
+              last_row_id: Number(result.lastInsertRowid),
+            },
           };
-        }
+        },
       };
       return stmtObj;
     },
     async batch(statements: any[]) {
-      db.exec('BEGIN TRANSACTION');
+      db.exec("BEGIN TRANSACTION");
       try {
         const results = [];
         for (const s of statements) {
           results.push(await s.run());
         }
-        db.exec('COMMIT');
+        db.exec("COMMIT");
         return results;
       } catch (err) {
-        db.exec('ROLLBACK');
+        db.exec("ROLLBACK");
         throw err;
       }
     },
     async exec(sql: string) {
       db.exec(sql);
       return { count: 1, duration: 0 };
-    }
+    },
   };
 
   return mockD1 as D1Database;

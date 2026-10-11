@@ -30,7 +30,7 @@ This guide contains the click-by-click steps you need to configure your Telegram
    - Select your bot.
    - Grant the following permissions:
      - ✅ **Post Messages**
-     - ✅ **Edit Messages of Others** *(required by Telegram to pin messages in channels)*
+     - ✅ **Edit Messages of Others** _(required by Telegram to pin messages in channels)_
      - ✅ **Delete Messages of Others**
    - Save permissions.
 6. Make sure **NO OTHER USERS OR BOTS** are in the channel. The channel must contain only **2 members**: you (the owner) and your bot.
@@ -64,6 +64,7 @@ This guide contains the click-by-click steps you need to configure your Telegram
 ## Step 5: Configure Credentials with `npm run setup`
 
 When you reach **Human Gate A** (or anytime you are ready):
+
 1. In the `televault` project folder, run:
    ```bash
    npm run setup
@@ -83,6 +84,7 @@ When you reach **Human Gate A** (or anytime you are ready):
 ## Step 6: First-Run Vault Initialization (In Browser)
 
 Once the app is running (locally via `npm run dev` or deployed on Cloudflare):
+
 1. Visit the app URL in your browser.
 2. Enter your `ACCESS_TOKEN` to authenticate.
 3. The setup wizard will:

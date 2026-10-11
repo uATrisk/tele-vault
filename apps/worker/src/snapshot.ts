@@ -1,8 +1,8 @@
 // Disaster recovery snapshot generation and scheduled cron integration
 
-import { TelegramClient } from './telegram';
-import { Env } from './types';
-import { packSnapshotPart } from '@televault/crypto';
+import { TelegramClient } from "./telegram";
+import { Env } from "./types";
+import { packSnapshotPart } from "@televault/crypto";
 
 export interface SnapshotResult {
   ok: boolean;
@@ -18,20 +18,24 @@ export interface SnapshotResult {
  */
 export async function buildAndPinSnapshot(
   db: D1Database,
-  env: Env
+  env: Env,
 ): Promise<SnapshotResult> {
   const tg = new TelegramClient(env);
 
   try {
     // 1. Load vault header
-    const vaultRow = await db.prepare('SELECT header FROM vault WHERE id = 1').first<{
-      header: string;
-    }>();
+    const vaultRow = await db
+      .prepare("SELECT header FROM vault WHERE id = 1")
+      .first<{
+        header: string;
+      }>();
 
     if (!vaultRow) {
-      const err = 'No vault initialized';
+      const err = "No vault initialized";
       await db
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_error', ?)")
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_error', ?)",
+        )
         .bind(err)
         .run();
       return { ok: false, error: err };
@@ -41,7 +45,9 @@ export async function buildAndPinSnapshot(
 
     // 2. Fetch all items
     const items = await db
-      .prepare('SELECT id, seq, rev, manifest, size_bytes, chunk_count, created_at FROM items ORDER BY seq ASC')
+      .prepare(
+        "SELECT id, seq, rev, manifest, size_bytes, chunk_count, created_at FROM items ORDER BY seq ASC",
+      )
       .all<{
         id: string;
         seq: number;
@@ -54,7 +60,9 @@ export async function buildAndPinSnapshot(
 
     // 3. Fetch all chunks
     const chunks = await db
-      .prepare('SELECT item_id, idx, message_id, file_id, size FROM chunks ORDER BY item_id, idx ASC')
+      .prepare(
+        "SELECT item_id, idx, message_id, file_id, size FROM chunks ORDER BY item_id, idx ASC",
+      )
       .all<{
         item_id: string;
         idx: number;
@@ -65,7 +73,7 @@ export async function buildAndPinSnapshot(
 
     // 4. Fetch all tombstones
     const tombstones = await db
-      .prepare('SELECT seq, id FROM tombstones ORDER BY seq ASC')
+      .prepare("SELECT seq, id FROM tombstones ORDER BY seq ASC")
       .all<{ seq: number; id: string }>();
 
     // 5. Pack binary snapshot part for backwards compatibility
@@ -73,7 +81,7 @@ export async function buildAndPinSnapshot(
       id: i.id,
       seq: i.seq,
       rev: i.rev,
-      manifestBlob: new TextEncoder().encode(i.manifest)
+      manifestBlob: new TextEncoder().encode(i.manifest),
     }));
 
     const snapshotPartBytes = packSnapshotPart(vaultHeader, itemRecords);
@@ -84,7 +92,7 @@ export async function buildAndPinSnapshot(
     const seqRow = await db
       .prepare("SELECT value FROM meta WHERE key = 'seq_counter'")
       .first<{ value: string }>();
-    const currentSeq = parseInt(seqRow?.value || '0', 10);
+    const currentSeq = parseInt(seqRow?.value || "0", 10);
 
     // 7. Version 2 snapshot container carrying items, chunks, and tombstones
     const nowIso = new Date().toISOString();
@@ -100,7 +108,7 @@ export async function buildAndPinSnapshot(
         manifest: i.manifest,
         size_bytes: i.size_bytes ?? 0,
         chunk_count: i.chunk_count ?? 1,
-        created_at: i.created_at ?? Date.now()
+        created_at: i.created_at ?? Date.now(),
       })),
       chunks: (chunks.results || []).map((c) => ({
         file_id: c.item_id,
@@ -108,25 +116,28 @@ export async function buildAndPinSnapshot(
         chunk_index: c.idx,
         message_id: c.message_id,
         size_bytes: c.size,
-        telegram_file_id: c.file_id
+        telegram_file_id: c.file_id,
       })),
       tombstones: (tombstones.results || []).map((t) => ({
         seq: t.seq,
-        id: t.id
+        id: t.id,
       })),
       parts: [
         {
           fileId: partUpload.fileId,
           size: partUpload.size,
-          itemCount: items.results.length
-        }
-      ]
+          itemCount: items.results.length,
+        },
+      ],
     };
 
     const headJsonBlob = new Blob([JSON.stringify(v2Container, null, 2)], {
-      type: 'application/json'
+      type: "application/json",
     });
-    const headUpload = await tg.sendDocument(headJsonBlob, 'snapshot_head.json');
+    const headUpload = await tg.sendDocument(
+      headJsonBlob,
+      "snapshot_head.json",
+    );
 
     // 8. Pin head document message
     await tg.pinChatMessage(headUpload.messageId);
@@ -145,28 +156,36 @@ export async function buildAndPinSnapshot(
 
     await db.batch([
       db
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_seq', ?)")
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_seq', ?)",
+        )
         .bind(currentSeq.toString()),
       db
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_msg_id', ?)")
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_msg_id', ?)",
+        )
         .bind(headUpload.messageId.toString()),
       db
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_at', ?)")
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_at', ?)",
+        )
         .bind(nowIso),
-      db.prepare("DELETE FROM meta WHERE key = 'last_snapshot_error'")
+      db.prepare("DELETE FROM meta WHERE key = 'last_snapshot_error'"),
     ]);
 
     return {
       ok: true,
       headMessageId: headUpload.messageId,
-      partFileId: partUpload.fileId
+      partFileId: partUpload.fileId,
     };
   } catch (err: any) {
-    const rawMsg = err?.message || 'Snapshot creation failed';
+    const rawMsg = err?.message || "Snapshot creation failed";
     const sanitizedError = tg.sanitize(rawMsg);
     try {
       await db
-        .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_error', ?)")
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_error', ?)",
+        )
         .bind(sanitizedError)
         .run();
     } catch {}

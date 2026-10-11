@@ -1,15 +1,15 @@
-import React, { useState } from 'react';
-import { api } from '../api';
-import { Icon } from './ui/Icon';
-import { Button } from './ui/Button';
-import { BrandLogo } from './ui/BrandLogo';
+import React, { useState } from "react";
+import { api } from "../api";
+import { Icon } from "./ui/Icon";
+import { Button } from "./ui/Button";
+import { BrandLogo } from "./ui/BrandLogo";
 
 interface LoginScreenProps {
   onLoginSuccess: () => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
-  const [token, setToken] = useState('');
+  const [token, setToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -26,10 +26,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       if (res.ok) {
         onLoginSuccess();
       } else {
-        setError(res.error || 'Invalid access token. Please check your token and try again.');
+        setError(
+          res.error ||
+            "Invalid access token. Please check your token and try again.",
+        );
       }
     } catch (err: any) {
-      setError(err.message || 'Network error while attempting to log in.');
+      setError(err.message || "Network error while attempting to log in.");
     } finally {
       setLoading(false);
     }
@@ -39,12 +42,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     <div className="min-h-screen bg-page flex flex-col justify-center items-center px-4 select-none">
       <div className="max-w-md w-full bg-surface border border-divider/40 rounded-dialog p-8 shadow-dialog animate-in zoom-in-95 duration-150">
         <div className="flex justify-center mb-5">
-          <BrandLogo size={56} className="transition-transform duration-300 hover:scale-105" />
+          <BrandLogo
+            size={56}
+            className="transition-transform duration-300 hover:scale-105"
+          />
         </div>
 
-        <h1 className="text-2xl font-medium text-center text-text-primary mb-2 tracking-tight">TeleVault</h1>
+        <h1 className="text-2xl font-medium text-center text-text-primary mb-2 tracking-tight">
+          TeleVault
+        </h1>
         <p className="text-text-secondary text-center text-sm mb-6">
-          Enter your private Access Password to connect to your encrypted storage.
+          Enter your private Access Password to connect to your encrypted
+          storage.
         </p>
 
         {error && (
@@ -61,7 +70,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             </label>
             <div className="relative">
               <input
-                type={showPassword ? 'text' : 'password'}
+                type={showPassword ? "text" : "password"}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Enter your access password"
@@ -70,11 +79,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               />
               <button
                 type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
               >
-                <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={20} />
+                <Icon
+                  name={showPassword ? "visibility_off" : "visibility"}
+                  size={20}
+                />
               </button>
             </div>
           </div>
@@ -86,7 +98,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             disabled={loading || !token.trim()}
             className="w-full mt-2"
           >
-            {loading ? 'Connecting...' : 'Connect to Vault'}
+            {loading ? "Connecting..." : "Connect to Vault"}
           </Button>
         </form>
       </div>

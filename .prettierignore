@@ -1,0 +1,16 @@
+node_modules/
+dist/
+**/dist/
+dist-worker/
+build/
+.cache/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+.wrangler/
+.dev.vars
+*.sqlite*
+*.log
+*.tsbuildinfo
+docs/screenshots/

@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { api } from '../api';
+import { useState, useEffect, useCallback } from "react";
+import { api } from "../api";
 
 export interface RepairState {
   needsRepair: boolean;
@@ -26,7 +26,7 @@ export function useRepair(): RepairState {
       setChunklessItemIds(res.chunklessItemIds || []);
       setTotalItems(res.totalItems || 0);
     } catch (err: any) {
-      setError(err?.message || 'Failed to check repair status');
+      setError(err?.message || "Failed to check repair status");
     } finally {
       setIsLoading(false);
     }
@@ -42,6 +42,6 @@ export function useRepair(): RepairState {
     totalItems,
     isLoading,
     error,
-    checkRepair
+    checkRepair,
   };
 }

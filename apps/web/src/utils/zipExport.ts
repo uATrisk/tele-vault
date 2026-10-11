@@ -1,13 +1,18 @@
-import { downloadZip } from 'client-zip';
-import { ItemManifest, deriveSubkey, decryptChunk, hexToBytes } from '@televault/crypto';
-import { api } from '../api';
-import { getBreadcrumbs, getDescendantIds } from './folderTree';
+import { downloadZip } from "client-zip";
+import {
+  ItemManifest,
+  deriveSubkey,
+  decryptChunk,
+  hexToBytes,
+} from "@televault/crypto";
+import { api } from "../api";
+import { getBreadcrumbs, getDescendantIds } from "./folderTree";
 
 export interface ZipExportProgress {
   current: number;
   total: number;
   currentName: string;
-  stage: 'downloading' | 'compressing' | 'done';
+  stage: "downloading" | "compressing" | "done";
 }
 
 export interface ZipExportOptions {
@@ -26,16 +31,16 @@ export async function createZipStream({
   targets,
   allItems,
   masterKey,
-  onProgress
-}: Omit<ZipExportOptions, 'suggestedFilename'>): Promise<Response> {
+  onProgress,
+}: Omit<ZipExportOptions, "suggestedFilename">): Promise<Response> {
   // 1. Gather all files to include, computing relative paths
   const filesToExport: Array<{ item: ItemManifest; relativePath: string }> = [];
 
   for (const target of targets) {
-    if (target.kind === 'folder') {
+    if (target.kind === "folder") {
       const descendantIds = getDescendantIds(allItems, target.id);
       const descendantFiles = allItems.filter(
-        (i) => descendantIds.has(i.id) && i.kind !== 'folder' && !i.trashed
+        (i) => descendantIds.has(i.id) && i.kind !== "folder" && !i.trashed,
       );
 
       for (const file of descendantFiles) {
@@ -44,17 +49,20 @@ export async function createZipStream({
         const targetIndex = trail.findIndex((c) => c.id === target.id);
         const subPath =
           targetIndex !== -1
-            ? trail.slice(targetIndex).map((c) => c.name).join('/')
+            ? trail
+                .slice(targetIndex)
+                .map((c) => c.name)
+                .join("/")
             : target.name;
         filesToExport.push({
           item: file,
-          relativePath: `${subPath}/${file.name}`
+          relativePath: `${subPath}/${file.name}`,
         });
       }
     } else {
       filesToExport.push({
         item: target,
-        relativePath: target.name
+        relativePath: target.name,
       });
     }
   }
@@ -69,7 +77,7 @@ export async function createZipStream({
         current: i + 1,
         total,
         currentName: item.name,
-        stage: 'downloading'
+        stage: "downloading",
       });
 
       const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
@@ -81,7 +89,13 @@ export async function createZipStream({
       for (let idx = 0; idx < totalChunks; idx++) {
         const c = item.chunks[idx];
         const cipherBytes = await api.downloadChunk(c.fileId);
-        const plainBytes = await decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
+        const plainBytes = await decryptChunk(
+          fileKey,
+          fileIdBytes,
+          idx,
+          totalChunks,
+          cipherBytes,
+        );
         decryptedChunks.push(plainBytes);
         totalBytes += plainBytes.byteLength;
       }
@@ -96,15 +110,15 @@ export async function createZipStream({
       yield {
         name: relativePath,
         input: fullBuffer,
-        lastModified: new Date(item.takenAt || item.uploadedAt)
+        lastModified: new Date(item.takenAt || item.uploadedAt),
       };
     }
 
     onProgress?.({
       current: total,
       total,
-      currentName: 'Creating ZIP archive...',
-      stage: 'compressing'
+      currentName: "Creating ZIP archive...",
+      stage: "compressing",
     });
   }
 
@@ -117,20 +131,25 @@ export async function createZipStream({
  * If showSaveFilePicker is available in browser, streams directly to disk;
  * falls back to response.blob() when unsupported or cancelled.
  */
-export async function exportItemsAsZip(options: ZipExportOptions): Promise<Blob | Response> {
-  const { suggestedFilename = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`, onProgress } = options;
+export async function exportItemsAsZip(
+  options: ZipExportOptions,
+): Promise<Blob | Response> {
+  const {
+    suggestedFilename = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`,
+    onProgress,
+  } = options;
 
   let fileHandle: any = null;
-  if (typeof window !== 'undefined' && 'showSaveFilePicker' in window) {
+  if (typeof window !== "undefined" && "showSaveFilePicker" in window) {
     try {
       fileHandle = await (window as any).showSaveFilePicker({
         suggestedName: suggestedFilename,
         types: [
           {
-            description: 'ZIP Archive',
-            accept: { 'application/zip': ['.zip'] }
-          }
-        ]
+            description: "ZIP Archive",
+            accept: { "application/zip": [".zip"] },
+          },
+        ],
       });
     } catch {
       // User cancelled picker or permission denied: fallback to standard blob download
@@ -147,8 +166,8 @@ export async function exportItemsAsZip(options: ZipExportOptions): Promise<Blob 
       onProgress?.({
         current: options.targets.length,
         total: options.targets.length,
-        currentName: 'Complete',
-        stage: 'done'
+        currentName: "Complete",
+        stage: "done",
       });
       return zipResponse;
     } catch {
@@ -161,8 +180,8 @@ export async function exportItemsAsZip(options: ZipExportOptions): Promise<Blob 
   onProgress?.({
     current: options.targets.length,
     total: options.targets.length,
-    currentName: 'Complete',
-    stage: 'done'
+    currentName: "Complete",
+    stage: "done",
   });
 
   return zipBlob;

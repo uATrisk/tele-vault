@@ -28,6 +28,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.1 Public & Authentication Endpoints
 
 #### `GET /api/health`
+
 - **Auth:** Public
 - **Response:** `200 OK`
   ```json
@@ -35,6 +36,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   ```
 
 #### `POST /api/auth/login`
+
 - **Auth:** Public (Rate-limited)
 - **Request Body:**
   ```json
@@ -47,6 +49,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   - `429 Too Many Requests` `{ "ok": false, "error": "Too many login attempts..." }`
 
 #### `POST /api/auth/logout`
+
 - **Auth:** Public / Authenticated
 - **Response:** `200 OK` `{ "ok": true }` (Clears `tv_session` cookie)
 
@@ -55,6 +58,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.2 Vault Header Endpoints
 
 #### `GET /api/vault`
+
 - **Auth:** Required
 - **Response:**
   - `200 OK`
@@ -63,7 +67,11 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
       "ok": true,
       "header": {
         "v": 1,
-        "kdf": { "name": "PBKDF2-HMAC-SHA256", "salt": "...", "iterations": 600000 },
+        "kdf": {
+          "name": "PBKDF2-HMAC-SHA256",
+          "salt": "...",
+          "iterations": 600000
+        },
         "iv": "...",
         "wrappedMK": "...",
         "rkIv": "...",
@@ -78,6 +86,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   - `404 Not Found` `{ "ok": false, "error": "Vault not initialized" }`
 
 #### `PUT /api/vault`
+
 - **Auth:** Required
 - **Purpose:** Initializes the vault header for the first time.
 - **Request Body:** `{ "header": { ... } }`
@@ -86,6 +95,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   - `409 Conflict` `{ "ok": false, "error": "Vault already exists" }`
 
 #### `POST /api/vault/rewrap`
+
 - **Auth:** Required
 - **Purpose:** Replaces the vault header with a new wrapper after a passphrase change.
 - **Request Body:**
@@ -104,6 +114,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.3 Chunk Endpoints
 
 #### `POST /api/chunks`
+
 - **Auth:** Required
 - **Headers:**
   - `X-Upload-Id: string` (client upload session ID)
@@ -121,6 +132,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   ```
 
 #### `GET /api/chunks/:fileId`
+
 - **Auth:** Required
 - **Purpose:** Retrieves the encrypted chunk from Telegram.
 - **Response Headers:**
@@ -133,6 +145,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.4 Items (Library Index) Endpoints
 
 #### `GET /api/items`
+
 - **Auth:** Required
 - **Query Parameters:**
   - `since` (optional, default 0): Return changes after sequence number.
@@ -152,14 +165,13 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
         "createdAt": 1728560000000
       }
     ],
-    "tombstones": [
-      { "seq": 2, "id": "16-byte-hex" }
-    ],
+    "tombstones": [{ "seq": 2, "id": "16-byte-hex" }],
     "nextSeq": 2
   }
   ```
 
 #### `POST /api/items`
+
 - **Auth:** Required
 - **Purpose:** Commits an uploaded item once all chunks have succeeded, or commits a folder item (zero chunks).
 - **Request Body:**
@@ -176,10 +188,11 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
     "uploadId": "upload-session-id (optional)"
   }
   ```
-  *Note:* For folders, `chunks` is empty `[]`, `thumb` is omitted, and `sizeBytes` / `chunkCount` are 0.
+  _Note:_ For folders, `chunks` is empty `[]`, `thumb` is omitted, and `sizeBytes` / `chunkCount` are 0.
 - **Response:** `200 OK` `{ "ok": true, "seq": 3 }`
 
 #### `PUT /api/items/:id`
+
 - **Auth:** Required
 - **Purpose:** Updates an existing item manifest (e.g. favorited, renamed, tagged, trashed).
 - **Request Body:**
@@ -194,6 +207,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   - `409 Conflict` `{ "ok": false, "error": "Conflict: revision mismatch" }`
 
 #### `DELETE /api/items/:id`
+
 - **Auth:** Required
 - **Purpose:** Hard deletion. Deletes all associated Telegram messages for the item chunks, removes rows from D1, and emits a tombstone.
 - **Response:** `200 OK` `{ "ok": true, "tombstoneSeq": 5 }`
@@ -203,6 +217,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.5 Batch Thumbnails Endpoint
 
 #### `GET /api/thumbs?ids=id1,id2,id3`
+
 - **Auth:** Required
 - **Query Parameters:** `ids`: Comma-separated list of item IDs (maximum 64 per call).
 - **Response:**
@@ -221,6 +236,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.6 Diagnostics & Maintenance Endpoints
 
 #### `GET /api/stats`
+
 - **Auth:** Required
 - **Response:**
   ```json
@@ -236,6 +252,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   ```
 
 #### `GET /api/doctor`
+
 - **Auth:** Required
 - **Purpose:** Runs live diagnostics on Telegram bot connection and channel settings.
 - **Response:**
@@ -245,17 +262,38 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
     "report": {
       "ok": true,
       "checks": [
-        { "name": "bot_token_valid", "status": "pass", "detail": "Connected as @my_bot" },
-        { "name": "chat_type_channel", "status": "pass", "detail": "Chat is a channel" },
-        { "name": "channel_privacy_no_username", "status": "pass", "detail": "Channel is strictly private" },
-        { "name": "channel_member_count", "status": "pass", "detail": "Member count verified (2 members)" },
-        { "name": "bot_permissions", "status": "pass", "detail": "Bot possesses all required permissions" }
+        {
+          "name": "bot_token_valid",
+          "status": "pass",
+          "detail": "Connected as @my_bot"
+        },
+        {
+          "name": "chat_type_channel",
+          "status": "pass",
+          "detail": "Chat is a channel"
+        },
+        {
+          "name": "channel_privacy_no_username",
+          "status": "pass",
+          "detail": "Channel is strictly private"
+        },
+        {
+          "name": "channel_member_count",
+          "status": "pass",
+          "detail": "Member count verified (2 members)"
+        },
+        {
+          "name": "bot_permissions",
+          "status": "pass",
+          "detail": "Bot possesses all required permissions"
+        }
       ]
     }
   }
   ```
 
 #### `POST /api/snapshot`
+
 - **Auth:** Required
 - **Purpose:** Manually triggers a disaster recovery backup. Packs all current item manifests and chunk records into a snapshot container v2, uploads to Telegram, and pins the snapshot head document in the channel. Records `last_snapshot_at` and `last_snapshot_seq` in `meta`.
 - **Response:**
@@ -272,11 +310,13 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 ### 2.7 Upload Cancellation & Disaster Recovery Endpoints
 
 #### `DELETE /api/uploads/:uploadId`
+
 - **Auth:** Required
 - **Purpose:** Cancels an in-progress or aborted upload. Queries all `pending_chunks` matching `upload_id`, deletes the orphaned chunk messages from Telegram, and purges the pending records from D1.
 - **Response:** `200 OK` `{ "ok": true, "deletedCount": 2 }`
 
 #### `POST /api/restore`
+
 - **Auth:** Required
 - **Purpose:** Disaster recovery restoration endpoint. Strictly gated to run only when the database is completely empty (no existing vault or items), unless `force: true` is explicitly provided. Restores vault header, items, chunks, and advances `seq_counter`.
 - **Request Body:**
@@ -295,6 +335,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 - **Response:** `200 OK` `{ "ok": true, "restoredItems": 15, "restoredChunks": 18, "maxSeq": 20 }`
 
 #### `POST /api/repair/chunks`
+
 - **Auth:** Required
 - **Purpose:** Reconstructs chunk table records for legacy v1 snapshots or items missing chunk metadata. Client supplies decrypted manifest chunk descriptors (`messageId`, `fileId`, `size`).
 - **Request Body:**
@@ -309,7 +350,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 - **Response:** `200 OK` `{ "ok": true, "repaired": 1 }`
 
 #### `POST /api/thumbs/rebuild`
+
 - **Auth:** Required
 - **Purpose:** Scans the library for visual items missing thumbnail blobs in D1 and returns their IDs so the client can download, decrypt, and re-upload fresh ThumbHash placeholders and thumbnails.
 - **Response:** `200 OK` `{ "ok": true, "missingThumbIds": ["id1", "id2"], "count": 2 }`
-

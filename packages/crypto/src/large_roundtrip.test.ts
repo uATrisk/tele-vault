@@ -1,24 +1,20 @@
-import { describe, it, expect } from 'vitest';
-import crypto from 'crypto';
-import {
-  encryptChunk,
-  decryptChunk,
-  CHUNK_PLAIN
-} from './chunks';
-import { hexToBytes } from './utils';
+import { describe, it, expect } from "vitest";
+import crypto from "crypto";
+import { encryptChunk, decryptChunk, CHUNK_PLAIN } from "./chunks";
+import { hexToBytes } from "./utils";
 
-describe('Large Payload Round Trip (PROJECT_BRIEF Section 11)', () => {
-  const dummyFileId = hexToBytes('aabbccddeeff00112233445566778899');
+describe("Large Payload Round Trip (PROJECT_BRIEF Section 11)", () => {
+  const dummyFileId = hexToBytes("aabbccddeeff00112233445566778899");
 
   async function generateTestKey(): Promise<CryptoKey> {
     return crypto.webcrypto.subtle.generateKey(
-      { name: 'AES-GCM', length: 256 },
+      { name: "AES-GCM", length: 256 },
       true,
-      ['encrypt', 'decrypt']
+      ["encrypt", "decrypt"],
     );
   }
 
-  it('performs a 300 MB round trip with SHA-256 integrity check and strictly bounded memory', async () => {
+  it("performs a 300 MB round trip with SHA-256 integrity check and strictly bounded memory", async () => {
     const key = await generateTestKey();
 
     // 300 MB = 300 * 1024 * 1024 = 314,572,800 bytes
@@ -27,8 +23,8 @@ describe('Large Payload Round Trip (PROJECT_BRIEF Section 11)', () => {
 
     expect(totalChunks).toBe(19);
 
-    const inputHasher = crypto.createHash('sha256');
-    const outputHasher = crypto.createHash('sha256');
+    const inputHasher = crypto.createHash("sha256");
+    const outputHasher = crypto.createHash("sha256");
 
     // Force GC if available or record initial baseline
     if (global.gc) global.gc();
@@ -57,7 +53,7 @@ describe('Large Payload Round Trip (PROJECT_BRIEF Section 11)', () => {
         dummyFileId,
         chunkIdx,
         totalChunks,
-        new Uint8Array(plaintextSlice)
+        new Uint8Array(plaintextSlice),
       );
 
       // Verify encrypted size: 12-byte IV + chunkSize + 16-byte GCM Tag
@@ -69,7 +65,7 @@ describe('Large Payload Round Trip (PROJECT_BRIEF Section 11)', () => {
         dummyFileId,
         chunkIdx,
         totalChunks,
-        encrypted
+        encrypted,
       );
 
       // Verify decrypted size matches original chunk slice
@@ -85,8 +81,8 @@ describe('Large Payload Round Trip (PROJECT_BRIEF Section 11)', () => {
       }
     }
 
-    const inputDigest = inputHasher.digest('hex');
-    const outputDigest = outputHasher.digest('hex');
+    const inputDigest = inputHasher.digest("hex");
+    const outputDigest = outputHasher.digest("hex");
 
     // SHA-256 round-trip must match identically across all 300 MB
     expect(outputDigest).toBe(inputDigest);

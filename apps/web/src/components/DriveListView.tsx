@@ -1,13 +1,13 @@
-import React from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { Icon } from './ui/Icon';
-import { Checkbox } from './ui/Checkbox';
-import { getFileTypeMeta } from '../utils/fileType';
-import { formatBytes, formatDriveDate } from '../utils/folderTree';
-import { UploadQueueItem } from '../upload/uploader';
+import React from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import { Checkbox } from "./ui/Checkbox";
+import { getFileTypeMeta } from "../utils/fileType";
+import { formatBytes, formatDriveDate } from "../utils/folderTree";
+import { UploadQueueItem } from "../upload/uploader";
 
-export type SortField = 'name' | 'modified' | 'size';
-export type SortOrder = 'asc' | 'desc';
+export type SortField = "name" | "modified" | "size";
+export type SortOrder = "asc" | "desc";
 
 interface DriveListViewProps {
   items: ItemManifest[];
@@ -48,17 +48,18 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
   onDeleteForeverItem,
   sortField,
   sortOrder,
-  onSortChange
+  onSortChange,
 }) => {
-  const allSelected = items.length > 0 && items.every((i) => selectedIds.has(i.id));
+  const allSelected =
+    items.length > 0 && items.every((i) => selectedIds.has(i.id));
 
   const renderSortIndicator = (field: SortField) => {
     if (sortField !== field) return null;
     return (
       <Icon
-        name={sortOrder === 'asc' ? 'chevron_down' : 'chevron_down'}
+        name={sortOrder === "asc" ? "chevron_down" : "chevron_down"}
         size={16}
-        className={`inline-block transition-transform ${sortOrder === 'desc' ? 'rotate-180' : ''}`}
+        className={`inline-block transition-transform ${sortOrder === "desc" ? "rotate-180" : ""}`}
       />
     );
   };
@@ -72,35 +73,37 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
             <th className="w-12 px-3 py-3 text-center">
               <Checkbox
                 checked={allSelected}
-                onChange={() => (allSelected ? onClearSelection() : onSelectAll())}
+                onChange={() =>
+                  allSelected ? onClearSelection() : onSelectAll()
+                }
                 ariaLabel="Select all files"
               />
             </th>
             <th
               className="px-4 py-3 cursor-pointer hover:text-text-primary"
-              onClick={() => onSortChange('name')}
+              onClick={() => onSortChange("name")}
             >
               <div className="flex items-center gap-1">
                 <span>Name</span>
-                {renderSortIndicator('name')}
+                {renderSortIndicator("name")}
               </div>
             </th>
             <th
               className="px-4 py-3 cursor-pointer hover:text-text-primary w-40 hidden sm:table-cell"
-              onClick={() => onSortChange('modified')}
+              onClick={() => onSortChange("modified")}
             >
               <div className="flex items-center gap-1">
                 <span>Last modified</span>
-                {renderSortIndicator('modified')}
+                {renderSortIndicator("modified")}
               </div>
             </th>
             <th
               className="px-4 py-3 cursor-pointer hover:text-text-primary w-28 hidden md:table-cell"
-              onClick={() => onSortChange('size')}
+              onClick={() => onSortChange("size")}
             >
               <div className="flex items-center gap-1">
                 <span>File size</span>
-                {renderSortIndicator('size')}
+                {renderSortIndicator("size")}
               </div>
             </th>
             <th className="w-24 px-3 py-3 text-right"></th>
@@ -111,31 +114,46 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
         <tbody className="divide-y divide-divider/30">
           {uploadingItems &&
             uploadingItems.map((u) => {
-              const meta = getFileTypeMeta(u.file.type, 'file', u.file.name);
+              const meta = getFileTypeMeta(u.file.type, "file", u.file.name);
               return (
-                <tr key={u.id} className="h-12 bg-accent/[0.04] text-text-primary animate-in fade-in duration-150">
+                <tr
+                  key={u.id}
+                  className="h-12 bg-accent/[0.04] text-text-primary animate-in fade-in duration-150"
+                >
                   <td className="px-3 py-2 text-center">
-                    <Icon name="upload" size={16} className="text-accent animate-pulse mx-auto" />
+                    <Icon
+                      name="upload"
+                      size={16}
+                      className="text-accent animate-pulse mx-auto"
+                    />
                   </td>
                   <td className="px-4 py-2 font-medium">
                     <div className="flex items-center gap-2.5 overflow-hidden">
-                      <Icon name={meta.icon} size={18} className={`${meta.color} shrink-0`} />
+                      <Icon
+                        name={meta.icon}
+                        size={18}
+                        className={`${meta.color} shrink-0`}
+                      />
                       <span className="truncate max-w-[220px]" title={u.name}>
                         {u.name}
                       </span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-accent/15 text-accent shrink-0">
-                        {u.subStatus === 'encrypting' ? 'Encrypting...' : `Uploading ${u.progress}%`}
+                        {u.subStatus === "encrypting"
+                          ? "Encrypting..."
+                          : `Uploading ${u.progress}%`}
                       </span>
                     </div>
                   </td>
                   <td className="px-4 py-2 text-text-secondary text-xs hidden sm:table-cell">
-                    {u.subStatus === 'encrypting'
-                      ? 'Client AES-256-GCM encryption'
-                      : 'Streaming chunks to Telegram'}
+                    {u.subStatus === "encrypting"
+                      ? "Client AES-256-GCM encryption"
+                      : "Streaming chunks to Telegram"}
                   </td>
                   <td className="px-4 py-2 text-text-secondary text-xs hidden md:table-cell">
                     <div className="flex flex-col gap-1 w-24">
-                      <span className="font-mono text-[11px]">{formatBytes(u.bytesUploaded)}</span>
+                      <span className="font-mono text-[11px]">
+                        {formatBytes(u.bytesUploaded)}
+                      </span>
                       <div className="w-full h-1 bg-divider/40 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-accent rounded-full transition-all duration-150"
@@ -170,8 +188,18 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                 role="row"
                 tabIndex={0}
                 onClick={(e) => {
-                  const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768);
-                  if (isTouch && selectedIds.size === 0 && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+                  const isTouch =
+                    typeof window !== "undefined" &&
+                    ("ontouchstart" in window ||
+                      navigator.maxTouchPoints > 0 ||
+                      window.innerWidth < 768);
+                  if (
+                    isTouch &&
+                    selectedIds.size === 0 &&
+                    !e.shiftKey &&
+                    !e.metaKey &&
+                    !e.ctrlKey
+                  ) {
                     onOpenItem(item);
                   } else {
                     onToggleSelect(item.id, e);
@@ -180,8 +208,8 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                 onDoubleClick={() => onOpenItem(item)}
                 className={`group h-12 cursor-pointer transition-colors ${
                   isSelected
-                    ? 'bg-selected text-text-on-selected'
-                    : 'hover:bg-hover text-text-primary'
+                    ? "bg-selected text-text-on-selected"
+                    : "hover:bg-hover text-text-primary"
                 }`}
               >
                 {/* Checkbox column */}
@@ -192,7 +220,9 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                     onToggleSelect(item.id);
                   }}
                 >
-                  <div className={`transition-opacity ${isSelected ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100'}`}>
+                  <div
+                    className={`transition-opacity ${isSelected ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"}`}
+                  >
                     <Checkbox
                       checked={isSelected}
                       onChange={() => onToggleSelect(item.id)}
@@ -205,9 +235,15 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                 <td className="px-4 py-2 font-medium">
                   <div className="flex items-center gap-3 overflow-hidden">
                     <Icon name={meta.icon} size={20} className={meta.color} />
-                    <span className="truncate max-w-xs sm:max-w-md lg:max-w-lg">{item.name}</span>
+                    <span className="truncate max-w-xs sm:max-w-md lg:max-w-lg">
+                      {item.name}
+                    </span>
                     {isStarred && (
-                      <Icon name="star_filled" size={14} className="text-amber-500 shrink-0" />
+                      <Icon
+                        name="star_filled"
+                        size={14}
+                        className="text-amber-500 shrink-0"
+                      />
                     )}
                   </div>
                 </td>
@@ -219,7 +255,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
 
                 {/* File size column */}
                 <td className="px-4 py-2 text-text-secondary text-xs hidden md:table-cell">
-                  {item.kind === 'folder' ? '—' : formatBytes(item.size)}
+                  {item.kind === "folder" ? "—" : formatBytes(item.size)}
                 </td>
 
                 {/* Quick actions on hover */}
@@ -255,7 +291,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                       </>
                     ) : (
                       <>
-                        {item.kind !== 'folder' && (
+                        {item.kind !== "folder" && (
                           <button
                             type="button"
                             aria-label="Download"
@@ -277,12 +313,17 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          aria-label={isStarred ? 'Remove from starred' : 'Add to starred'}
+                          aria-label={
+                            isStarred ? "Remove from starred" : "Add to starred"
+                          }
                           onClick={() => onToggleStar(item)}
                           className="p-1.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10"
                           title="Star"
                         >
-                          <Icon name={isStarred ? 'star_filled' : 'star'} size={16} />
+                          <Icon
+                            name={isStarred ? "star_filled" : "star"}
+                            size={16}
+                          />
                         </button>
                         <button
                           type="button"

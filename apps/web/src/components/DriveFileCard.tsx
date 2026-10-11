@@ -1,13 +1,13 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { Icon } from './ui/Icon';
-import { Checkbox } from './ui/Checkbox';
-import { Menu, MenuItemProps } from './ui/Menu';
-import { getFileTypeMeta } from '../utils/fileType';
-import { api } from '../api';
-import { hexToBytes } from '@televault/crypto';
-import { thumbnailQueue } from '../utils/thumbnailQueue';
-import { truncateMiddle } from '../lib/utils';
+import React, { useState, useRef, useEffect } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import { Checkbox } from "./ui/Checkbox";
+import { Menu, MenuItemProps } from "./ui/Menu";
+import { getFileTypeMeta } from "../utils/fileType";
+import { api } from "../api";
+import { hexToBytes } from "@televault/crypto";
+import { thumbnailQueue } from "../utils/thumbnailQueue";
+import { truncateMiddle } from "../lib/utils";
 
 interface DriveFileCardProps {
   item: ItemManifest;
@@ -40,7 +40,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   onOpenDetails,
   isTrashView,
   onRestore,
-  onDeleteForever
+  onDeleteForever,
 }) => {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -48,7 +48,9 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
 
   const blurPlaceholder = React.useMemo(() => {
-    return meta.previewable ? thumbnailQueue.getBlurPlaceholder(item.id, item.thumbHash) : null;
+    return meta.previewable
+      ? thumbnailQueue.getBlurPlaceholder(item.id, item.thumbHash)
+      : null;
   }, [item.id, item.thumbHash, meta.previewable]);
 
   // Decrypt thumbnail if available via prioritized background queue
@@ -61,7 +63,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
         return thumbs[item.id] ? hexToBytes(thumbs[item.id]) : null;
       },
       thumbKey,
-      (url) => setThumbUrl(url)
+      (url) => setThumbUrl(url),
     );
     return cancel;
   }, [item.id, thumbKey, meta.previewable]);
@@ -70,44 +72,53 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
 
   const menuItems: MenuItemProps[] = isTrashed
     ? [
-        { label: 'Preview', icon: 'image', onClick: onOpen },
-        { label: 'Download', icon: 'download', onClick: onDownload },
-        { label: 'Details', icon: 'info', onClick: onOpenDetails },
+        { label: "Preview", icon: "image", onClick: onOpen },
+        { label: "Download", icon: "download", onClick: onDownload },
+        { label: "Details", icon: "info", onClick: onOpenDetails },
         ...(onRestore
           ? [
               {
-                label: 'Restore from trash',
-                icon: 'restore_from_trash' as const,
+                label: "Restore from trash",
+                icon: "restore_from_trash" as const,
                 onClick: onRestore,
-                dividerAbove: true
-              }
+                dividerAbove: true,
+              },
             ]
           : []),
         ...(onDeleteForever
           ? [
               {
-                label: 'Delete permanently',
-                icon: 'delete_forever' as const,
+                label: "Delete permanently",
+                icon: "delete_forever" as const,
                 danger: true,
                 onClick: onDeleteForever,
-                dividerAbove: !onRestore
-              }
+                dividerAbove: !onRestore,
+              },
             ]
-          : [])
+          : []),
       ]
     : [
-        { label: 'Preview', icon: 'image', onClick: onOpen },
-        { label: 'Download', icon: 'download', onClick: onDownload },
-        { label: 'Rename', icon: 'edit', shortcut: 'F2', onClick: onRename },
-        { label: 'Move to', icon: 'drive_file_move', onClick: onMoveTo },
+        { label: "Preview", icon: "image", onClick: onOpen },
+        { label: "Download", icon: "download", onClick: onDownload },
+        { label: "Rename", icon: "edit", shortcut: "F2", onClick: onRename },
+        { label: "Move to", icon: "drive_file_move", onClick: onMoveTo },
         {
-          label: item.starred || item.favorite ? 'Remove from starred' : 'Add to starred',
-          icon: item.starred || item.favorite ? 'star_filled' : 'star',
+          label:
+            item.starred || item.favorite
+              ? "Remove from starred"
+              : "Add to starred",
+          icon: item.starred || item.favorite ? "star_filled" : "star",
           onClick: onToggleStar,
-          dividerAbove: true
+          dividerAbove: true,
         },
-        { label: 'Details', icon: 'info', onClick: onOpenDetails },
-        { label: 'Move to trash', icon: 'trash', danger: true, onClick: onTrash, dividerAbove: true }
+        { label: "Details", icon: "info", onClick: onOpenDetails },
+        {
+          label: "Move to trash",
+          icon: "trash",
+          danger: true,
+          onClick: onTrash,
+          dividerAbove: true,
+        },
       ];
 
   const handleClick = (e: React.MouseEvent) => {
@@ -129,7 +140,10 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       data-filename={item.name}
       draggable
       onDragStart={(e) => {
-        e.dataTransfer.setData('application/json', JSON.stringify({ itemIds: [item.id] }));
+        e.dataTransfer.setData(
+          "application/json",
+          JSON.stringify({ itemIds: [item.id] }),
+        );
       }}
       onClick={handleClick}
       onDoubleClick={onOpen}
@@ -140,8 +154,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       }}
       className={`group relative flex flex-col p-3 rounded-2xl select-none cursor-pointer border transition-all duration-200 ease-out ${
         isSelected
-          ? 'bg-[#C2E7FF] dark:bg-[#004A77]/40 border-[#0B57D0]/40 dark:border-[#A8C7FA]/40 ring-1 ring-[#0B57D0] dark:ring-[#A8C7FA]'
-          : 'bg-[#F0F4F9] dark:bg-[#1E1F20] border-transparent hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C] hover:shadow-sm'
+          ? "bg-[#C2E7FF] dark:bg-[#004A77]/40 border-[#0B57D0]/40 dark:border-[#A8C7FA]/40 ring-1 ring-[#0B57D0] dark:ring-[#A8C7FA]"
+          : "bg-[#F0F4F9] dark:bg-[#1E1F20] border-transparent hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C] hover:shadow-sm"
       }`}
     >
       {/* 1. Main Preview Area - Google Drive Canvas */}
@@ -156,7 +170,9 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
         {/* Checkbox: absolute top-2 left-2 */}
         <div
           className={`absolute top-2 left-2 z-10 transition-all duration-150 ${
-            isSelected ? 'opacity-100 scale-100' : 'opacity-0 sm:group-hover:opacity-100 scale-90 sm:group-hover:scale-100'
+            isSelected
+              ? "opacity-100 scale-100"
+              : "opacity-0 sm:group-hover:opacity-100 scale-90 sm:group-hover:scale-100"
           }`}
           onClick={(e) => e.stopPropagation()}
         >
@@ -184,7 +200,11 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           />
         ) : meta.previewable ? (
           <div className="flex flex-col items-center justify-center p-3 w-full h-full bg-surface/50 animate-pulse">
-            <Icon name={meta.icon} size={28} className={`${meta.color} opacity-40`} />
+            <Icon
+              name={meta.icon}
+              size={28}
+              className={`${meta.color} opacity-40`}
+            />
           </div>
         ) : (
           /* Realistic Document Preview Sheet */
@@ -198,12 +218,16 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
         )}
 
         {/* Video duration badge */}
-        {meta.category === 'video' && (
+        {meta.category === "video" && (
           <div className="absolute bottom-2 right-2 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-[2px] text-white text-[10px] font-mono shadow-sm">
             <Icon name="play_arrow" size={12} />
             {item.durationMs
-              ? `${Math.floor(item.durationMs / 60000)}:${Math.floor((item.durationMs % 60000) / 1000).toString().padStart(2, '0')}`
-              : 'Video'}
+              ? `${Math.floor(item.durationMs / 60000)}:${Math.floor(
+                  (item.durationMs % 60000) / 1000,
+                )
+                  .toString()
+                  .padStart(2, "0")}`
+              : "Video"}
           </div>
         )}
       </div>
@@ -212,7 +236,11 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       <div className="flex items-center justify-between h-7 gap-1.5 min-w-0">
         <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
           {/* File Type Icon */}
-          <Icon name={meta.icon} size={18} className={`${meta.color} shrink-0`} />
+          <Icon
+            name={meta.icon}
+            size={18}
+            className={`${meta.color} shrink-0`}
+          />
 
           {/* File Name */}
           <span
@@ -222,14 +250,20 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
               onOpen();
             }}
             className={`text-[13px] font-medium truncate tracking-tight cursor-pointer ${
-              isSelected ? 'text-[#001D35] dark:text-[#C2E7FF]' : 'text-text-primary'
+              isSelected
+                ? "text-[#001D35] dark:text-[#C2E7FF]"
+                : "text-text-primary"
             }`}
           >
             {truncateMiddle(item.name, 28)}
           </span>
 
           {(item.starred || item.favorite) && (
-            <Icon name="star_filled" size={14} className="text-amber-500 shrink-0" />
+            <Icon
+              name="star_filled"
+              size={14}
+              className="text-amber-500 shrink-0"
+            />
           )}
         </div>
 
@@ -243,7 +277,9 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             setIsMenuOpen(true);
           }}
           className={`p-1 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 transition-opacity shrink-0 ${
-            isMenuOpen || isSelected ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+            isMenuOpen || isSelected
+              ? "opacity-100"
+              : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
           }`}
         >
           <Icon name="more_vert" size={18} />
@@ -258,7 +294,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           onClose={() => setIsMenuOpen(false)}
           anchorPoint={{
             x: menuBtnRef.current.getBoundingClientRect().right - 200,
-            y: menuBtnRef.current.getBoundingClientRect().bottom + 4
+            y: menuBtnRef.current.getBoundingClientRect().bottom + 4,
           }}
         />
       )}

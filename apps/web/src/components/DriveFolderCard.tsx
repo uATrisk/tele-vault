@@ -1,7 +1,7 @@
-import React, { useState, useRef } from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { Icon } from './ui/Icon';
-import { Menu, MenuItemProps } from './ui/Menu';
+import React, { useState, useRef } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import { Menu, MenuItemProps } from "./ui/Menu";
 
 interface DriveFolderCardProps {
   folder: ItemManifest;
@@ -30,7 +30,7 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
   onDropMove,
   isTrashView,
   onRestore,
-  onDeleteForever
+  onDeleteForever,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -43,39 +43,52 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
         ...(onRestore
           ? [
               {
-                label: 'Restore from trash',
-                icon: 'restore_from_trash' as const,
-                onClick: onRestore
-              }
+                label: "Restore from trash",
+                icon: "restore_from_trash" as const,
+                onClick: onRestore,
+              },
             ]
           : []),
         ...(onDeleteForever
           ? [
               {
-                label: 'Delete permanently',
-                icon: 'delete_forever' as const,
+                label: "Delete permanently",
+                icon: "delete_forever" as const,
                 danger: true,
                 onClick: onDeleteForever,
-                dividerAbove: !onRestore
-              }
+                dividerAbove: !onRestore,
+              },
             ]
-          : [])
+          : []),
       ]
     : [
-        { label: 'Open', icon: 'folder_open', onClick: onOpen },
-        { label: 'Rename', icon: 'edit', onClick: onRename },
-        { label: 'Move to', icon: 'drive_file_move', onClick: onMoveTo },
+        { label: "Open", icon: "folder_open", onClick: onOpen },
+        { label: "Rename", icon: "edit", onClick: onRename },
+        { label: "Move to", icon: "drive_file_move", onClick: onMoveTo },
         {
-          label: folder.starred || folder.favorite ? 'Remove from starred' : 'Add to starred',
-          icon: folder.starred || folder.favorite ? 'star_filled' : 'star',
+          label:
+            folder.starred || folder.favorite
+              ? "Remove from starred"
+              : "Add to starred",
+          icon: folder.starred || folder.favorite ? "star_filled" : "star",
           onClick: onToggleStar,
-          dividerAbove: true
+          dividerAbove: true,
         },
-        { label: 'Move to trash', icon: 'trash', danger: true, onClick: onTrash, dividerAbove: true }
+        {
+          label: "Move to trash",
+          icon: "trash",
+          danger: true,
+          onClick: onTrash,
+          dividerAbove: true,
+        },
       ];
 
   const handleClick = (e: React.MouseEvent) => {
-    const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 768);
+    const isTouch =
+      typeof window !== "undefined" &&
+      ("ontouchstart" in window ||
+        navigator.maxTouchPoints > 0 ||
+        window.innerWidth < 768);
     if (isTouch && !isSelected && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       onOpen();
     } else {
@@ -100,7 +113,7 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
       onDrop={(e) => {
         e.preventDefault();
         setIsDragOver(false);
-        const data = e.dataTransfer.getData('application/json');
+        const data = e.dataTransfer.getData("application/json");
         if (data) {
           try {
             const parsed = JSON.parse(data);
@@ -112,10 +125,10 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
       }}
       className={`group relative flex items-center justify-between h-12 px-3.5 rounded-xl select-none transition-all duration-150 cursor-pointer border active:scale-[0.985] ${
         isDragOver
-          ? 'bg-accent/15 border-accent ring-2 ring-accent'
+          ? "bg-accent/15 border-accent ring-2 ring-accent"
           : isSelected
-          ? 'bg-[#C2E7FF] dark:bg-[#004A77] text-[#001D35] dark:text-[#C2E7FF] border-[#0B57D0]/40 dark:border-[#A8C7FA]/40 ring-1 ring-[#0B57D0] dark:ring-[#A8C7FA]'
-          : 'bg-[#F0F4F9] dark:bg-[#1E1F20] text-text-primary border-transparent hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]'
+            ? "bg-[#C2E7FF] dark:bg-[#004A77] text-[#001D35] dark:text-[#C2E7FF] border-[#0B57D0]/40 dark:border-[#A8C7FA]/40 ring-1 ring-[#0B57D0] dark:ring-[#A8C7FA]"
+            : "bg-[#F0F4F9] dark:bg-[#1E1F20] text-text-primary border-transparent hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
       }`}
     >
       {/* Left: Folder Icon & Name */}
@@ -125,19 +138,25 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
           size={20}
           className={
             isSelected
-              ? 'text-[#0B57D0] dark:text-[#A8C7FA]'
-              : 'text-[#444746] dark:text-[#C4C7C5] shrink-0'
+              ? "text-[#0B57D0] dark:text-[#A8C7FA]"
+              : "text-[#444746] dark:text-[#C4C7C5] shrink-0"
           }
         />
         <span
           className={`text-[13px] font-medium truncate tracking-tight ${
-            isSelected ? 'text-[#001D35] dark:text-[#C2E7FF]' : 'text-[#1F1F1F] dark:text-[#E3E3E3]'
+            isSelected
+              ? "text-[#001D35] dark:text-[#C2E7FF]"
+              : "text-[#1F1F1F] dark:text-[#E3E3E3]"
           }`}
         >
           {folder.name}
         </span>
         {(folder.starred || folder.favorite) && (
-          <Icon name="star_filled" size={14} className="text-amber-500 shrink-0" />
+          <Icon
+            name="star_filled"
+            size={14}
+            className="text-amber-500 shrink-0"
+          />
         )}
       </div>
 
@@ -151,7 +170,9 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
           setIsMenuOpen(true);
         }}
         className={`p-1 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10 transition-opacity shrink-0 ${
-          isMenuOpen || isSelected ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+          isMenuOpen || isSelected
+            ? "opacity-100"
+            : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
         }`}
       >
         <Icon name="more_vert" size={18} />
@@ -165,7 +186,7 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
           onClose={() => setIsMenuOpen(false)}
           anchorPoint={{
             x: menuBtnRef.current.getBoundingClientRect().right - 180,
-            y: menuBtnRef.current.getBoundingClientRect().bottom + 4
+            y: menuBtnRef.current.getBoundingClientRect().bottom + 4,
           }}
         />
       )}

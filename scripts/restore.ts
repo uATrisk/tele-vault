@@ -1,6 +1,6 @@
 // TeleVault Disaster Recovery Restore CLI
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 export interface RestoreCLIOptions {
   force?: boolean;
@@ -10,29 +10,35 @@ export interface RestoreCLIOptions {
 
 export function parseRestoreArgs(argv: string[]): { force: boolean } {
   return {
-    force: argv.includes('--force')
+    force: argv.includes("--force"),
   };
 }
 
 export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
-  console.log('============================================');
-  console.log('   TeleVault Disaster Recovery Assistant    ');
-  console.log('============================================\n');
+  console.log("============================================");
+  console.log("   TeleVault Disaster Recovery Assistant    ");
+  console.log("============================================\n");
 
   const force = options.force ?? parseRestoreArgs(process.argv).force;
   let accessToken = options.accessToken || process.env.ACCESS_TOKEN;
-  const workerUrl = (options.workerUrl || process.env.WORKER_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
+  const workerUrl = (
+    options.workerUrl ||
+    process.env.WORKER_URL ||
+    "http://127.0.0.1:8787"
+  ).replace(/\/+$/, "");
 
   // Try reading ACCESS_TOKEN from .dev.vars if not in env
-  const devVarsPath = path.join(process.cwd(), '.dev.vars');
+  const devVarsPath = path.join(process.cwd(), ".dev.vars");
   if (!accessToken && fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, 'utf8');
+    const devVars = fs.readFileSync(devVarsPath, "utf8");
     const tokenMatch = devVars.match(/ACCESS_TOKEN=(.+)/);
     if (tokenMatch) accessToken = tokenMatch[1].trim();
   }
 
   if (!accessToken) {
-    console.error('❌ Missing ACCESS_TOKEN! Please configure .dev.vars or set ACCESS_TOKEN in environment.');
+    console.error(
+      "❌ Missing ACCESS_TOKEN! Please configure .dev.vars or set ACCESS_TOKEN in environment.",
+    );
     process.exit(1);
   }
 
@@ -42,9 +48,9 @@ export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
   let sessionCookie: string | null = null;
   try {
     const loginRes = await fetch(`${workerUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: workerUrl },
-      body: JSON.stringify({ token: accessToken })
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: workerUrl },
+      body: JSON.stringify({ token: accessToken }),
     });
 
     if (!loginRes.ok) {
@@ -52,61 +58,73 @@ export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
       process.exit(1);
     }
 
-    const setCookie = loginRes.headers.get('set-cookie');
+    const setCookie = loginRes.headers.get("set-cookie");
     if (setCookie) {
-      sessionCookie = setCookie.split(';')[0];
+      sessionCookie = setCookie.split(";")[0];
     }
   } catch (err: any) {
-    console.error(`❌ Could not connect to Worker at ${workerUrl}: ${err?.message || 'Connection refused'}`);
+    console.error(
+      `❌ Could not connect to Worker at ${workerUrl}: ${err?.message || "Connection refused"}`,
+    );
     process.exit(1);
   }
 
   // Step 2: Request disaster recovery restore from Telegram
   console.log(`Requesting disaster recovery restore (force=${force})...`);
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
+    "Content-Type": "application/json",
   };
   if (sessionCookie) {
-    headers['Cookie'] = sessionCookie;
+    headers["Cookie"] = sessionCookie;
   }
 
   try {
     const restoreRes = await fetch(`${workerUrl}/api/restore`, {
-      method: 'POST',
+      method: "POST",
       headers,
-      body: JSON.stringify({ force })
+      body: JSON.stringify({ force }),
     });
 
     const data = (await restoreRes.json()) as any;
 
     if (restoreRes.status === 409) {
-      console.error('\n❌ Refused: Cloudflare D1 database is not empty!');
-      console.error('To overwrite existing vault and proceed anyway, run with the --force flag:');
-      console.error('  npm run restore -- --force\n');
+      console.error("\n❌ Refused: Cloudflare D1 database is not empty!");
+      console.error(
+        "To overwrite existing vault and proceed anyway, run with the --force flag:",
+      );
+      console.error("  npm run restore -- --force\n");
       process.exit(1);
     }
 
     if (!restoreRes.ok || !data.ok) {
-      console.error(`\n❌ Restore failed: ${data.error || `HTTP ${restoreRes.status}`}\n`);
+      console.error(
+        `\n❌ Restore failed: ${data.error || `HTTP ${restoreRes.status}`}\n`,
+      );
       process.exit(1);
     }
 
-    console.log('\n============================================');
-    console.log('🎉 RESTORE COMPLETED SUCCESSFULLY!');
-    console.log('============================================');
+    console.log("\n============================================");
+    console.log("🎉 RESTORE COMPLETED SUCCESSFULLY!");
+    console.log("============================================");
     console.log(`Snapshot Version : v${data.version || 2}`);
     console.log(`Items Restored   : ${data.itemsRestored}`);
     console.log(`Chunks Restored  : ${data.chunksRestored}`);
     if (data.requiresRepair) {
-      console.log('⚠️ Legacy v1 snapshot: file items restored, but chunk mappings were absent.');
-      console.log('Run chunk repair via Settings to link Telegram chunks.');
+      console.log(
+        "⚠️ Legacy v1 snapshot: file items restored, but chunk mappings were absent.",
+      );
+      console.log("Run chunk repair via Settings to link Telegram chunks.");
     } else {
-      console.log('Status           : Clean round-trip. Full chunk mappings restored.');
+      console.log(
+        "Status           : Clean round-trip. Full chunk mappings restored.",
+      );
     }
-    console.log('============================================\n');
+    console.log("============================================\n");
     return data;
   } catch (err: any) {
-    console.error(`❌ Restore request error: ${err?.message || 'Network error'}`);
+    console.error(
+      `❌ Restore request error: ${err?.message || "Network error"}`,
+    );
     process.exit(1);
   }
 }

@@ -1,10 +1,10 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Icon } from './ui/Icon';
-import { IconButton } from './ui/IconButton';
-import { Tooltip } from './ui/Tooltip';
-import { BrandLogo } from './ui/BrandLogo';
-import { ThemeSwitch } from './ui/ThemeSwitch';
-import { FilterCategory, FilterModified } from './DriveFilterChips';
+import React, { useRef, useEffect, useState } from "react";
+import { Icon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
+import { Tooltip } from "./ui/Tooltip";
+import { BrandLogo } from "./ui/BrandLogo";
+import { ThemeSwitch } from "./ui/ThemeSwitch";
+import { FilterCategory, FilterModified } from "./DriveFilterChips";
 
 interface DriveHeaderProps {
   searchQuery: string;
@@ -16,24 +16,24 @@ interface DriveHeaderProps {
   onOpenSettings: () => void;
   onLock: () => void;
   onLogout: () => void;
-  currentTheme: 'light' | 'dark' | 'system';
-  onThemeChange: (theme: 'light' | 'dark' | 'system') => void;
+  currentTheme: "light" | "dark" | "system";
+  onThemeChange: (theme: "light" | "dark" | "system") => void;
   onToggleSidebar?: () => void;
 }
 
 export const DriveHeader: React.FC<DriveHeaderProps> = ({
   searchQuery,
   onSearchChange,
-  categoryFilter = 'all',
+  categoryFilter = "all",
   onCategoryFilterChange,
-  modifiedFilter = 'all',
+  modifiedFilter = "all",
   onModifiedFilterChange,
   onOpenSettings,
   onLock,
   onLogout,
   currentTheme,
   onThemeChange,
-  onToggleSidebar
+  onToggleSidebar,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -46,28 +46,31 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA'
+        e.key === "/" &&
+        document.activeElement?.tagName !== "INPUT" &&
+        document.activeElement?.tagName !== "TEXTAREA"
       ) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   // Close search options popover when clicking outside
   useEffect(() => {
     if (!isSearchOptionsOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target as Node)
+      ) {
         setIsSearchOptionsOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
   }, [isSearchOptionsOpen]);
 
   // Close account menu popover when clicking outside or pressing Escape
@@ -84,31 +87,34 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === "Escape") {
         setIsAccountMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isAccountMenuOpen]);
 
-  const hasActiveFilters = categoryFilter !== 'all' || modifiedFilter !== 'all' || Boolean(searchQuery.trim());
+  const hasActiveFilters =
+    categoryFilter !== "all" ||
+    modifiedFilter !== "all" ||
+    Boolean(searchQuery.trim());
 
   const handleResetFilters = () => {
-    onCategoryFilterChange?.('all');
-    onModifiedFilterChange?.('all');
-    onSearchChange('');
+    onCategoryFilterChange?.("all");
+    onModifiedFilterChange?.("all");
+    onSearchChange("");
   };
 
   const isDark =
-    currentTheme === 'dark' ||
-    (currentTheme === 'system' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
+    currentTheme === "dark" ||
+    (currentTheme === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   return (
     <header className="h-16 px-4 flex items-center justify-between gap-4 bg-page select-none shrink-0 border-b border-divider/20 sm:border-none relative z-30">
@@ -126,9 +132,12 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
         )}
         <div
           className="flex items-center gap-2.5 cursor-pointer select-none group"
-          onClick={() => (window.location.hash = '#/drive')}
+          onClick={() => (window.location.hash = "#/drive")}
         >
-          <BrandLogo size={32} className="transition-transform duration-200 group-hover:scale-105" />
+          <BrandLogo
+            size={32}
+            className="transition-transform duration-200 group-hover:scale-105"
+          />
           <span className="text-[22px] font-normal tracking-tight text-[#444746] dark:text-[#E3E3E3] hidden sm:inline">
             TeleVault
           </span>
@@ -136,9 +145,16 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
       </div>
 
       {/* Center: Google Drive Search Pill */}
-      <div ref={searchContainerRef} className="flex-1 max-w-[720px] min-w-[120px] relative">
+      <div
+        ref={searchContainerRef}
+        className="flex-1 max-w-[720px] min-w-[120px] relative"
+      >
         <div className="relative flex items-center w-full h-12 rounded-full bg-[#E9EEF6] dark:bg-[#282A2C] focus-within:bg-white dark:focus-within:bg-[#1E1F20] focus-within:shadow-[0_1px_3px_0_rgba(60,64,67,0.3),0_4px_8px_3px_rgba(60,64,67,0.15)] transition-all duration-200 ease-out px-4">
-          <Icon name="search" size={20} className="text-[#444746] dark:text-[#C4C7C5] shrink-0 mr-3" />
+          <Icon
+            name="search"
+            size={20}
+            className="text-[#444746] dark:text-[#C4C7C5] shrink-0 mr-3"
+          />
           <input
             ref={searchInputRef}
             type="text"
@@ -152,7 +168,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             <IconButton
               size="sm"
               aria-label="Clear search"
-              onClick={() => onSearchChange('')}
+              onClick={() => onSearchChange("")}
               className="text-text-secondary hover:text-text-primary shrink-0 mr-1"
             >
               <Icon name="close" size={18} />
@@ -165,9 +181,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
               aria-label="Search filters"
               onClick={() => setIsSearchOptionsOpen((prev) => !prev)}
               className={`shrink-0 ml-1 transition-colors ${
-                categoryFilter !== 'all' || modifiedFilter !== 'all'
-                  ? 'text-accent bg-accent/15 hover:bg-accent/25'
-                  : 'text-text-secondary hover:text-text-primary'
+                categoryFilter !== "all" || modifiedFilter !== "all"
+                  ? "text-accent bg-accent/15 hover:bg-accent/25"
+                  : "text-text-secondary hover:text-text-primary"
               }`}
             >
               <Icon name="tune" size={18} />
@@ -179,7 +195,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
         {isSearchOptionsOpen && (
           <div className="absolute top-full left-0 right-0 mt-2 p-5 bg-surface rounded-2xl shadow-dialog border border-divider/40 text-text-primary text-sm z-50 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-divider/30 mb-4">
-              <span className="font-semibold text-text-primary">Search options</span>
+              <span className="font-semibold text-text-primary">
+                Search options
+              </span>
               {hasActiveFilters && (
                 <button
                   type="button"
@@ -193,17 +211,19 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
             {/* Type Filter */}
             <div className="space-y-2 mb-4">
-              <label className="block text-xs font-medium text-text-secondary">Type</label>
+              <label className="block text-xs font-medium text-text-secondary">
+                Type
+              </label>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { id: 'all' as FilterCategory, label: 'Any type' },
-                  { id: 'images' as FilterCategory, label: 'Photos & images' },
-                  { id: 'videos' as FilterCategory, label: 'Videos' },
-                  { id: 'pdfs' as FilterCategory, label: 'PDFs' },
-                  { id: 'docs' as FilterCategory, label: 'Documents' },
-                  { id: 'audio' as FilterCategory, label: 'Audio' },
-                  { id: 'archives' as FilterCategory, label: 'Archives' },
-                  { id: 'folders' as FilterCategory, label: 'Folders' }
+                  { id: "all" as FilterCategory, label: "Any type" },
+                  { id: "images" as FilterCategory, label: "Photos & images" },
+                  { id: "videos" as FilterCategory, label: "Videos" },
+                  { id: "pdfs" as FilterCategory, label: "PDFs" },
+                  { id: "docs" as FilterCategory, label: "Documents" },
+                  { id: "audio" as FilterCategory, label: "Audio" },
+                  { id: "archives" as FilterCategory, label: "Archives" },
+                  { id: "folders" as FilterCategory, label: "Folders" },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -211,8 +231,8 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     onClick={() => onCategoryFilterChange?.(t.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                       categoryFilter === t.id
-                        ? 'bg-selected text-text-on-selected font-semibold shadow-xs'
-                        : 'bg-card text-text-secondary hover:bg-hover hover:text-text-primary'
+                        ? "bg-selected text-text-on-selected font-semibold shadow-xs"
+                        : "bg-card text-text-secondary hover:bg-hover hover:text-text-primary"
                     }`}
                   >
                     {t.label}
@@ -223,14 +243,16 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
             {/* Date Modified Filter */}
             <div className="space-y-2 mb-4">
-              <label className="block text-xs font-medium text-text-secondary">Date modified</label>
+              <label className="block text-xs font-medium text-text-secondary">
+                Date modified
+              </label>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { id: 'all' as FilterModified, label: 'Any time' },
-                  { id: 'today' as FilterModified, label: 'Today' },
-                  { id: '7days' as FilterModified, label: 'Last 7 days' },
-                  { id: '30days' as FilterModified, label: 'Last 30 days' },
-                  { id: 'this_year' as FilterModified, label: 'This year' }
+                  { id: "all" as FilterModified, label: "Any time" },
+                  { id: "today" as FilterModified, label: "Today" },
+                  { id: "7days" as FilterModified, label: "Last 7 days" },
+                  { id: "30days" as FilterModified, label: "Last 30 days" },
+                  { id: "this_year" as FilterModified, label: "This year" },
                 ].map((m) => (
                   <button
                     key={m.id}
@@ -238,8 +260,8 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     onClick={() => onModifiedFilterChange?.(m.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                       modifiedFilter === m.id
-                        ? 'bg-selected text-text-on-selected font-semibold shadow-xs'
-                        : 'bg-card text-text-secondary hover:bg-hover hover:text-text-primary'
+                        ? "bg-selected text-text-on-selected font-semibold shadow-xs"
+                        : "bg-card text-text-secondary hover:bg-hover hover:text-text-primary"
                     }`}
                   >
                     {m.label}
@@ -250,7 +272,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
             {/* Words / Item name */}
             <div className="space-y-1.5 mb-5">
-              <label className="block text-xs font-medium text-text-secondary">Item name contains</label>
+              <label className="block text-xs font-medium text-text-secondary">
+                Item name contains
+              </label>
               <input
                 type="text"
                 value={searchQuery}
@@ -287,13 +311,21 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
       {/* Right: Settings, Lock, and Account Avatar */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-end relative">
         <Tooltip text="Settings">
-          <IconButton aria-label="Settings" onClick={onOpenSettings} className="hidden sm:inline-flex">
+          <IconButton
+            aria-label="Settings"
+            onClick={onOpenSettings}
+            className="hidden sm:inline-flex"
+          >
             <Icon name="settings" size={20} />
           </IconButton>
         </Tooltip>
 
         <Tooltip text="Lock vault">
-          <IconButton aria-label="Lock vault" onClick={onLock} className="hidden sm:inline-flex">
+          <IconButton
+            aria-label="Lock vault"
+            onClick={onLock}
+            className="hidden sm:inline-flex"
+          >
             <Icon name="lock" size={20} />
           </IconButton>
         </Tooltip>
@@ -341,22 +373,22 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             <div className="space-y-1">
               {/* Day / Night Theme Switch Row */}
               <div
-                onClick={() => onThemeChange(isDark ? 'light' : 'dark')}
+                onClick={() => onThemeChange(isDark ? "light" : "dark")}
                 className="w-full h-11 px-3.5 rounded-xl flex items-center justify-between text-[14px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer select-none"
               >
                 <div className="flex items-center gap-3.5">
                   <span className="text-text-secondary shrink-0">
                     <Icon
-                      name={isDark ? 'dark_mode' : 'light_mode'}
+                      name={isDark ? "dark_mode" : "light_mode"}
                       size={20}
-                      className={isDark ? 'text-sky-400' : 'text-amber-500'}
+                      className={isDark ? "text-sky-400" : "text-amber-500"}
                     />
                   </span>
                   <span>Dark theme</span>
                 </div>
                 <ThemeSwitch
                   isDark={isDark}
-                  onToggle={() => onThemeChange(isDark ? 'light' : 'dark')}
+                  onToggle={() => onThemeChange(isDark ? "light" : "dark")}
                 />
               </div>
 

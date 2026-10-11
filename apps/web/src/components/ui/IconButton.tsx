@@ -1,30 +1,30 @@
-import React from 'react';
+import React from "react";
 
 export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  size?: 'sm' | 'md' | 'lg';
+  size?: "sm" | "md" | "lg";
   active?: boolean;
   tooltip?: string;
 }
 
 export const IconButton: React.FC<IconButtonProps> = ({
-  size = 'md',
+  size = "md",
   active = false,
   tooltip,
   children,
-  className = '',
+  className = "",
   disabled,
   title,
   ...props
 }) => {
   const sizeStyles = {
-    sm: 'w-8 h-8 p-1.5',
-    md: 'w-10 h-10 p-2.5',
-    lg: 'w-12 h-12 p-3'
+    sm: "w-8 h-8 p-1.5",
+    md: "w-10 h-10 p-2.5",
+    lg: "w-12 h-12 p-3",
   }[size];
 
   const activeStyles = active
-    ? 'bg-selected text-text-on-selected'
-    : 'text-text-secondary hover:text-text-primary hover:bg-hover active:bg-hover';
+    ? "bg-selected text-text-on-selected"
+    : "text-text-secondary hover:text-text-primary hover:bg-hover active:bg-hover";
 
   return (
     <button

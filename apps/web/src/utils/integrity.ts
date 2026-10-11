@@ -2,8 +2,8 @@ import {
   ItemManifest,
   calculateChunkCount,
   hexToBytes,
-  decryptThumbnail
-} from '@televault/crypto';
+  decryptThumbnail,
+} from "@televault/crypto";
 
 export interface IntegrityIssue {
   itemId: string;
@@ -22,7 +22,7 @@ export async function verifyLibraryIntegrity(
   items: ItemManifest[],
   thumbKey?: CryptoKey | null,
   thumbsMap: Record<string, string> = {},
-  onProgress?: (checked: number, total: number, currentName: string) => void
+  onProgress?: (checked: number, total: number, currentName: string) => void,
 ): Promise<IntegrityResult> {
   let cleanCount = 0;
   let corruptCount = 0;
@@ -40,22 +40,25 @@ export async function verifyLibraryIntegrity(
     if (!item.id || !item.name) {
       issues.push({
         itemId: item.id || `unknown-${idx}`,
-        name: item.name || 'unnamed',
-        error: 'Missing ID or name'
+        name: item.name || "unnamed",
+        error: "Missing ID or name",
       });
       itemCorrupted = true;
     }
 
     // 2. Non-folder files must have valid chunks and sizes
-    if (item.kind !== 'folder') {
+    if (item.kind !== "folder") {
       const chunks = item.chunks || [];
-      const expectedChunkCount = calculateChunkCount(item.size, item.chunkSize || 20 * 1024 * 1024);
+      const expectedChunkCount = calculateChunkCount(
+        item.size,
+        item.chunkSize || 20 * 1024 * 1024,
+      );
 
       if (chunks.length !== expectedChunkCount) {
         issues.push({
           itemId: item.id,
           name: item.name,
-          error: `Chunk count mismatch: manifest has ${chunks.length}, expected ${expectedChunkCount}`
+          error: `Chunk count mismatch: manifest has ${chunks.length}, expected ${expectedChunkCount}`,
         });
         itemCorrupted = true;
       }
@@ -65,18 +68,18 @@ export async function verifyLibraryIntegrity(
         issues.push({
           itemId: item.id,
           name: item.name,
-          error: `Size mismatch: sum of chunk sizes (${totalChunkBytes}) does not equal manifest size (${item.size})`
+          error: `Size mismatch: sum of chunk sizes (${totalChunkBytes}) does not equal manifest size (${item.size})`,
         });
         itemCorrupted = true;
       }
 
       for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
         const c = chunks[cIdx];
-        if (!c.fileId || typeof c.fileId !== 'string') {
+        if (!c.fileId || typeof c.fileId !== "string") {
           issues.push({
             itemId: item.id,
             name: item.name,
-            error: `Chunk ${cIdx} has missing or invalid Telegram fileId`
+            error: `Chunk ${cIdx} has missing or invalid Telegram fileId`,
           });
           itemCorrupted = true;
         }
@@ -87,7 +90,7 @@ export async function verifyLibraryIntegrity(
         issues.push({
           itemId: item.id,
           name: item.name,
-          error: `Invalid or missing SHA-256 hash: ${item.sha256}`
+          error: `Invalid or missing SHA-256 hash: ${item.sha256}`,
         });
         itemCorrupted = true;
       }
@@ -102,7 +105,8 @@ export async function verifyLibraryIntegrity(
           issues.push({
             itemId: item.id,
             name: item.name,
-            error: 'Thumbnail decryption failed (corrupted ciphertext or tag mismatch)'
+            error:
+              "Thumbnail decryption failed (corrupted ciphertext or tag mismatch)",
           });
           itemCorrupted = true;
         }
@@ -120,6 +124,6 @@ export async function verifyLibraryIntegrity(
     totalChecked: total,
     cleanCount,
     corruptCount,
-    issues
+    issues,
   };
 }

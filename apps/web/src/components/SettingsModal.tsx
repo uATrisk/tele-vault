@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
 import {
   VaultHeader,
   rewrapVault,
@@ -8,17 +8,17 @@ import {
   decryptChunk,
   encryptThumbnail,
   hexToBytes,
-  bytesToHex
-} from '@televault/crypto';
-import { api, ApiStatsResponse, ApiDoctorResponse } from '../api';
-import { idb } from '../db';
-import { Icon, IconName } from './ui/Icon';
-import { Button } from './ui/Button';
-import { IconButton } from './ui/IconButton';
-import { formatBytes } from '../utils/folderTree';
-import { getFileTypeMeta } from '../utils/fileType';
-import { processMediaFile } from '../upload/media';
-import { verifyLibraryIntegrity, IntegrityResult } from '../utils/integrity';
+  bytesToHex,
+} from "@televault/crypto";
+import { api, ApiStatsResponse, ApiDoctorResponse } from "../api";
+import { idb } from "../db";
+import { Icon, IconName } from "./ui/Icon";
+import { Button } from "./ui/Button";
+import { IconButton } from "./ui/IconButton";
+import { formatBytes } from "../utils/folderTree";
+import { getFileTypeMeta } from "../utils/fileType";
+import { processMediaFile } from "../upload/media";
+import { verifyLibraryIntegrity, IntegrityResult } from "../utils/integrity";
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -31,11 +31,11 @@ interface SettingsModalProps {
   autoLockMinutes: number;
   onSetAutoLockMinutes: (mins: number) => void;
   onVaultUpdated: (newHeader: VaultHeader) => void;
-  theme?: 'light' | 'dark' | 'system';
-  onSetTheme?: (theme: 'light' | 'dark' | 'system') => void;
+  theme?: "light" | "dark" | "system";
+  onSetTheme?: (theme: "light" | "dark" | "system") => void;
 }
 
-type SettingsTab = 'general' | 'doctor' | 'storage' | 'passphrase';
+type SettingsTab = "general" | "doctor" | "storage" | "passphrase";
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   header,
@@ -48,17 +48,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   autoLockMinutes,
   onSetAutoLockMinutes,
   onVaultUpdated,
-  theme = 'system',
-  onSetTheme
+  theme = "system",
+  onSetTheme,
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
 
   // Stats state
-  const [stats, setStats] = useState<ApiStatsResponse['stats'] | null>(null);
+  const [stats, setStats] = useState<ApiStatsResponse["stats"] | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
 
   // Doctor state
-  const [doctorReport, setDoctorReport] = useState<ApiDoctorResponse['report'] | null>(null);
+  const [doctorReport, setDoctorReport] = useState<
+    ApiDoctorResponse["report"] | null
+  >(null);
   const [loadingDoctor, setLoadingDoctor] = useState(false);
 
   // Snapshot backup state
@@ -69,9 +71,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [clearedDeviceFeedback, setClearedDeviceFeedback] = useState(false);
 
   // Change passphrase state
-  const [currentPassphrase, setCurrentPassphrase] = useState('');
-  const [newPassphrase, setNewPassphrase] = useState('');
-  const [confirmPassphrase, setConfirmPassphrase] = useState('');
+  const [currentPassphrase, setCurrentPassphrase] = useState("");
+  const [newPassphrase, setNewPassphrase] = useState("");
+  const [confirmPassphrase, setConfirmPassphrase] = useState("");
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [passphraseLoading, setPassphraseLoading] = useState(false);
   const [passphraseError, setPassphraseError] = useState<string | null>(null);
@@ -84,7 +86,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const res = await api.getStats();
       setStats(res.stats);
     } catch (err) {
-      console.error('Failed to load stats:', err);
+      console.error("Failed to load stats:", err);
     } finally {
       setLoadingStats(false);
     }
@@ -97,15 +99,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const res = await api.getDoctor();
       setDoctorReport(res.report);
     } catch (err) {
-      console.error('Failed to run doctor:', err);
+      console.error("Failed to run doctor:", err);
     } finally {
       setLoadingDoctor(false);
     }
   };
 
   useEffect(() => {
-    if (activeTab === 'storage') loadStats();
-    if (activeTab === 'doctor') loadDoctor();
+    if (activeTab === "storage") loadStats();
+    if (activeTab === "doctor") loadDoctor();
   }, [activeTab]);
 
   const handleCreateSnapshot = async () => {
@@ -116,7 +118,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setSnapshotSuccess(true);
       setTimeout(() => setSnapshotSuccess(false), 4000);
     } catch {
-      alert('Snapshot creation failed. Please verify Telegram bot admin permissions.');
+      alert(
+        "Snapshot creation failed. Please verify Telegram bot admin permissions.",
+      );
     } finally {
       setSnapshotLoading(false);
     }
@@ -129,18 +133,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleRebuildThumbnails = async () => {
     setRebuildingThumbs(true);
-    setRebuildProgress('Scanning for missing thumbnails...');
+    setRebuildProgress("Scanning for missing thumbnails...");
     setRebuildResult(null);
 
     try {
-      const effectiveThumbKey = thumbKey || (await deriveSubkey(masterKey, 'thumb'));
+      const effectiveThumbKey =
+        thumbKey || (await deriveSubkey(masterKey, "thumb"));
       const items = allItems || [];
       const previewable = items.filter(
-        (i) => getFileTypeMeta(i.mime, i.kind, i.name).previewable && i.chunks && i.chunks.length > 0
+        (i) =>
+          getFileTypeMeta(i.mime, i.kind, i.name).previewable &&
+          i.chunks &&
+          i.chunks.length > 0,
       );
 
       if (previewable.length === 0) {
-        setRebuildResult('No previewable media files found.');
+        setRebuildResult("No previewable media files found.");
         setRebuildingThumbs(false);
         return;
       }
@@ -156,7 +164,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const missing = previewable.filter((p) => !existingMap[p.id]);
 
       if (missing.length === 0) {
-        setRebuildResult('All thumbnails are already present!');
+        setRebuildResult("All thumbnails are already present!");
         setRebuildingThumbs(false);
         return;
       }
@@ -164,7 +172,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       let rebuiltCount = 0;
       for (let idx = 0; idx < missing.length; idx++) {
         const item = missing[idx];
-        setRebuildProgress(`Rebuilding thumbnail ${idx + 1} of ${missing.length}: ${item.name}...`);
+        setRebuildProgress(
+          `Rebuilding thumbnail ${idx + 1} of ${missing.length}: ${item.name}...`,
+        );
 
         try {
           const chunk0 = item.chunks[0];
@@ -175,29 +185,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             hexToBytes(item.id),
             0,
             item.chunks.length,
-            cipherBytes
+            cipherBytes,
           );
 
-          const fileObj = new File([plainBytes as BlobPart], item.name, { type: item.mime });
+          const fileObj = new File([plainBytes as BlobPart], item.name, {
+            type: item.mime,
+          });
           const mediaMeta = await processMediaFile(fileObj);
 
           if (mediaMeta.thumbnailBytes && mediaMeta.thumbnailBytes.length > 0) {
             const cipherThumb = await encryptThumbnail(
               effectiveThumbKey,
               hexToBytes(item.id),
-              mediaMeta.thumbnailBytes
+              mediaMeta.thumbnailBytes,
             );
             await api.uploadThumb(item.id, bytesToHex(cipherThumb));
             rebuiltCount++;
           }
         } catch (itemErr) {
-          console.warn(`Failed to rebuild thumbnail for ${item.name}:`, itemErr);
+          console.warn(
+            `Failed to rebuild thumbnail for ${item.name}:`,
+            itemErr,
+          );
         }
       }
 
-      setRebuildResult(`Successfully rebuilt ${rebuiltCount} of ${missing.length} missing thumbnail(s)!`);
+      setRebuildResult(
+        `Successfully rebuilt ${rebuiltCount} of ${missing.length} missing thumbnail(s)!`,
+      );
     } catch (err: any) {
-      setRebuildResult(`Thumbnail rebuild error: ${err?.message || 'Failed'}`);
+      setRebuildResult(`Thumbnail rebuild error: ${err?.message || "Failed"}`);
     } finally {
       setRebuildingThumbs(false);
       setRebuildProgress(null);
@@ -206,8 +223,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Verify integrity state & handler (Section 10.3 / 3.2)
   const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
-  const [integrityProgress, setIntegrityProgress] = useState<{ checked: number; total: number; currentName: string } | null>(null);
-  const [integrityResult, setIntegrityResult] = useState<IntegrityResult | null>(null);
+  const [integrityProgress, setIntegrityProgress] = useState<{
+    checked: number;
+    total: number;
+    currentName: string;
+  } | null>(null);
+  const [integrityResult, setIntegrityResult] =
+    useState<IntegrityResult | null>(null);
 
   const handleVerifyIntegrity = async () => {
     setVerifyingIntegrity(true);
@@ -217,7 +239,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const items = allItems || [];
       if (items.length === 0) {
-        setIntegrityResult({ totalChecked: 0, cleanCount: 0, corruptCount: 0, issues: [] });
+        setIntegrityResult({
+          totalChecked: 0,
+          cleanCount: 0,
+          corruptCount: 0,
+          issues: [],
+        });
         return;
       }
 
@@ -229,18 +256,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         Object.assign(thumbsMap, thumbs);
       }
 
-      const effectiveThumbKey = thumbKey || (await deriveSubkey(masterKey, 'thumb'));
+      const effectiveThumbKey =
+        thumbKey || (await deriveSubkey(masterKey, "thumb"));
       const report = await verifyLibraryIntegrity(
         items,
         effectiveThumbKey,
         thumbsMap,
         (checked, total, currentName) => {
           setIntegrityProgress({ checked, total, currentName });
-        }
+        },
       );
       setIntegrityResult(report);
     } catch (err: any) {
-      console.error('Integrity check error:', err);
+      console.error("Integrity check error:", err);
     } finally {
       setVerifyingIntegrity(false);
     }
@@ -258,15 +286,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setPassphraseSuccess(false);
 
     if (!currentPassphrase) {
-      setPassphraseError('Current passphrase is required.');
+      setPassphraseError("Current passphrase is required.");
       return;
     }
-    if (newPassphrase.length < 14 && newPassphrase.trim().split(/\s+/).length < 5) {
-      setPassphraseError('Passphrase must be at least 14 characters or 5 words.');
+    if (
+      newPassphrase.length < 14 &&
+      newPassphrase.trim().split(/\s+/).length < 5
+    ) {
+      setPassphraseError(
+        "Passphrase must be at least 14 characters or 5 words.",
+      );
       return;
     }
     if (newPassphrase !== confirmPassphrase) {
-      setPassphraseError('Passphrases do not match.');
+      setPassphraseError("Passphrases do not match.");
       return;
     }
 
@@ -275,30 +308,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const { header: updatedHeader } = await changeVaultPassphrase(
         currentPassphrase,
         newPassphrase,
-        header
+        header,
       );
 
       const res = await api.rewrapVault(updatedHeader, header.rev);
       if (!res.ok) {
-        throw new Error(res.error || 'Failed to update vault header on server');
+        throw new Error(res.error || "Failed to update vault header on server");
       }
-      onVaultUpdated({ ...updatedHeader, rev: res.rev || updatedHeader.rev + 1 });
+      onVaultUpdated({
+        ...updatedHeader,
+        rev: res.rev || updatedHeader.rev + 1,
+      });
       setPassphraseSuccess(true);
-      setCurrentPassphrase('');
-      setNewPassphrase('');
-      setConfirmPassphrase('');
+      setCurrentPassphrase("");
+      setNewPassphrase("");
+      setConfirmPassphrase("");
     } catch (err: any) {
-      setPassphraseError(err.message || 'Failed to change passphrase');
+      setPassphraseError(err.message || "Failed to change passphrase");
     } finally {
       setPassphraseLoading(false);
     }
   };
 
   const navItems: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
-    { id: 'general', label: 'General & Security', icon: 'tune' },
-    { id: 'doctor', label: 'Telegram Health', icon: 'shield' },
-    { id: 'storage', label: 'Storage & Backup', icon: 'cloud_done' },
-    { id: 'passphrase', label: 'Change Passphrase', icon: 'lock' }
+    { id: "general", label: "General & Security", icon: "tune" },
+    { id: "doctor", label: "Telegram Health", icon: "shield" },
+    { id: "storage", label: "Storage & Backup", icon: "cloud_done" },
+    { id: "passphrase", label: "Change Passphrase", icon: "lock" },
   ];
 
   return (
@@ -311,7 +347,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <div className="w-full max-w-3xl bg-surface border border-divider/40 rounded-[28px] shadow-[0_24px_48px_rgba(0,0,0,0.18)] flex flex-col h-[580px] max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150 text-text-primary">
         {/* Header - Google Drive Modal Bar */}
         <div className="flex items-center justify-between h-16 px-6 sm:px-7 border-b border-divider/30 shrink-0">
-          <h2 id="settings-dialog-title" className="text-[22px] font-normal tracking-tight text-text-primary">
+          <h2
+            id="settings-dialog-title"
+            className="text-[22px] font-normal tracking-tight text-text-primary"
+          >
             Vault Settings
           </h2>
           <div className="flex items-center gap-3">
@@ -345,8 +384,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClick={() => setActiveTab(item.id)}
                   className={`flex items-center gap-2 sm:gap-3 px-3.5 sm:px-4 py-1.5 sm:py-2.5 rounded-full text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer text-left ${
                     isActive
-                      ? 'bg-[#C2E7FF] text-[#001D35] dark:bg-[#004A77] dark:text-[#C2E7FF] font-semibold shadow-xs'
-                      : 'text-text-secondary hover:text-text-primary hover:bg-[#1F1F1F]/[0.05] dark:hover:bg-[#E3E3E3]/[0.06]'
+                      ? "bg-[#C2E7FF] text-[#001D35] dark:bg-[#004A77] dark:text-[#C2E7FF] font-semibold shadow-xs"
+                      : "text-text-secondary hover:text-text-primary hover:bg-[#1F1F1F]/[0.05] dark:hover:bg-[#E3E3E3]/[0.06]"
                   }`}
                 >
                   <Icon
@@ -354,8 +393,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     size={17}
                     className={
                       isActive
-                        ? 'text-[#001D35] dark:text-[#C2E7FF] shrink-0'
-                        : 'text-text-secondary shrink-0'
+                        ? "text-[#001D35] dark:text-[#C2E7FF] shrink-0"
+                        : "text-text-secondary shrink-0"
                     }
                   />
                   <span className="truncate">{item.label}</span>
@@ -367,22 +406,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Right Content Pane */}
           <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8 space-y-7 divide-y divide-divider/25 text-sm">
             {/* TAB 1: GENERAL & SECURITY */}
-            {activeTab === 'general' && (
+            {activeTab === "general" && (
               <>
                 {/* 1. Appearance Row */}
                 {onSetTheme && (
                   <div className="pt-0 space-y-3">
                     <div>
-                      <h3 className="text-[14px] font-medium text-text-primary">Appearance</h3>
+                      <h3 className="text-[14px] font-medium text-text-primary">
+                        Appearance
+                      </h3>
                       <p className="text-[12px] text-text-secondary mt-0.5">
                         Choose light, dark, or follow device system settings
                       </p>
                     </div>
                     <div className="inline-flex p-1 bg-[#F0F4F9] dark:bg-[#282A2C] rounded-full border border-divider/30 gap-1">
                       {[
-                        { id: 'light' as const, label: 'Light', icon: 'light_mode' as const },
-                        { id: 'dark' as const, label: 'Dark', icon: 'dark_mode' as const },
-                        { id: 'system' as const, label: 'Device default', icon: 'settings' as const }
+                        {
+                          id: "light" as const,
+                          label: "Light",
+                          icon: "light_mode" as const,
+                        },
+                        {
+                          id: "dark" as const,
+                          label: "Dark",
+                          icon: "dark_mode" as const,
+                        },
+                        {
+                          id: "system" as const,
+                          label: "Device default",
+                          icon: "settings" as const,
+                        },
                       ].map((t) => (
                         <button
                           key={t.id}
@@ -390,8 +443,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={() => onSetTheme(t.id)}
                           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                             theme === t.id
-                              ? 'bg-surface text-text-primary font-semibold shadow-xs'
-                              : 'text-text-secondary hover:text-text-primary'
+                              ? "bg-surface text-text-primary font-semibold shadow-xs"
+                              : "text-text-secondary hover:text-text-primary"
                           }`}
                         >
                           <Icon name={t.icon} size={14} />
@@ -405,9 +458,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 2. Inactivity Auto-Lock Row */}
                 <div className="pt-5 space-y-3">
                   <div>
-                    <h3 className="text-[14px] font-medium text-text-primary">Auto-Lock Inactivity Timer</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Auto-Lock Inactivity Timer
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Automatically purges decrypted master keys from browser memory after inactivity
+                      Automatically purges decrypted master keys from browser
+                      memory after inactivity
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -418,8 +474,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => onSetAutoLockMinutes(mins)}
                         className={`h-9 px-4 rounded-full border text-[13px] font-medium transition-all cursor-pointer ${
                           autoLockMinutes === mins
-                            ? 'border-accent bg-[#C2E7FF] text-[#001D35] dark:bg-[#004A77] dark:text-[#C2E7FF] font-semibold shadow-xs'
-                            : 'border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary'
+                            ? "border-accent bg-[#C2E7FF] text-[#001D35] dark:bg-[#004A77] dark:text-[#C2E7FF] font-semibold shadow-xs"
+                            : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
                         }`}
                       >
                         {mins} minutes
@@ -431,14 +487,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 3. Remembered Device Row */}
                 <div className="pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="max-w-md">
-                    <h3 className="text-[14px] font-medium text-text-primary">Remembered device</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Remembered device
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Vault master key is cached in browser secure storage for seamless unlock on this device
+                      Vault master key is cached in browser secure storage for
+                      seamless unlock on this device
                     </p>
                     {clearedDeviceFeedback && (
                       <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1 animate-in fade-in">
                         <Icon name="check_circle" size={13} />
-                        Remembered device key cleared. Future sessions will require passphrase.
+                        Remembered device key cleared. Future sessions will
+                        require passphrase.
                       </p>
                     )}
                   </div>
@@ -457,7 +517,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 4. Active Session Row */}
                 <div className="pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="max-w-md">
-                    <h3 className="text-[14px] font-medium text-text-primary">Active session</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Active session
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
                       Lock your vault immediately or end current session
                     </p>
@@ -487,13 +549,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* TAB 2: TELEGRAM HEALTH */}
-            {activeTab === 'doctor' && (
+            {activeTab === "doctor" && (
               <div className="pt-0 space-y-4">
                 <div className="flex items-center justify-between pb-1">
                   <div>
-                    <h3 className="text-[14px] font-medium text-text-primary">Telegram Diagnostics</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Telegram Diagnostics
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5">
-                      Automated security checks for Telegram bot and private storage channel
+                      Automated security checks for Telegram bot and private
+                      storage channel
                     </p>
                   </div>
                   <Button
@@ -501,7 +566,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     variant="outline"
                     onClick={loadDoctor}
                     disabled={loadingDoctor}
-                    icon={<Icon name="refresh" size={14} className={loadingDoctor ? 'animate-spin' : ''} />}
+                    icon={
+                      <Icon
+                        name="refresh"
+                        size={14}
+                        className={loadingDoctor ? "animate-spin" : ""}
+                      />
+                    }
                     className="text-xs font-medium cursor-pointer"
                   >
                     Re-check
@@ -510,14 +581,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {loadingDoctor ? (
                   <div className="py-12 text-center text-text-secondary space-y-2">
-                    <Icon name="refresh" size={24} className="animate-spin mx-auto text-accent" />
-                    <p className="text-xs">Running diagnostics against Telegram channel...</p>
+                    <Icon
+                      name="refresh"
+                      size={24}
+                      className="animate-spin mx-auto text-accent"
+                    />
+                    <p className="text-xs">
+                      Running diagnostics against Telegram channel...
+                    </p>
                   </div>
                 ) : (
                   <div className="divide-y divide-divider/25 rounded-2xl border border-divider/40 overflow-hidden bg-surface">
                     {doctorReport?.checks.map((chk) => {
-                      const isPass = chk.status === 'pass';
-                      const isWarn = chk.status === 'warn';
+                      const isPass = chk.status === "pass";
+                      const isWarn = chk.status === "warn";
                       return (
                         <div
                           key={chk.name}
@@ -525,25 +602,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           <div className="mt-0.5 shrink-0">
                             {isPass ? (
-                              <Icon name="check_circle" size={17} className="text-emerald-500" />
+                              <Icon
+                                name="check_circle"
+                                size={17}
+                                className="text-emerald-500"
+                              />
                             ) : isWarn ? (
-                              <Icon name="warning" size={17} className="text-amber-500" />
+                              <Icon
+                                name="warning"
+                                size={17}
+                                className="text-amber-500"
+                              />
                             ) : (
-                              <Icon name="cancel" size={17} className="text-danger" />
+                              <Icon
+                                name="cancel"
+                                size={17}
+                                className="text-danger"
+                              />
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-medium text-text-primary capitalize">
-                                {chk.name.replace(/_/g, ' ')}
+                                {chk.name.replace(/_/g, " ")}
                               </span>
                               <span
                                 className={`text-[11px] font-semibold uppercase ${
                                   isPass
-                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    ? "text-emerald-600 dark:text-emerald-400"
                                     : isWarn
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-danger'
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-danger"
                                 }`}
                               >
                                 {chk.status}
@@ -562,16 +651,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* TAB 3: STORAGE & BACKUP */}
-            {activeTab === 'storage' && (
+            {activeTab === "storage" && (
               <>
                 {/* 1. Storage Bar Section (Google Drive signature layout) */}
                 <div className="pt-0 space-y-3">
                   <div className="flex items-baseline justify-between">
                     <div>
-                      <h3 className="text-[14px] font-medium text-text-primary">Storage</h3>
+                      <h3 className="text-[14px] font-medium text-text-primary">
+                        Storage
+                      </h3>
                       <p className="text-[12px] text-text-secondary mt-0.5">
                         {loadingStats
-                          ? 'Calculating storage...'
+                          ? "Calculating storage..."
                           : `${formatBytes(stats?.totalBytes || 0)} used of Unlimited Telegram Cloud`}
                       </p>
                     </div>
@@ -584,7 +675,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       style={{
                         width: stats?.totalBytes
                           ? `${Math.min(100, Math.max(3, (stats.totalBytes / (1024 * 1024 * 100)) * 100))}%`
-                          : '0%'
+                          : "0%",
                       }}
                     />
                   </div>
@@ -593,16 +684,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {!loadingStats && stats && (
                     <div className="grid grid-cols-3 gap-2 pt-2 text-xs">
                       <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                        <span className="text-text-secondary block text-[11px]">Media files</span>
-                        <span className="font-semibold text-text-primary text-[14px]">{stats.itemCount}</span>
+                        <span className="text-text-secondary block text-[11px]">
+                          Media files
+                        </span>
+                        <span className="font-semibold text-text-primary text-[14px]">
+                          {stats.itemCount}
+                        </span>
                       </div>
                       <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                        <span className="text-text-secondary block text-[11px]">Telegram chunks</span>
-                        <span className="font-semibold text-text-primary text-[14px]">{stats.totalChunks}</span>
+                        <span className="text-text-secondary block text-[11px]">
+                          Telegram chunks
+                        </span>
+                        <span className="font-semibold text-text-primary text-[14px]">
+                          {stats.totalChunks}
+                        </span>
                       </div>
                       <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                        <span className="text-text-secondary block text-[11px]">Storage engine</span>
-                        <span className="font-semibold text-text-primary text-[14px] truncate block">Telegram MTProto</span>
+                        <span className="text-text-secondary block text-[11px]">
+                          Storage engine
+                        </span>
+                        <span className="font-semibold text-text-primary text-[14px] truncate block">
+                          Telegram MTProto
+                        </span>
                       </div>
                     </div>
                   )}
@@ -611,9 +714,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 2. Disaster Recovery Snapshot */}
                 <div className="pt-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div className="max-w-md">
-                    <h3 className="text-[14px] font-medium text-text-primary">Disaster recovery snapshot</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Disaster recovery snapshot
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Builds an encrypted library snapshot manifest and pins it to your private Telegram storage channel. Allows full library recovery even if local device cache is purged.
+                      Builds an encrypted library snapshot manifest and pins it
+                      to your private Telegram storage channel. Allows full
+                      library recovery even if local device cache is purged.
                     </p>
                     {snapshotSuccess && (
                       <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 mt-2 flex items-center gap-1.5 animate-in fade-in">
@@ -624,13 +731,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {stats?.lastSnapshotAt && (
                       <p className="text-[11.5px] text-text-secondary mt-1.5 flex items-center gap-1.5">
                         <Icon name="cloud_done" size={14} />
-                        Last snapshot: {new Date(stats.lastSnapshotAt).toLocaleString()}
+                        Last snapshot:{" "}
+                        {new Date(stats.lastSnapshotAt).toLocaleString()}
                       </p>
                     )}
                     {stats?.lastSnapshotError && (
                       <div className="mt-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs flex items-center gap-2">
                         <Icon name="warning" size={14} className="shrink-0" />
-                        <span>Last snapshot error: {stats.lastSnapshotError}</span>
+                        <span>
+                          Last snapshot error: {stats.lastSnapshotError}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -640,10 +750,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       size="sm"
                       onClick={handleCreateSnapshot}
                       disabled={snapshotLoading}
-                      icon={snapshotLoading ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
+                      icon={
+                        snapshotLoading ? (
+                          <Icon
+                            name="refresh"
+                            size={14}
+                            className="animate-spin"
+                          />
+                        ) : undefined
+                      }
                       className="text-xs font-medium cursor-pointer"
                     >
-                      {snapshotLoading ? 'Creating Snapshot...' : 'Pin Snapshot in Telegram'}
+                      {snapshotLoading
+                        ? "Creating Snapshot..."
+                        : "Pin Snapshot in Telegram"}
                     </Button>
                   </div>
                 </div>
@@ -651,13 +771,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 3. Rebuild Missing Thumbnails (BUG-03/2.3) */}
                 <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div className="max-w-md">
-                    <h3 className="text-[14px] font-medium text-text-primary">Thumbnails cache</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Thumbnails cache
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      If thumbnails were lost after a disaster recovery or cache clear, reconstruct them directly from chunk 0 in Telegram.
+                      If thumbnails were lost after a disaster recovery or cache
+                      clear, reconstruct them directly from chunk 0 in Telegram.
                     </p>
                     {rebuildProgress && (
                       <p className="text-[11.5px] text-accent mt-2 flex items-center gap-1.5 animate-in fade-in">
-                        <Icon name="refresh" size={14} className="animate-spin" />
+                        <Icon
+                          name="refresh"
+                          size={14}
+                          className="animate-spin"
+                        />
                         {rebuildProgress}
                       </p>
                     )}
@@ -674,10 +801,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       size="sm"
                       onClick={handleRebuildThumbnails}
                       disabled={rebuildingThumbs}
-                      icon={rebuildingThumbs ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
+                      icon={
+                        rebuildingThumbs ? (
+                          <Icon
+                            name="refresh"
+                            size={14}
+                            className="animate-spin"
+                          />
+                        ) : undefined
+                      }
                       className="text-xs font-medium cursor-pointer"
                     >
-                      {rebuildingThumbs ? 'Rebuilding...' : 'Rebuild missing thumbnails'}
+                      {rebuildingThumbs
+                        ? "Rebuilding..."
+                        : "Rebuild missing thumbnails"}
                     </Button>
                   </div>
                 </div>
@@ -685,20 +822,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 4. Verify Library Integrity (PROJECT_BRIEF 10.3 / 3.2) */}
                 <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div className="max-w-md">
-                    <h3 className="text-[14px] font-medium text-text-primary">Library integrity</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Library integrity
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Scans every stored item manifest, verifies chunk sizes, checks SHA-256 hashes, and tests thumbnail decryption.
+                      Scans every stored item manifest, verifies chunk sizes,
+                      checks SHA-256 hashes, and tests thumbnail decryption.
                     </p>
                     {verifyingIntegrity && integrityProgress && (
                       <div className="mt-2.5 space-y-1.5 animate-in fade-in">
                         <div className="flex items-center justify-between text-[11px] text-text-secondary">
-                          <span className="truncate max-w-[200px]">{integrityProgress.currentName}</span>
-                          <span>{Math.round((integrityProgress.checked / integrityProgress.total) * 100)}% ({integrityProgress.checked}/{integrityProgress.total})</span>
+                          <span className="truncate max-w-[200px]">
+                            {integrityProgress.currentName}
+                          </span>
+                          <span>
+                            {Math.round(
+                              (integrityProgress.checked /
+                                integrityProgress.total) *
+                                100,
+                            )}
+                            % ({integrityProgress.checked}/
+                            {integrityProgress.total})
+                          </span>
                         </div>
                         <div className="w-full h-1.5 bg-surface-hover rounded-full overflow-hidden">
                           <div
                             className="h-full bg-accent transition-all duration-150"
-                            style={{ width: `${Math.round((integrityProgress.checked / integrityProgress.total) * 100)}%` }}
+                            style={{
+                              width: `${Math.round((integrityProgress.checked / integrityProgress.total) * 100)}%`,
+                            }}
                           />
                         </div>
                       </div>
@@ -708,22 +860,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {integrityResult.corruptCount === 0 ? (
                           <p className="text-[11.5px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                             <Icon name="check_circle" size={14} />
-                            All {integrityResult.totalChecked} items verified clean. No corruption detected.
+                            All {integrityResult.totalChecked} items verified
+                            clean. No corruption detected.
                           </p>
                         ) : (
                           <div className="p-2.5 rounded-lg bg-danger/10 border border-danger/20 text-danger text-xs space-y-1.5">
                             <div className="flex items-center gap-1.5 font-medium">
-                              <Icon name="warning" size={14} className="shrink-0" />
-                              <span>{integrityResult.corruptCount} corrupted item(s) found ({integrityResult.cleanCount} clean)</span>
+                              <Icon
+                                name="warning"
+                                size={14}
+                                className="shrink-0"
+                              />
+                              <span>
+                                {integrityResult.corruptCount} corrupted item(s)
+                                found ({integrityResult.cleanCount} clean)
+                              </span>
                             </div>
                             <ul className="text-[11px] list-disc list-inside space-y-0.5 text-danger/90">
-                              {integrityResult.issues.slice(0, 5).map((iss, i) => (
-                                <li key={i} className="truncate">
-                                  <strong>{iss.name}</strong>: {iss.error}
-                                </li>
-                              ))}
+                              {integrityResult.issues
+                                .slice(0, 5)
+                                .map((iss, i) => (
+                                  <li key={i} className="truncate">
+                                    <strong>{iss.name}</strong>: {iss.error}
+                                  </li>
+                                ))}
                               {integrityResult.issues.length > 5 && (
-                                <li>...and {integrityResult.issues.length - 5} more</li>
+                                <li>
+                                  ...and {integrityResult.issues.length - 5}{" "}
+                                  more
+                                </li>
                               )}
                             </ul>
                           </div>
@@ -737,10 +902,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       size="sm"
                       onClick={handleVerifyIntegrity}
                       disabled={verifyingIntegrity}
-                      icon={verifyingIntegrity ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
+                      icon={
+                        verifyingIntegrity ? (
+                          <Icon
+                            name="refresh"
+                            size={14}
+                            className="animate-spin"
+                          />
+                        ) : undefined
+                      }
                       className="text-xs font-medium cursor-pointer"
                     >
-                      {verifyingIntegrity ? 'Verifying...' : 'Verify integrity'}
+                      {verifyingIntegrity ? "Verifying..." : "Verify integrity"}
                     </Button>
                   </div>
                 </div>
@@ -748,14 +921,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* TAB 4: CHANGE PASSPHRASE */}
-            {activeTab === 'passphrase' && (
+            {activeTab === "passphrase" && (
               <>
                 {/* 1. Change Passphrase Form */}
                 <div className="pt-0 space-y-4">
                   <div>
-                    <h3 className="text-[14px] font-medium text-text-primary">Re-wrap Master Key</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Re-wrap Master Key
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Update your master passphrase without re-encrypting or re-uploading your files.
+                      Update your master passphrase without re-encrypting or
+                      re-uploading your files.
                     </p>
                   </div>
 
@@ -767,18 +943,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                   {passphraseSuccess && (
                     <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2">
-                      <Icon name="check_circle" size={16} className="shrink-0" />
+                      <Icon
+                        name="check_circle"
+                        size={16}
+                        className="shrink-0"
+                      />
                       <span>Passphrase updated successfully!</span>
                     </div>
                   )}
 
-                  <form onSubmit={handleChangePassphrase} className="space-y-3.5 max-w-md">
+                  <form
+                    onSubmit={handleChangePassphrase}
+                    className="space-y-3.5 max-w-md"
+                  >
                     <div className="space-y-1">
                       <label className="block text-[12px] font-medium text-text-secondary">
                         Current Master Passphrase
                       </label>
                       <input
-                        type={showPassphrase ? 'text' : 'password'}
+                        type={showPassphrase ? "text" : "password"}
                         value={currentPassphrase}
                         onChange={(e) => setCurrentPassphrase(e.target.value)}
                         placeholder="Enter your current passphrase"
@@ -792,7 +975,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </label>
                       <div className="relative">
                         <input
-                          type={showPassphrase ? 'text' : 'password'}
+                          type={showPassphrase ? "text" : "password"}
                           value={newPassphrase}
                           onChange={(e) => setNewPassphrase(e.target.value)}
                           placeholder="Min 14 characters or 5 words"
@@ -802,9 +985,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           type="button"
                           onClick={() => setShowPassphrase(!showPassphrase)}
                           className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-text-primary focus:outline-none cursor-pointer"
-                          aria-label={showPassphrase ? 'Hide password' : 'Show password'}
+                          aria-label={
+                            showPassphrase ? "Hide password" : "Show password"
+                          }
                         >
-                          <Icon name={showPassphrase ? 'visibility_off' : 'visibility'} size={17} />
+                          <Icon
+                            name={
+                              showPassphrase ? "visibility_off" : "visibility"
+                            }
+                            size={17}
+                          />
                         </button>
                       </div>
                     </div>
@@ -814,7 +1004,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Confirm New Passphrase
                       </label>
                       <input
-                        type={showPassphrase ? 'text' : 'password'}
+                        type={showPassphrase ? "text" : "password"}
                         value={confirmPassphrase}
                         onChange={(e) => setConfirmPassphrase(e.target.value)}
                         placeholder="Re-type new passphrase"
@@ -827,11 +1017,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="submit"
                         variant="primary"
                         size="sm"
-                        disabled={passphraseLoading || !currentPassphrase || !newPassphrase}
-                        icon={passphraseLoading ? <Icon name="refresh" size={14} className="animate-spin" /> : undefined}
+                        disabled={
+                          passphraseLoading ||
+                          !currentPassphrase ||
+                          !newPassphrase
+                        }
+                        icon={
+                          passphraseLoading ? (
+                            <Icon
+                              name="refresh"
+                              size={14}
+                              className="animate-spin"
+                            />
+                          ) : undefined
+                        }
                         className="text-xs font-medium cursor-pointer"
                       >
-                        {passphraseLoading ? 'Re-wrapping Keys...' : 'Update Passphrase'}
+                        {passphraseLoading
+                          ? "Re-wrapping Keys..."
+                          : "Update Passphrase"}
                       </Button>
                     </div>
                   </form>
@@ -840,27 +1044,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* 2. Zero-Knowledge Cryptographic Specs */}
                 <div className="pt-5 space-y-3">
                   <div>
-                    <h3 className="text-[14px] font-medium text-text-primary">Zero-knowledge cryptography</h3>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Zero-knowledge cryptography
+                    </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5">
-                      TeleVault runs authenticated WebCrypto operations entirely inside your client browser
+                      TeleVault runs authenticated WebCrypto operations entirely
+                      inside your client browser
                     </p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                      <span className="text-text-secondary block text-[11px]">Symmetric cipher</span>
-                      <span className="font-semibold text-text-primary">AES-256-GCM (Authenticated)</span>
+                      <span className="text-text-secondary block text-[11px]">
+                        Symmetric cipher
+                      </span>
+                      <span className="font-semibold text-text-primary">
+                        AES-256-GCM (Authenticated)
+                      </span>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                      <span className="text-text-secondary block text-[11px]">Passphrase derivation</span>
-                      <span className="font-semibold text-text-primary">PBKDF2-HMAC-SHA256 (600k rounds)</span>
+                      <span className="text-text-secondary block text-[11px]">
+                        Passphrase derivation
+                      </span>
+                      <span className="font-semibold text-text-primary">
+                        PBKDF2-HMAC-SHA256 (600k rounds)
+                      </span>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                      <span className="text-text-secondary block text-[11px]">Subkey isolation</span>
-                      <span className="font-semibold text-text-primary">HKDF-SHA256 hierarchical</span>
+                      <span className="text-text-secondary block text-[11px]">
+                        Subkey isolation
+                      </span>
+                      <span className="font-semibold text-text-primary">
+                        HKDF-SHA256 hierarchical
+                      </span>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#161718] border border-divider/30">
-                      <span className="text-text-secondary block text-[11px]">Storage privacy</span>
-                      <span className="font-semibold text-text-primary">Random-named opaque .bin blobs</span>
+                      <span className="text-text-secondary block text-[11px]">
+                        Storage privacy
+                      </span>
+                      <span className="font-semibold text-text-primary">
+                        Random-named opaque .bin blobs
+                      </span>
                     </div>
                   </div>
                 </div>

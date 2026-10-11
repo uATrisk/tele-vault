@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect } from "react";
 
 export interface SnackbarProps {
   message: string;
@@ -15,7 +15,7 @@ export const Snackbar: React.FC<SnackbarProps> = ({
   onClose,
   actionLabel,
   onAction,
-  durationMs = 5000
+  durationMs = 5000,
 }) => {
   useEffect(() => {
     if (!isOpen) return;

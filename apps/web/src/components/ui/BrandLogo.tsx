@@ -1,4 +1,4 @@
-import React from 'react';
+import React from "react";
 
 interface BrandLogoProps {
   size?: number | string;
@@ -7,7 +7,7 @@ interface BrandLogoProps {
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   size = 32,
-  className = ''
+  className = "",
 }) => {
   return (
     <svg
@@ -20,17 +20,44 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       aria-label="TeleVault Logo"
     >
       <defs>
-        <linearGradient id="tv-grad-bg" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id="tv-grad-bg"
+          x1="4"
+          y1="4"
+          x2="28"
+          y2="28"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0%" stopColor="#29B6F6" />
           <stop offset="55%" stopColor="#0288D1" />
           <stop offset="100%" stopColor="#01579B" />
         </linearGradient>
-        <linearGradient id="tv-grad-vault" x1="16" y1="2" x2="16" y2="30" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id="tv-grad-vault"
+          x1="16"
+          y1="2"
+          x2="16"
+          y2="30"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0%" stopColor="#E0F2FE" />
           <stop offset="100%" stopColor="#7DD3FC" />
         </linearGradient>
-        <filter id="tv-plane-shadow" x="3" y="5" width="26" height="24" filterUnits="userSpaceOnUse">
-          <feDropShadow dx="0" dy="1.2" stdDeviation="1" floodColor="#01579B" floodOpacity="0.45" />
+        <filter
+          id="tv-plane-shadow"
+          x="3"
+          y="5"
+          width="26"
+          height="24"
+          filterUnits="userSpaceOnUse"
+        >
+          <feDropShadow
+            dx="0"
+            dy="1.2"
+            stdDeviation="1"
+            floodColor="#01579B"
+            floodOpacity="0.45"
+          />
         </filter>
       </defs>
 

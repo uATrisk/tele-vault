@@ -1,25 +1,47 @@
-import { describe, it, expect, vi } from 'vitest';
-import { exportItemsAsZip, createZipStream } from './zipExport';
-import { ItemManifest, randomBytes, importMasterKey, deriveSubkey, encryptChunk, hexToBytes } from '@televault/crypto';
-import { api } from '../api';
+import { describe, it, expect, vi } from "vitest";
+import { exportItemsAsZip, createZipStream } from "./zipExport";
+import {
+  ItemManifest,
+  randomBytes,
+  importMasterKey,
+  deriveSubkey,
+  encryptChunk,
+  hexToBytes,
+} from "@televault/crypto";
+import { api } from "../api";
 
-describe('PERF-01: streaming zip export', () => {
-  it('createZipStream produces a Response stream with sequential progress', async () => {
+describe("PERF-01: streaming zip export", () => {
+  it("createZipStream produces a Response stream with sequential progress", async () => {
     const masterKey = await importMasterKey(randomBytes(32));
-    const fileId = '0123456789abcdef0123456789abcdef';
+    const fileId = "0123456789abcdef0123456789abcdef";
     const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
-    const plainChunk = new TextEncoder().encode('Hello, streaming zip!');
-    const cipherChunk = await encryptChunk(fileKey, hexToBytes(fileId), 0, 1, plainChunk);
+    const plainChunk = new TextEncoder().encode("Hello, streaming zip!");
+    const cipherChunk = await encryptChunk(
+      fileKey,
+      hexToBytes(fileId),
+      0,
+      1,
+      plainChunk,
+    );
 
-    vi.spyOn(api, 'downloadChunk').mockResolvedValue(cipherChunk);
+    vi.spyOn(api, "downloadChunk").mockResolvedValue(cipherChunk);
 
     const manifest: ItemManifest = {
+      v: 2,
       id: fileId,
-      name: 'test.txt',
+      name: "test.txt",
       size: plainChunk.byteLength,
-      mime: 'text/plain',
-      uploadedAt: Date.now(),
-      chunks: [{ fileId: 'chunk_1', size: plainChunk.byteLength, hash: 'h1' }]
+      mime: "text/plain",
+      sha256: "abc",
+      chunkSize: 16777216,
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      chunks: [{ fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 }],
     };
 
     const progressLogs: any[] = [];
@@ -27,7 +49,7 @@ describe('PERF-01: streaming zip export', () => {
       targets: [manifest],
       allItems: [manifest],
       masterKey,
-      onProgress: (p) => progressLogs.push(p)
+      onProgress: (p) => progressLogs.push(p),
     });
 
     expect(response).toBeInstanceOf(Response);
@@ -35,25 +57,40 @@ describe('PERF-01: streaming zip export', () => {
 
     const blob = await response.blob();
     expect(blob.size).toBeGreaterThan(0);
-    expect(progressLogs.some((p) => p.currentName === 'test.txt')).toBe(true);
+    expect(progressLogs.some((p) => p.currentName === "test.txt")).toBe(true);
   });
 
-  it('exportItemsAsZip streams to writable when showSaveFilePicker is available', async () => {
+  it("exportItemsAsZip streams to writable when showSaveFilePicker is available", async () => {
     const masterKey = await importMasterKey(randomBytes(32));
-    const fileId = '0123456789abcdef0123456789abcdef';
+    const fileId = "0123456789abcdef0123456789abcdef";
     const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
-    const plainChunk = new TextEncoder().encode('Stream direct to disk');
-    const cipherChunk = await encryptChunk(fileKey, hexToBytes(fileId), 0, 1, plainChunk);
+    const plainChunk = new TextEncoder().encode("Stream direct to disk");
+    const cipherChunk = await encryptChunk(
+      fileKey,
+      hexToBytes(fileId),
+      0,
+      1,
+      plainChunk,
+    );
 
-    vi.spyOn(api, 'downloadChunk').mockResolvedValue(cipherChunk);
+    vi.spyOn(api, "downloadChunk").mockResolvedValue(cipherChunk);
 
     const manifest: ItemManifest = {
+      v: 2,
       id: fileId,
-      name: 'disk.txt',
+      name: "disk.txt",
       size: plainChunk.byteLength,
-      mime: 'text/plain',
-      uploadedAt: Date.now(),
-      chunks: [{ fileId: 'chunk_1', size: plainChunk.byteLength, hash: 'h1' }]
+      mime: "text/plain",
+      sha256: "abc",
+      chunkSize: 16777216,
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      chunks: [{ fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 }],
     };
 
     const chunksWritten: Uint8Array[] = [];
@@ -62,23 +99,23 @@ describe('PERF-01: streaming zip export', () => {
         chunksWritten.push(chunk);
       }),
       close: vi.fn(),
-      abort: vi.fn()
+      abort: vi.fn(),
     };
     const writableStream = new WritableStream(mockSink);
 
     const mockPicker = vi.fn().mockResolvedValue({
-      createWritable: vi.fn().mockResolvedValue(writableStream)
+      createWritable: vi.fn().mockResolvedValue(writableStream),
     });
 
     (globalThis as any).window = {
-      showSaveFilePicker: mockPicker
+      showSaveFilePicker: mockPicker,
     };
 
     const result = await exportItemsAsZip({
       targets: [manifest],
       allItems: [manifest],
       masterKey,
-      suggestedFilename: 'archive.zip'
+      suggestedFilename: "archive.zip",
     });
 
     expect(mockPicker).toHaveBeenCalled();
@@ -89,22 +126,37 @@ describe('PERF-01: streaming zip export', () => {
     delete (globalThis as any).window;
   });
 
-  it('exportItemsAsZip falls back to returning Blob when showSaveFilePicker is absent', async () => {
+  it("exportItemsAsZip falls back to returning Blob when showSaveFilePicker is absent", async () => {
     const masterKey = await importMasterKey(randomBytes(32));
-    const fileId = '0123456789abcdef0123456789abcdef';
+    const fileId = "0123456789abcdef0123456789abcdef";
     const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
-    const plainChunk = new TextEncoder().encode('Fallback blob test');
-    const cipherChunk = await encryptChunk(fileKey, hexToBytes(fileId), 0, 1, plainChunk);
+    const plainChunk = new TextEncoder().encode("Fallback blob test");
+    const cipherChunk = await encryptChunk(
+      fileKey,
+      hexToBytes(fileId),
+      0,
+      1,
+      plainChunk,
+    );
 
-    vi.spyOn(api, 'downloadChunk').mockResolvedValue(cipherChunk);
+    vi.spyOn(api, "downloadChunk").mockResolvedValue(cipherChunk);
 
     const manifest: ItemManifest = {
+      v: 2,
       id: fileId,
-      name: 'fallback.txt',
+      name: "fallback.txt",
       size: plainChunk.byteLength,
-      mime: 'text/plain',
-      uploadedAt: Date.now(),
-      chunks: [{ fileId: 'chunk_1', size: plainChunk.byteLength, hash: 'h1' }]
+      mime: "text/plain",
+      sha256: "abc",
+      chunkSize: 16777216,
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      chunks: [{ fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 }],
     };
 
     // Ensure window.showSaveFilePicker is undefined
@@ -114,7 +166,7 @@ describe('PERF-01: streaming zip export', () => {
     const result = await exportItemsAsZip({
       targets: [manifest],
       allItems: [manifest],
-      masterKey
+      masterKey,
     });
 
     expect(result).toBeInstanceOf(Blob);
@@ -122,14 +174,13 @@ describe('PERF-01: streaming zip export', () => {
     if (origWindow) (globalThis as any).window = origWindow;
   });
 
-  it('large video threshold flags videos > 200 MiB', () => {
+  it("large video threshold flags videos > 200 MiB", () => {
     const LIMIT = 200 * 1024 * 1024;
     const isLargeVideo = (mime: string, size: number) =>
-      (mime.startsWith('video/') || mime === 'video/mp4') && size > LIMIT;
+      (mime.startsWith("video/") || mime === "video/mp4") && size > LIMIT;
 
-    expect(isLargeVideo('video/mp4', 199 * 1024 * 1024)).toBe(false);
-    expect(isLargeVideo('video/mp4', 201 * 1024 * 1024)).toBe(true);
-    expect(isLargeVideo('image/png', 250 * 1024 * 1024)).toBe(false);
+    expect(isLargeVideo("video/mp4", 199 * 1024 * 1024)).toBe(false);
+    expect(isLargeVideo("video/mp4", 201 * 1024 * 1024)).toBe(true);
+    expect(isLargeVideo("image/png", 250 * 1024 * 1024)).toBe(false);
   });
 });
-

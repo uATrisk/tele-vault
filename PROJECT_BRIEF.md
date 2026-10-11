@@ -1,6 +1,6 @@
 # PROJECT BRIEF: TeleVault
 
-*(Working name. Rename freely.)*
+_(Working name. Rename freely.)_
 
 A private, end-to-end encrypted photo and video library that uses **your own private Telegram channel as storage** and a **website hosted on Cloudflare** as the way to upload, browse, view and download.
 
@@ -52,17 +52,17 @@ The owner has no time to test by hand. **You** must build it, test it thoroughly
 
 These are acceptance criteria. Each needs an automated test where possible.
 
-| # | Requirement |
-|---|---|
-| S1 | The passphrase and the master key **never leave the browser**. The Worker holds only opaque ciphertext. |
-| S2 | The Telegram bot token exists **only** as a Worker secret (and in the owner's `.dev.vars` locally). It is never sent to the browser and never appears in any response, log or error message. |
-| S3 | Telegram receives only: random-named binary files (`<random>.bin`), no captions, sizes and timestamps. No file names, no plaintext, no EXIF. |
-| S4 | All API routes except `/api/health` and `/api/auth/login` require authentication. |
-| S5 | No third-party requests from the frontend: no CDNs, no Google Fonts, no analytics. Bundle everything. A test must assert **all browser requests are same-origin**. |
-| S6 | Strict CSP (no inline scripts, no `unsafe-eval`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store` on API responses, HSTS on production. |
-| S7 | Authenticated encryption everywhere (AES-256-GCM) with **chunk binding** so chunks cannot be swapped, reordered, dropped or duplicated undetected. |
-| S8 | Wrong passphrase, tampered data and missing chunks must produce a **clear error**, never garbage output or a crash. |
-| S9 | The setup `doctor` check warns loudly if the Telegram channel is **public** (has a username) or has **more than 2 members** (owner plus bot). The owner had a bad experience with a tool that put a stranger in the channel. |
+| #   | Requirement                                                                                                                                                                                                                                  |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | The passphrase and the master key **never leave the browser**. The Worker holds only opaque ciphertext.                                                                                                                                      |
+| S2  | The Telegram bot token exists **only** as a Worker secret (and in the owner's `.dev.vars` locally). It is never sent to the browser and never appears in any response, log or error message.                                                 |
+| S3  | Telegram receives only: random-named binary files (`<random>.bin`), no captions, sizes and timestamps. No file names, no plaintext, no EXIF.                                                                                                 |
+| S4  | All API routes except `/api/health` and `/api/auth/login` require authentication.                                                                                                                                                            |
+| S5  | No third-party requests from the frontend: no CDNs, no Google Fonts, no analytics. Bundle everything. A test must assert **all browser requests are same-origin**.                                                                           |
+| S6  | Strict CSP (no inline scripts, no `unsafe-eval`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store` on API responses, HSTS on production.                                   |
+| S7  | Authenticated encryption everywhere (AES-256-GCM) with **chunk binding** so chunks cannot be swapped, reordered, dropped or duplicated undetected.                                                                                           |
+| S8  | Wrong passphrase, tampered data and missing chunks must produce a **clear error**, never garbage output or a crash.                                                                                                                          |
+| S9  | The setup `doctor` check warns loudly if the Telegram channel is **public** (has a username) or has **more than 2 members** (owner plus bot). The owner had a bad experience with a tool that put a stranger in the channel.                 |
 | S10 | Documented honest threat model (`docs/THREAT_MODEL.md`) including what is still leaked: file count, approximate sizes, upload times, access patterns, and that a malicious server could withhold or roll back data but not read or forge it. |
 
 ---
@@ -102,20 +102,20 @@ These are acceptance criteria. Each needs an automated test where possible.
 
 Check each against current official documentation (it is October 2026; limits change). Record results in `docs/DECISIONS.md`. Where cheaply testable, test empirically. Adapt the design if reality differs.
 
-| Fact (my belief) | Why it matters |
-|---|---|
-| Bot API `sendDocument` accepts up to 50 MB | upper bound for upload chunks |
-| Bot API `getFile` download is limited to **20 MB** | chunks must stay well below 20 MB |
-| Bots cannot read channel history | forces D1 index plus pinned snapshot |
-| `getChat` returns `pinned_message` for a channel | recovery path |
-| In channels, pinning needs the admin right `can_edit_messages` (`can_pin_messages` is for groups) | doctor check and setup instructions |
-| Per-chat send limits are about 1 message/second, with HTTP 429 and `retry_after` | upload queue, backoff |
+| Fact (my belief)                                                                                                        | Why it matters                                     |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Bot API `sendDocument` accepts up to 50 MB                                                                              | upper bound for upload chunks                      |
+| Bot API `getFile` download is limited to **20 MB**                                                                      | chunks must stay well below 20 MB                  |
+| Bots cannot read channel history                                                                                        | forces D1 index plus pinned snapshot               |
+| `getChat` returns `pinned_message` for a channel                                                                        | recovery path                                      |
+| In channels, pinning needs the admin right `can_edit_messages` (`can_pin_messages` is for groups)                       | doctor check and setup instructions                |
+| Per-chat send limits are about 1 message/second, with HTTP 429 and `retry_after`                                        | upload queue, backoff                              |
 | Workers Free: 100,000 requests/day, **10 ms CPU** per request, 50 subrequests, about 100 MB request body, 128 MB memory | chunk size, streaming, no heavy work in the Worker |
-| D1 Free: about 5 GB total storage, about 500 MB per database, 5M rows read/day, 100k rows written/day | thumbnail budget, batching |
-| Cron Triggers are available on Free | snapshot and garbage collection |
-| Workers can serve static assets from the same Worker (same origin, no CORS) | single deploy |
-| Safari, Chrome and Firefox support WebCrypto AES-GCM, PBKDF2, HKDF, `File.slice`, `CompressionStream` | compatibility |
-| Large downloads: `showSaveFilePicker` is Chromium-only | download fallback strategy |
+| D1 Free: about 5 GB total storage, about 500 MB per database, 5M rows read/day, 100k rows written/day                   | thumbnail budget, batching                         |
+| Cron Triggers are available on Free                                                                                     | snapshot and garbage collection                    |
+| Workers can serve static assets from the same Worker (same origin, no CORS)                                             | single deploy                                      |
+| Safari, Chrome and Firefox support WebCrypto AES-GCM, PBKDF2, HKDF, `File.slice`, `CompressionStream`                   | compatibility                                      |
+| Large downloads: `showSaveFilePicker` is Chromium-only                                                                  | download fallback strategy                         |
 
 ---
 
@@ -148,12 +148,22 @@ Implement in `packages/crypto` (pure TypeScript, WebCrypto only, runs in browser
 - Manifest JSON, encrypted with the `manifest` subkey, `AAD = "tv1/manifest" || itemId || u32be(rev)`:
   ```json
   {
-    "v": 1, "id": "…", "name": "IMG_1234.HEIC", "mime": "image/heic",
-    "size": 4194304, "sha256": "…", "chunkSize": 16777216,
+    "v": 1,
+    "id": "…",
+    "name": "IMG_1234.HEIC",
+    "mime": "image/heic",
+    "size": 4194304,
+    "sha256": "…",
+    "chunkSize": 16777216,
     "chunks": [{ "messageId": 123, "fileId": "…", "size": 4194332 }],
-    "takenAt": "2025-06-01T10:00:00Z", "uploadedAt": "…",
-    "width": 4032, "height": 3024, "durationMs": null,
-    "favorite": false, "trashed": false, "albumIds": []
+    "takenAt": "2025-06-01T10:00:00Z",
+    "uploadedAt": "…",
+    "width": 4032,
+    "height": 3024,
+    "durationMs": null,
+    "favorite": false,
+    "trashed": false,
+    "albumIds": []
   }
   ```
 - Thumbnail: WebP (JPEG fallback), long edge about 320 px, **budget ≤ 16 KB**, encrypted with the `thumb` subkey, `AAD = "tv1/thumb" || itemId`.
@@ -187,24 +197,24 @@ meta(key TEXT PRIMARY KEY, value TEXT);   -- change counter, last snapshot info
 
 ### 8.3 API contract (document in `docs/API.md`, validate inputs, return JSON errors)
 
-| Route | Purpose |
-|---|---|
-| `GET /api/health` | public, returns only `{ok:true}` |
-| `POST /api/auth/login` | body `{token}`. Constant-time compare with secret `ACCESS_TOKEN`. Sets a signed (HMAC, secret `SESSION_SECRET`) `HttpOnly; Secure; SameSite=Strict` cookie, 30-day expiry. Rate-limit failures. |
-| `POST /api/auth/logout` | clears cookie |
-| `GET /api/vault` | vault header, or 404 if not initialised |
-| `PUT /api/vault` | create vault header **only if none exists** |
-| `POST /api/vault/rewrap` | replace header with new wrapper (passphrase change), guarded by `rev` |
-| `POST /api/chunks` | binary body (ciphertext chunk), headers `X-Upload-Id`, `X-Chunk-Index`. Streams to Telegram `sendDocument` with a random file name. Records `pending_chunks`. Returns `{messageId, fileId}`. Enforce a max body size. |
-| `GET /api/chunks/:fileId` | `getFile` then stream from Telegram to the client **without buffering**. `Cache-Control: private, max-age=31536000, immutable`. |
-| `GET /api/items?since=&limit=` | paginated encrypted manifests plus tombstones |
-| `POST /api/items` | commit: `{id, manifest, thumb, chunks[]}`. Moves rows from `pending_chunks` into `chunks`. Idempotent. |
-| `PUT /api/items/:id` | update manifest, guarded by `rev` (optimistic concurrency, return 409 on conflict) |
-| `DELETE /api/items/:id` | delete all Telegram messages for the item (using the `chunks` table, no key needed), then delete rows, add tombstone |
-| `GET /api/thumbs?ids=a,b,c` | batch of encrypted thumbnails (max 64 per call) |
-| `GET /api/stats` | counts, bytes stored, D1 usage estimate |
-| `GET /api/doctor` | runs the Telegram checks in 8.5 |
-| `POST /api/snapshot` | build and pin a snapshot now |
+| Route                          | Purpose                                                                                                                                                                                                               |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`              | public, returns only `{ok:true}`                                                                                                                                                                                      |
+| `POST /api/auth/login`         | body `{token}`. Constant-time compare with secret `ACCESS_TOKEN`. Sets a signed (HMAC, secret `SESSION_SECRET`) `HttpOnly; Secure; SameSite=Strict` cookie, 30-day expiry. Rate-limit failures.                       |
+| `POST /api/auth/logout`        | clears cookie                                                                                                                                                                                                         |
+| `GET /api/vault`               | vault header, or 404 if not initialised                                                                                                                                                                               |
+| `PUT /api/vault`               | create vault header **only if none exists**                                                                                                                                                                           |
+| `POST /api/vault/rewrap`       | replace header with new wrapper (passphrase change), guarded by `rev`                                                                                                                                                 |
+| `POST /api/chunks`             | binary body (ciphertext chunk), headers `X-Upload-Id`, `X-Chunk-Index`. Streams to Telegram `sendDocument` with a random file name. Records `pending_chunks`. Returns `{messageId, fileId}`. Enforce a max body size. |
+| `GET /api/chunks/:fileId`      | `getFile` then stream from Telegram to the client **without buffering**. `Cache-Control: private, max-age=31536000, immutable`.                                                                                       |
+| `GET /api/items?since=&limit=` | paginated encrypted manifests plus tombstones                                                                                                                                                                         |
+| `POST /api/items`              | commit: `{id, manifest, thumb, chunks[]}`. Moves rows from `pending_chunks` into `chunks`. Idempotent.                                                                                                                |
+| `PUT /api/items/:id`           | update manifest, guarded by `rev` (optimistic concurrency, return 409 on conflict)                                                                                                                                    |
+| `DELETE /api/items/:id`        | delete all Telegram messages for the item (using the `chunks` table, no key needed), then delete rows, add tombstone                                                                                                  |
+| `GET /api/thumbs?ids=a,b,c`    | batch of encrypted thumbnails (max 64 per call)                                                                                                                                                                       |
+| `GET /api/stats`               | counts, bytes stored, D1 usage estimate                                                                                                                                                                               |
+| `GET /api/doctor`              | runs the Telegram checks in 8.5                                                                                                                                                                                       |
+| `POST /api/snapshot`           | build and pin a snapshot now                                                                                                                                                                                          |
 
 ### 8.4 Scheduled jobs (Cron Trigger, daily)
 
@@ -287,6 +297,7 @@ A local HTTP server implementing the Bot API subset the Worker uses: `getMe`, `g
 ### 11.2 Layers
 
 **A. Crypto unit tests (Vitest, property-based where useful)**
+
 - Round trip for sizes: 0, 1, 15, 16, `CHUNK−1`, `CHUNK`, `CHUNK+1`, `3×CHUNK+17`, and random sizes.
 - Tamper tests: flip a byte in IV, ciphertext and tag; swap two chunks; drop a chunk; duplicate a chunk; use the chunk under a different fileId; truncate. **All must fail with a clear error.**
 - Wrong passphrase fails. Right passphrase after rewrap succeeds. Old passphrase fails after rewrap. Recovery key unlocks. Wrong recovery key fails. Existing files still decrypt after a passphrase change.
@@ -294,6 +305,7 @@ A local HTTP server implementing the Bot API subset the Worker uses: `getMe`, `g
 - Known-answer tests for HKDF and AES-GCM usage so regressions are caught.
 
 **B. Worker tests (against mock Telegram and local D1)**
+
 - Every route rejects unauthenticated requests (except `health` and `login`). Cookie flags correct. Token comparison constant-time. Login rate limit works.
 - Vault creation is possible once only. Rewrap needs the correct `rev`.
 - Chunk upload: Telegram receives a random-named `.bin` and no caption. The pending row is created. Commit moves rows. Commit is idempotent.
@@ -306,6 +318,7 @@ A local HTTP server implementing the Bot API subset the Worker uses: `getMe`, `g
 - A 16 MiB chunk goes through without memory or timeout problems locally.
 
 **C. End-to-end (Playwright, Chromium + WebKit + a phone viewport) against the local stack with mock Telegram**
+
 - Full journey: login, setup wizard (recovery key confirmation), upload 20 mixed files (JPEG, PNG, HEIC, MP4, PDF, zero-byte, Unicode name), grid shows them, open viewer, play video, download and **byte-compare** with the original, bulk ZIP and compare, favorite, trash, restore, delete forever.
 - Large file: upload and download a **300 MB** file, verify hash, and check browser memory stays bounded (chunk streaming).
 - Resume: kill the page mid-upload, reload, upload resumes and completes without duplicates.
@@ -319,6 +332,7 @@ A local HTTP server implementing the Bot API subset the Worker uses: `getMe`, `g
 - Visual review: capture screenshots of every screen at desktop and phone sizes. If you have a browser tool, look at them yourself, list visual defects, fix them, and re-capture. Save final screenshots to `docs/screenshots/`.
 
 **D. Non-functional**
+
 - Performance: seed the index with **20,000 fake items**. Scrolling stays smooth, initial render under 2 s on the dev machine, and memory is reasonable. Record numbers.
 - Security hygiene: `npm audit` (no high or critical, or documented exceptions), gitleaks clean, CSP header test, dependency licence report.
 - Lint, typecheck and format checks pass in `npm run test:all`.
@@ -336,21 +350,21 @@ A local HTTP server implementing the Bot API subset the Worker uses: `getMe`, `g
 
 Complete phases in order. Do not start a phase until the previous phase's exit criteria pass.
 
-**Phase 0: Recon and decisions.** Verify section 6 facts. Write `docs/DECISIONS.md` and a short plan in `PROGRESS.md`. *Exit:* every fact marked verified or corrected.
+**Phase 0: Recon and decisions.** Verify section 6 facts. Write `docs/DECISIONS.md` and a short plan in `PROGRESS.md`. _Exit:_ every fact marked verified or corrected.
 
-**Phase 1: Scaffold and human instructions.** Monorepo, tooling, scripts skeleton, CI-style `npm run test:all` that runs (even if empty). **Write `docs/HUMAN_SETUP.md` now** (see checklist below) so the owner can work in parallel. *Exit:* `npm run test:all` green on empty suites, lint and typecheck work.
+**Phase 1: Scaffold and human instructions.** Monorepo, tooling, scripts skeleton, CI-style `npm run test:all` that runs (even if empty). **Write `docs/HUMAN_SETUP.md` now** (see checklist below) so the owner can work in parallel. _Exit:_ `npm run test:all` green on empty suites, lint and typecheck work.
 
-**Phase 2: Crypto package.** Implement section 7 plus all layer A tests. *Exit:* layer A fully green.
+**Phase 2: Crypto package.** Implement section 7 plus all layer A tests. _Exit:_ layer A fully green.
 
-**Phase 3: Mock Telegram and Worker.** Implement `tools/mock-telegram`, the Worker, D1 migrations, API, cron, doctor, restore script, with layer B tests. *Exit:* layer B fully green. `docs/API.md` written.
+**Phase 3: Mock Telegram and Worker.** Implement `tools/mock-telegram`, the Worker, D1 migrations, API, cron, doctor, restore script, with layer B tests. _Exit:_ layer B fully green. `docs/API.md` written.
 
-**Phase 4: Web app.** Build all features in section 9. *Exit:* app runs locally against the local Worker and mock Telegram. Manual smoke by you via browser tool if available.
+**Phase 4: Web app.** Build all features in section 9. _Exit:_ app runs locally against the local Worker and mock Telegram. Manual smoke by you via browser tool if available.
 
-**Phase 5: End-to-end and hardening.** Layers C and D. Fix everything they reveal. *Exit:* `npm run test:all` and `npm run test:e2e` fully green on Chromium and WebKit. Testing report drafted.
+**Phase 5: End-to-end and hardening.** Layers C and D. Fix everything they reveal. _Exit:_ `npm run test:all` and `npm run test:e2e` fully green on Chromium and WebKit. Testing report drafted.
 
 **⛔ HUMAN GATE A: credentials.** Stop and tell the owner clearly: "Local tests are green. I need the items in the Human checklist to run the live test and deploy." Wait for confirmation. Never ask for secrets in chat: instruct the owner to run `npm run setup`, which prompts securely and writes `.dev.vars` and Cloudflare secrets.
 
-**Phase 6: Live smoke and deploy.** Run `npm run doctor`, then `npm run live-smoke`. Fix issues. Then `npm run deploy` (idempotent: creates D1 if missing, runs migrations, sets secrets, builds the frontend, deploys the Worker, prints the URL, runs a post-deploy health and doctor check). *Exit:* live smoke green, deployed URL answers, security headers verified on the deployed URL.
+**Phase 6: Live smoke and deploy.** Run `npm run doctor`, then `npm run live-smoke`. Fix issues. Then `npm run deploy` (idempotent: creates D1 if missing, runs migrations, sets secrets, builds the frontend, deploys the Worker, prints the URL, runs a post-deploy health and doctor check). _Exit:_ live smoke green, deployed URL answers, security headers verified on the deployed URL.
 
 **Phase 7: Docs and handover.** Produce all documents in section 13 and `docs/MANUAL_TEST_CHECKLIST.md` (a short list of about 15 minutes of manual steps the owner can follow, including "upload 3 real photos and 1 video, view them from your Mac and from your phone, download one and open it, delete one, lock and unlock, and confirm the Telegram channel shows only unreadable `.bin` files").
 

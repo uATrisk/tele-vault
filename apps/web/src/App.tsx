@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useMemo,
+} from "react";
 import {
   VaultHeader,
   ItemManifest,
@@ -6,60 +12,68 @@ import {
   decryptManifest,
   encryptManifest,
   hexToBytes,
-  bytesToHex
-} from '@televault/crypto';
+  bytesToHex,
+} from "@televault/crypto";
 
-import { api } from './api';
-import { idb } from './db';
-import { uploadManager, UploadQueueItem } from './upload/uploader';
-import { uploadFilesWithStructure, scanDataTransferItems } from './upload/folderUpload';
+import { api } from "./api";
+import { idb } from "./db";
+import { uploadManager, UploadQueueItem } from "./upload/uploader";
+import {
+  uploadFilesWithStructure,
+  scanDataTransferItems,
+} from "./upload/folderUpload";
 import {
   getBreadcrumbs,
   getFolderContents,
   getDescendantIds,
-  getUniqueName
-} from './utils/folderTree';
-import { getFileTypeMeta } from './utils/fileType';
+  getUniqueName,
+} from "./utils/folderTree";
+import { getFileTypeMeta } from "./utils/fileType";
 
 const LoginScreen = React.lazy(() =>
-  import('./components/LoginScreen').then((m) => ({ default: m.LoginScreen }))
+  import("./components/LoginScreen").then((m) => ({ default: m.LoginScreen })),
 );
 const SetupWizard = React.lazy(() =>
-  import('./components/SetupWizard').then((m) => ({ default: m.SetupWizard }))
+  import("./components/SetupWizard").then((m) => ({ default: m.SetupWizard })),
 );
-import { UnlockScreen } from './components/UnlockScreen';
-import { DriveHeader } from './components/DriveHeader';
-import { DriveSidebar, NavRoute } from './components/DriveSidebar';
-import { DriveMainView } from './components/DriveMainView';
-import { TimelineGrid } from './components/TimelineGrid';
-import { DriveDetailsPanel } from './components/DriveDetailsPanel';
-import { DriveUploadCard } from './components/DriveUploadCard';
+import { UnlockScreen } from "./components/UnlockScreen";
+import { DriveHeader } from "./components/DriveHeader";
+import { DriveSidebar, NavRoute } from "./components/DriveSidebar";
+import { DriveMainView } from "./components/DriveMainView";
+import { TimelineGrid } from "./components/TimelineGrid";
+import { DriveDetailsPanel } from "./components/DriveDetailsPanel";
+import { DriveUploadCard } from "./components/DriveUploadCard";
 import {
   RenameDialog,
   NewFolderDialog,
   MoveDialog,
-  ConfirmDeleteDialog
-} from './components/DriveDialogs';
-import { ShortcutsDialog } from './components/ShortcutsDialog';
-import { FilterCategory, FilterModified } from './components/DriveFilterChips';
-import { Icon } from './components/ui/Icon';
-import { Toaster, toast } from './components/ui/Toaster';
+  ConfirmDeleteDialog,
+} from "./components/DriveDialogs";
+import { ShortcutsDialog } from "./components/ShortcutsDialog";
+import { FilterCategory, FilterModified } from "./components/DriveFilterChips";
+import { Icon } from "./components/ui/Icon";
+import { Toaster, toast } from "./components/ui/Toaster";
 
 const DrivePreview = React.lazy(() =>
-  import('./components/DrivePreview').then((m) => ({ default: m.DrivePreview }))
+  import("./components/DrivePreview").then((m) => ({
+    default: m.DrivePreview,
+  })),
 );
 const SettingsModal = React.lazy(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+  import("./components/SettingsModal").then((m) => ({
+    default: m.SettingsModal,
+  })),
 );
 const CommandPaletteModal = React.lazy(() =>
-  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal }))
+  import("./components/CommandPaletteModal").then((m) => ({
+    default: m.CommandPaletteModal,
+  })),
 );
 
-
-type AppState = 'loading' | 'login' | 'setup' | 'unlock' | 'unlocked';
+type AppState = "loading" | "login" | "setup" | "unlock" | "unlocked";
 
 export const App: React.FC = () => {
-  const [appState, setAppState] = useState<AppState>('loading');
+  const [appState, setAppState] = useState<AppState>("loading");
   const [header, setHeader] = useState<VaultHeader | null>(null);
   const [masterKey, setMasterKey] = useState<CryptoKey | null>(null);
   const [manifestKey, setManifestKey] = useState<CryptoKey | null>(null);
@@ -71,13 +85,13 @@ export const App: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   // Routing state
-  const [currentRoute, setCurrentRoute] = useState<NavRoute>('drive');
+  const [currentRoute, setCurrentRoute] = useState<NavRoute>("drive");
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Filters
-  const [categoryFilter, setCategoryFilter] = useState<FilterCategory>('all');
-  const [modifiedFilter, setModifiedFilter] = useState<FilterModified>('all');
+  const [categoryFilter, setCategoryFilter] = useState<FilterCategory>("all");
+  const [modifiedFilter, setModifiedFilter] = useState<FilterModified>("all");
 
   // Modals & Panels
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -95,7 +109,10 @@ export const App: React.FC = () => {
     items: ItemManifest[];
     isEmptyTrash?: boolean;
   } | null>(null);
-  const [deleteProgress, setDeleteProgress] = useState<{ current: number; total: number } | null>(null);
+  const [deleteProgress, setDeleteProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Snackbar state
@@ -104,7 +121,7 @@ export const App: React.FC = () => {
     isOpen: boolean;
     actionLabel?: string;
     onAction?: () => void;
-  }>({ message: '', isOpen: false });
+  }>({ message: "", isOpen: false });
 
   // Upload & Export state
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
@@ -117,68 +134,68 @@ export const App: React.FC = () => {
   const folderInputRef = useRef<HTMLInputElement>(null);
 
   // Theme state
-  const [theme, setTheme] = useState<'light' | 'dark' | 'system'>(() => {
-    return (localStorage.getItem('tv_theme') as any) || 'light';
+  const [theme, setTheme] = useState<"light" | "dark" | "system">(() => {
+    return (localStorage.getItem("tv_theme") as any) || "light";
   });
 
   // Auto-lock idle timer
   const [autoLockMinutes, setAutoLockMinutes] = useState<number>(() => {
-    const saved = localStorage.getItem('tv_autolock');
+    const saved = localStorage.getItem("tv_autolock");
     return saved ? parseInt(saved, 10) : 15;
   });
   const lastActivityRef = useRef<number>(Date.now());
 
   const isDark =
-    theme === 'dark' ||
-    (theme === 'system' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
+    theme === "dark" ||
+    (theme === "system" &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   // 1. Theme handler
   useEffect(() => {
-    localStorage.setItem('tv_theme', theme);
-    document.documentElement.classList.toggle('dark', isDark);
-    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem("tv_theme", theme);
+    document.documentElement.classList.toggle("dark", isDark);
+    document.documentElement.setAttribute("data-theme", theme);
   }, [theme, isDark]);
 
   // 2. Hash Routing synchronization
   const parseHash = useCallback(() => {
-    const hash = window.location.hash || '#/drive';
-    if (hash === '#/photos') {
-      setCurrentRoute('photos');
+    const hash = window.location.hash || "#/drive";
+    if (hash === "#/photos") {
+      setCurrentRoute("photos");
       setCurrentFolderId(null);
-    } else if (hash === '#/recent') {
-      setCurrentRoute('recent');
+    } else if (hash === "#/recent") {
+      setCurrentRoute("recent");
       setCurrentFolderId(null);
-    } else if (hash === '#/starred') {
-      setCurrentRoute('starred');
+    } else if (hash === "#/starred") {
+      setCurrentRoute("starred");
       setCurrentFolderId(null);
-    } else if (hash === '#/trash') {
-      setCurrentRoute('trash');
+    } else if (hash === "#/trash") {
+      setCurrentRoute("trash");
       setCurrentFolderId(null);
-    } else if (hash.startsWith('#/drive/')) {
-      setCurrentRoute('drive');
-      setCurrentFolderId(hash.replace('#/drive/', ''));
-    } else if (hash.startsWith('#/search?q=')) {
-      const q = decodeURIComponent(hash.replace('#/search?q=', ''));
+    } else if (hash.startsWith("#/drive/")) {
+      setCurrentRoute("drive");
+      setCurrentFolderId(hash.replace("#/drive/", ""));
+    } else if (hash.startsWith("#/search?q=")) {
+      const q = decodeURIComponent(hash.replace("#/search?q=", ""));
       setSearchQuery(q);
-      setCurrentRoute('drive');
+      setCurrentRoute("drive");
     } else {
-      setCurrentRoute('drive');
+      setCurrentRoute("drive");
       setCurrentFolderId(null);
     }
   }, []);
 
   useEffect(() => {
     parseHash();
-    window.addEventListener('hashchange', parseHash);
-    return () => window.removeEventListener('hashchange', parseHash);
+    window.addEventListener("hashchange", parseHash);
+    return () => window.removeEventListener("hashchange", parseHash);
   }, [parseHash]);
 
   const updateRoute = (route: NavRoute, folderId: string | null = null) => {
     setSelectedIds(new Set());
-    if (route === 'drive') {
-      window.location.hash = folderId ? `#/drive/${folderId}` : '#/drive';
+    if (route === "drive") {
+      window.location.hash = folderId ? `#/drive/${folderId}` : "#/drive";
     } else {
       window.location.hash = `#/${route}`;
     }
@@ -189,11 +206,11 @@ export const App: React.FC = () => {
     try {
       const res = await api.getVault();
       if (res.status === 401) {
-        setAppState('login');
+        setAppState("login");
         return;
       }
       if (res.status === 404 || !res.header) {
-        setAppState('setup');
+        setAppState("setup");
         return;
       }
 
@@ -202,10 +219,10 @@ export const App: React.FC = () => {
       if (remembered) {
         await activateKeys(remembered, res.header);
       } else {
-        setAppState('unlock');
+        setAppState("unlock");
       }
     } catch {
-      setAppState('login');
+      setAppState("login");
     }
   }, []);
 
@@ -219,17 +236,17 @@ export const App: React.FC = () => {
       setMasterKey(mKey);
       if (vHeader) setHeader(vHeader);
 
-      const mfk = await deriveSubkey(mKey, 'manifest');
-      const thk = await deriveSubkey(mKey, 'thumb');
+      const mfk = await deriveSubkey(mKey, "manifest");
+      const thk = await deriveSubkey(mKey, "thumb");
       setManifestKey(mfk);
       setThumbKey(thk);
 
       uploadManager.setMasterKey(mKey);
       await syncItems(mfk);
-      setAppState('unlocked');
+      setAppState("unlocked");
     } catch (err) {
-      console.error('Failed to activate keys:', err);
-      setAppState('unlock');
+      console.error("Failed to activate keys:", err);
+      setAppState("unlock");
     }
   };
 
@@ -247,7 +264,7 @@ export const App: React.FC = () => {
             mfk,
             hexToBytes(item.id),
             item.rev,
-            cipherBytes
+            cipherBytes,
           );
           decryptedItems.push(manifest);
           revs[item.id] = item.rev;
@@ -260,9 +277,11 @@ export const App: React.FC = () => {
       setItems(decryptedItems);
       setItemRevs(revs);
       setUsedBytes(totalBytes);
-      uploadManager.setExistingHashes(new Set(decryptedItems.map((i) => i.sha256).filter(Boolean)));
+      uploadManager.setExistingHashes(
+        new Set(decryptedItems.map((i) => i.sha256).filter(Boolean)),
+      );
     } catch (err) {
-      console.error('Failed to sync items:', err);
+      console.error("Failed to sync items:", err);
     }
   };
 
@@ -277,7 +296,10 @@ export const App: React.FC = () => {
       setItemRevs((prev) => ({ ...prev, [newManifest.id]: 1 }));
       setUsedBytes((prev) => prev + (newManifest.size || 0));
       uploadManager.setExistingHashes(
-        new Set([...items.map((i) => i.sha256).filter(Boolean), newManifest.sha256])
+        new Set([
+          ...items.map((i) => i.sha256).filter(Boolean),
+          newManifest.sha256,
+        ]),
       );
     });
 
@@ -288,16 +310,16 @@ export const App: React.FC = () => {
 
   // 6. Auto-lock Idle Timer
   useEffect(() => {
-    if (appState !== 'unlocked' || autoLockMinutes <= 0) return;
+    if (appState !== "unlocked" || autoLockMinutes <= 0) return;
 
     const handleUserActivity = () => {
       lastActivityRef.current = Date.now();
     };
 
-    window.addEventListener('mousemove', handleUserActivity);
-    window.addEventListener('keydown', handleUserActivity);
-    window.addEventListener('touchstart', handleUserActivity);
-    window.addEventListener('click', handleUserActivity);
+    window.addEventListener("mousemove", handleUserActivity);
+    window.addEventListener("keydown", handleUserActivity);
+    window.addEventListener("touchstart", handleUserActivity);
+    window.addEventListener("click", handleUserActivity);
 
     const interval = setInterval(() => {
       const idleTime = Date.now() - lastActivityRef.current;
@@ -307,10 +329,10 @@ export const App: React.FC = () => {
     }, 10_000);
 
     return () => {
-      window.removeEventListener('mousemove', handleUserActivity);
-      window.removeEventListener('keydown', handleUserActivity);
-      window.removeEventListener('touchstart', handleUserActivity);
-      window.removeEventListener('click', handleUserActivity);
+      window.removeEventListener("mousemove", handleUserActivity);
+      window.removeEventListener("keydown", handleUserActivity);
+      window.removeEventListener("touchstart", handleUserActivity);
+      window.removeEventListener("click", handleUserActivity);
       clearInterval(interval);
     };
   }, [appState, autoLockMinutes]);
@@ -323,7 +345,7 @@ export const App: React.FC = () => {
     setPreviewItem(null);
     setIsDetailsOpen(false);
     setIsSettingsOpen(false);
-    setAppState('unlock');
+    setAppState("unlock");
   };
 
   const handleLogout = async () => {
@@ -334,47 +356,50 @@ export const App: React.FC = () => {
     setThumbKey(null);
     setHeader(null);
     setItems([]);
-    setAppState('login');
+    setAppState("login");
   };
 
   // 7. Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setIsCommandOpen((prev) => !prev);
         return;
       }
 
-      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') {
+      if (
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA"
+      ) {
         return;
       }
 
-      if (e.key === '?') {
+      if (e.key === "?") {
         e.preventDefault();
         setIsShortcutsOpen(true);
-      } else if (e.key === 'Escape') {
+      } else if (e.key === "Escape") {
         setSelectedIds(new Set());
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
         e.preventDefault();
         handleSelectAll();
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedIds.size > 0 && currentRoute !== 'trash') {
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
           const targets = items.filter((i) => selectedIds.has(i.id));
           handleTrashItems(targets);
         }
-      } else if (e.key === 'F2') {
+      } else if (e.key === "F2") {
         if (selectedIds.size === 1) {
           const target = items.find((i) => selectedIds.has(i.id));
           if (target) setRenameTarget(target);
         }
-      } else if (e.key === ' ' || e.key === 'Enter') {
+      } else if (e.key === " " || e.key === "Enter") {
         if (selectedIds.size === 1) {
           e.preventDefault();
           const target = items.find((i) => selectedIds.has(i.id));
           if (target) {
-            if (target.kind === 'folder') {
-              updateRoute('drive', target.id);
+            if (target.kind === "folder") {
+              updateRoute("drive", target.id);
             } else {
               setPreviewItem(target);
             }
@@ -383,14 +408,16 @@ export const App: React.FC = () => {
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [items, selectedIds, currentRoute]);
 
   // 8. Navigation & Breadcrumb derivation
   const currentFolder = useMemo(() => {
     if (!currentFolderId) return null;
-    return items.find((i) => i.id === currentFolderId && i.kind === 'folder') || null;
+    return (
+      items.find((i) => i.id === currentFolderId && i.kind === "folder") || null
+    );
   }, [items, currentFolderId]);
 
   const breadcrumbs = useMemo(() => {
@@ -402,28 +429,42 @@ export const App: React.FC = () => {
     let result = items;
 
     // Filter by Route
-    if (currentRoute === 'trash') {
+    if (currentRoute === "trash") {
       result = result.filter((i) => i.trashed);
     } else {
       result = result.filter((i) => !i.trashed);
 
-      if (currentRoute === 'starred') {
+      if (currentRoute === "starred") {
         result = result.filter((i) => i.starred || i.favorite);
-      } else if (currentRoute === 'recent') {
+      } else if (currentRoute === "recent") {
         // Last 30 days or up to 200 items, sorted by uploadedAt descending
         const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
         result = result
           .filter((i) => new Date(i.uploadedAt).getTime() >= cutoff)
-          .sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime())
+          .sort(
+            (a, b) =>
+              new Date(b.uploadedAt).getTime() -
+              new Date(a.uploadedAt).getTime(),
+          )
           .slice(0, 200);
-      } else if (currentRoute === 'photos') {
+      } else if (currentRoute === "photos") {
         // Photos view shows all images and videos regardless of folder
-        result = result.filter((i) => i.kind !== 'folder' && (i.mime.startsWith('image/') || i.mime.startsWith('video/')));
-      } else if (currentRoute === 'drive') {
+        result = result.filter(
+          (i) =>
+            i.kind !== "folder" &&
+            (i.mime.startsWith("image/") || i.mime.startsWith("video/")),
+        );
+      } else if (currentRoute === "drive") {
         // Only items in current folder unless searching or filtering
-        const isFiltering = Boolean(searchQuery.trim() || categoryFilter !== 'all' || modifiedFilter !== 'all');
+        const isFiltering = Boolean(
+          searchQuery.trim() ||
+          categoryFilter !== "all" ||
+          modifiedFilter !== "all",
+        );
         if (!isFiltering) {
-          result = result.filter((i) => (i.parentId ?? null) === currentFolderId);
+          result = result.filter(
+            (i) => (i.parentId ?? null) === currentFolderId,
+          );
         }
       }
     }
@@ -435,48 +476,57 @@ export const App: React.FC = () => {
     }
 
     // Filter by Category Chip
-    if (categoryFilter !== 'all') {
-      if (categoryFilter === 'folders') {
-        result = result.filter((i) => i.kind === 'folder');
+    if (categoryFilter !== "all") {
+      if (categoryFilter === "folders") {
+        result = result.filter((i) => i.kind === "folder");
       } else {
         result = result.filter((i) => {
-          if (i.kind === 'folder') return false;
+          if (i.kind === "folder") return false;
           const meta = getFileTypeMeta(i.mime, i.kind, i.name);
-          if (categoryFilter === 'images') return meta.category === 'image';
-          if (categoryFilter === 'videos') return meta.category === 'video';
-          if (categoryFilter === 'pdfs') return meta.category === 'pdf';
-          if (categoryFilter === 'docs') return meta.category === 'doc';
-          if (categoryFilter === 'audio') return meta.category === 'audio';
-          if (categoryFilter === 'archives') return meta.category === 'archive';
+          if (categoryFilter === "images") return meta.category === "image";
+          if (categoryFilter === "videos") return meta.category === "video";
+          if (categoryFilter === "pdfs") return meta.category === "pdf";
+          if (categoryFilter === "docs") return meta.category === "doc";
+          if (categoryFilter === "audio") return meta.category === "audio";
+          if (categoryFilter === "archives") return meta.category === "archive";
           return true;
         });
       }
     }
 
     // Filter by Modified Date Chip
-    if (modifiedFilter !== 'all') {
+    if (modifiedFilter !== "all") {
       const now = Date.now();
       let limitMs = 0;
-      if (modifiedFilter === 'today') limitMs = 24 * 60 * 60 * 1000;
-      if (modifiedFilter === '7days') limitMs = 7 * 24 * 60 * 60 * 1000;
-      if (modifiedFilter === '30days') limitMs = 30 * 24 * 60 * 60 * 1000;
-      if (modifiedFilter === 'this_year') limitMs = 365 * 24 * 60 * 60 * 1000;
+      if (modifiedFilter === "today") limitMs = 24 * 60 * 60 * 1000;
+      if (modifiedFilter === "7days") limitMs = 7 * 24 * 60 * 60 * 1000;
+      if (modifiedFilter === "30days") limitMs = 30 * 24 * 60 * 60 * 1000;
+      if (modifiedFilter === "this_year") limitMs = 365 * 24 * 60 * 60 * 1000;
 
       if (limitMs > 0) {
-        result = result.filter((i) => now - new Date(i.uploadedAt).getTime() <= limitMs);
+        result = result.filter(
+          (i) => now - new Date(i.uploadedAt).getTime() <= limitMs,
+        );
       }
     }
 
     return result;
-  }, [items, currentRoute, currentFolderId, searchQuery, categoryFilter, modifiedFilter]);
+  }, [
+    items,
+    currentRoute,
+    currentFolderId,
+    searchQuery,
+    categoryFilter,
+    modifiedFilter,
+  ]);
 
   // Partition into folders and files
   const viewFolders = useMemo(() => {
-    return filteredViewItems.filter((i) => i.kind === 'folder');
+    return filteredViewItems.filter((i) => i.kind === "folder");
   }, [filteredViewItems]);
 
   const viewFiles = useMemo(() => {
-    return filteredViewItems.filter((i) => i.kind !== 'folder');
+    return filteredViewItems.filter((i) => i.kind !== "folder");
   }, [filteredViewItems]);
 
   // 10. Selection Handlers
@@ -518,22 +568,25 @@ export const App: React.FC = () => {
   };
 
   // 11. Folder Operations
-  const handleCreateFolder = async (name: string, targetParentId: string | null = currentFolderId) => {
+  const handleCreateFolder = async (
+    name: string,
+    targetParentId: string | null = currentFolderId,
+  ) => {
     if (!manifestKey) return null;
     try {
       const newFolderId = Array.from(crypto.getRandomValues(new Uint8Array(16)))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
 
       const folderManifest: ItemManifest = {
         v: 2,
         id: newFolderId,
-        kind: 'folder',
+        kind: "folder",
         parentId: targetParentId,
         name,
-        mime: 'application/x-directory',
+        mime: "application/x-directory",
         size: 0,
-        sha256: '',
+        sha256: "",
         chunkSize: 0,
         chunks: [],
         takenAt: null,
@@ -544,14 +597,14 @@ export const App: React.FC = () => {
         starred: false,
         favorite: false,
         trashed: false,
-        albumIds: []
+        albumIds: [],
       };
 
       const cipher = await encryptManifest(
         manifestKey,
         hexToBytes(newFolderId),
         1,
-        folderManifest
+        folderManifest,
       );
 
       await api.commitItem({
@@ -559,19 +612,19 @@ export const App: React.FC = () => {
         manifest: bytesToHex(cipher),
         chunks: [],
         sizeBytes: 0,
-        chunkCount: 0
+        chunkCount: 0,
       });
 
       setItems((prev) => [folderManifest, ...prev]);
       setItemRevs((prev) => ({ ...prev, [newFolderId]: 1 }));
       setSnackbar({
         message: `Created folder "${name}"`,
-        isOpen: true
+        isOpen: true,
       });
       return newFolderId;
     } catch (err) {
-      console.error('Failed to create folder:', err);
-      alert('Failed to create folder');
+      console.error("Failed to create folder:", err);
+      alert("Failed to create folder");
       return null;
     }
   };
@@ -587,19 +640,25 @@ export const App: React.FC = () => {
         manifestKey,
         hexToBytes(renameTarget.id),
         nextRev,
-        updated
+        updated,
       );
 
-      const res = await api.updateItem(renameTarget.id, bytesToHex(cipher), currentRev);
+      const res = await api.updateItem(
+        renameTarget.id,
+        bytesToHex(cipher),
+        currentRev,
+      );
       setItemRevs((prev) => ({ ...prev, [renameTarget.id]: res.rev }));
-      setItems((prev) => prev.map((i) => (i.id === renameTarget.id ? updated : i)));
+      setItems((prev) =>
+        prev.map((i) => (i.id === renameTarget.id ? updated : i)),
+      );
       setSnackbar({
         message: `Renamed to "${newName}"`,
-        isOpen: true
+        isOpen: true,
       });
     } catch (err) {
-      console.error('Rename failed:', err);
-      alert('Failed to rename item');
+      console.error("Rename failed:", err);
+      alert("Failed to rename item");
     } finally {
       setRenameTarget(null);
     }
@@ -609,8 +668,8 @@ export const App: React.FC = () => {
     if (!manifestKey || !moveTargets || moveTargets.length === 0) return;
     const targetName =
       targetFolderId === null
-        ? 'My Drive'
-        : items.find((i) => i.id === targetFolderId)?.name || 'folder';
+        ? "My Drive"
+        : items.find((i) => i.id === targetFolderId)?.name || "folder";
 
     try {
       for (const item of moveTargets) {
@@ -622,10 +681,14 @@ export const App: React.FC = () => {
           manifestKey,
           hexToBytes(item.id),
           nextRev,
-          updated
+          updated,
         );
 
-        const res = await api.updateItem(item.id, bytesToHex(cipher), currentRev);
+        const res = await api.updateItem(
+          item.id,
+          bytesToHex(cipher),
+          currentRev,
+        );
         setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
         setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
       }
@@ -633,11 +696,11 @@ export const App: React.FC = () => {
       setSelectedIds(new Set());
       setSnackbar({
         message: `Moved ${moveTargets.length} item(s) to "${targetName}"`,
-        isOpen: true
+        isOpen: true,
       });
     } catch (err) {
-      console.error('Move failed:', err);
-      alert('Failed to move items');
+      console.error("Move failed:", err);
+      alert("Failed to move items");
     } finally {
       setMoveTargets(null);
     }
@@ -655,27 +718,31 @@ export const App: React.FC = () => {
         const updated: ItemManifest = {
           ...item,
           starred: nextStar,
-          favorite: nextStar
+          favorite: nextStar,
         };
 
         const cipher = await encryptManifest(
           manifestKey,
           hexToBytes(item.id),
           nextRev,
-          updated
+          updated,
         );
 
-        const res = await api.updateItem(item.id, bytesToHex(cipher), currentRev);
+        const res = await api.updateItem(
+          item.id,
+          bytesToHex(cipher),
+          currentRev,
+        );
         setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
         setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
       }
 
       setSnackbar({
-        message: nextStar ? 'Added to Starred' : 'Removed from Starred',
-        isOpen: true
+        message: nextStar ? "Added to Starred" : "Removed from Starred",
+        isOpen: true,
       });
     } catch (err) {
-      console.error('Toggle star failed:', err);
+      console.error("Toggle star failed:", err);
     }
   };
 
@@ -686,7 +753,7 @@ export const App: React.FC = () => {
     const idsToTrash = new Set<string>();
     for (const t of targets) {
       idsToTrash.add(t.id);
-      if (t.kind === 'folder') {
+      if (t.kind === "folder") {
         const desc = getDescendantIds(items, t.id);
         desc.forEach((d) => idsToTrash.add(d));
       }
@@ -694,19 +761,26 @@ export const App: React.FC = () => {
 
     const previousItems = items;
     // Optimistic UI update: mark as trashed immediately
-    setItems((prev) => prev.map((i) => (idsToTrash.has(i.id) ? { ...i, trashed: true } : i)));
+    setItems((prev) =>
+      prev.map((i) => (idsToTrash.has(i.id) ? { ...i, trashed: true } : i)),
+    );
     setSelectedIds(new Set());
 
     const count = targets.length;
-    const label = count === 1 ? `"${targets[0].name}" moved to trash` : `${count} items moved to trash`;
+    const label =
+      count === 1
+        ? `"${targets[0].name}" moved to trash`
+        : `${count} items moved to trash`;
     toast(label, {
       action: {
-        label: 'Undo',
-        onClick: () => handleRestoreItems(targets)
-      }
+        label: "Undo",
+        onClick: () => handleRestoreItems(targets),
+      },
     });
 
-    const itemsToUpdate = previousItems.filter((i) => idsToTrash.has(i.id) && !i.trashed);
+    const itemsToUpdate = previousItems.filter(
+      (i) => idsToTrash.has(i.id) && !i.trashed,
+    );
 
     try {
       for (const item of itemsToUpdate) {
@@ -718,21 +792,25 @@ export const App: React.FC = () => {
           manifestKey,
           hexToBytes(item.id),
           nextRev,
-          updated
+          updated,
         );
 
-        const res = await api.updateItem(item.id, bytesToHex(cipher), currentRev);
+        const res = await api.updateItem(
+          item.id,
+          bytesToHex(cipher),
+          currentRev,
+        );
         setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
       }
     } catch (err) {
-      console.error('Trash items failed:', err);
+      console.error("Trash items failed:", err);
       // Revert optimistic update
       setItems(previousItems);
-      toast.error('Failed to move items to trash', {
+      toast.error("Failed to move items to trash", {
         action: {
-          label: 'Retry',
-          onClick: () => handleTrashItems(targets)
-        }
+          label: "Retry",
+          onClick: () => handleTrashItems(targets),
+        },
       });
     }
   };
@@ -743,7 +821,7 @@ export const App: React.FC = () => {
     const idsToRestore = new Set<string>();
     for (const t of targets) {
       idsToRestore.add(t.id);
-      if (t.kind === 'folder') {
+      if (t.kind === "folder") {
         const desc = getDescendantIds(items, t.id);
         desc.forEach((d) => idsToRestore.add(d));
       }
@@ -751,18 +829,22 @@ export const App: React.FC = () => {
 
     const previousItems = items;
     // Optimistic restore
-    setItems((prev) => prev.map((i) => (idsToRestore.has(i.id) ? { ...i, trashed: false } : i)));
+    setItems((prev) =>
+      prev.map((i) => (idsToRestore.has(i.id) ? { ...i, trashed: false } : i)),
+    );
     setSelectedIds(new Set());
 
     const count = targets.length;
-    toast(`Restored ${count} item${count === 1 ? '' : 's'}`, {
+    toast(`Restored ${count} item${count === 1 ? "" : "s"}`, {
       action: {
-        label: 'Show in Drive',
-        onClick: () => updateRoute('drive')
-      }
+        label: "Show in Drive",
+        onClick: () => updateRoute("drive"),
+      },
     });
 
-    const itemsToUpdate = previousItems.filter((i) => idsToRestore.has(i.id) && i.trashed);
+    const itemsToUpdate = previousItems.filter(
+      (i) => idsToRestore.has(i.id) && i.trashed,
+    );
 
     try {
       for (const item of itemsToUpdate) {
@@ -774,16 +856,20 @@ export const App: React.FC = () => {
           manifestKey,
           hexToBytes(item.id),
           nextRev,
-          updated
+          updated,
         );
 
-        const res = await api.updateItem(item.id, bytesToHex(cipher), currentRev);
+        const res = await api.updateItem(
+          item.id,
+          bytesToHex(cipher),
+          currentRev,
+        );
         setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
       }
     } catch (err) {
-      console.error('Restore items failed:', err);
+      console.error("Restore items failed:", err);
       setItems(previousItems);
-      toast.error('Failed to restore items');
+      toast.error("Failed to restore items");
     }
   };
 
@@ -791,7 +877,7 @@ export const App: React.FC = () => {
     const idsToDelete = new Set<string>();
     for (const t of targets) {
       idsToDelete.add(t.id);
-      if (t.kind === 'folder') {
+      if (t.kind === "folder") {
         const desc = getDescendantIds(items, t.id);
         desc.forEach((d) => idsToDelete.add(d));
       }
@@ -817,11 +903,11 @@ export const App: React.FC = () => {
       setSelectedIds(new Set());
       setSnackbar({
         message: `${targets.length} item(s) permanently deleted`,
-        isOpen: true
+        isOpen: true,
       });
     } catch (err) {
-      console.error('Delete forever failed:', err);
-      alert('Failed to delete items');
+      console.error("Delete forever failed:", err);
+      alert("Failed to delete items");
     } finally {
       setIsDeleting(false);
       setDeleteProgress(null);
@@ -836,14 +922,14 @@ export const App: React.FC = () => {
       selectedIds.size > 0
         ? items.filter((i) => selectedIds.has(i.id))
         : currentFolder
-        ? [currentFolder]
-        : [];
+          ? [currentFolder]
+          : [];
 
     if (targets.length === 0) return;
 
     try {
       setZipProgress(`Preparing export...`);
-      const { exportItemsAsZip } = await import('./utils/zipExport');
+      const { exportItemsAsZip } = await import("./utils/zipExport");
       const filename = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`;
       const result = await exportItemsAsZip({
         targets,
@@ -852,12 +938,12 @@ export const App: React.FC = () => {
         suggestedFilename: filename,
         onProgress: (p) => {
           setZipProgress(`${p.currentName} (${p.current}/${p.total})`);
-        }
+        },
       });
 
       if (result instanceof Blob) {
         const url = URL.createObjectURL(result);
-        const a = document.createElement('a');
+        const a = document.createElement("a");
         a.href = url;
         a.download = filename;
         document.body.appendChild(a);
@@ -868,7 +954,7 @@ export const App: React.FC = () => {
 
       setSelectedIds(new Set());
     } catch (err: any) {
-      alert(`ZIP Download failed: ${err.message || 'Unknown error'}`);
+      alert(`ZIP Download failed: ${err.message || "Unknown error"}`);
     } finally {
       setZipProgress(null);
     }
@@ -877,18 +963,18 @@ export const App: React.FC = () => {
   const handleDownloadItem = async (item: ItemManifest) => {
     if (!masterKey) return;
     try {
-      if (item.kind === 'folder') {
-        const { exportItemsAsZip } = await import('./utils/zipExport');
+      if (item.kind === "folder") {
+        const { exportItemsAsZip } = await import("./utils/zipExport");
         const filename = `${item.name}.zip`;
         const result = await exportItemsAsZip({
           targets: [item],
           allItems: items,
           masterKey,
-          suggestedFilename: filename
+          suggestedFilename: filename,
         });
         if (result instanceof Blob) {
           const url = URL.createObjectURL(result);
-          const a = document.createElement('a');
+          const a = document.createElement("a");
           a.href = url;
           a.download = filename;
           document.body.appendChild(a);
@@ -899,7 +985,8 @@ export const App: React.FC = () => {
         return;
       }
 
-      const { deriveSubkey, decryptChunk, hexToBytes } = await import('@televault/crypto');
+      const { deriveSubkey, decryptChunk, hexToBytes } =
+        await import("@televault/crypto");
       const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
       const fileIdBytes = hexToBytes(item.id);
       const totalChunks = item.chunks.length;
@@ -909,7 +996,13 @@ export const App: React.FC = () => {
       for (let idx = 0; idx < totalChunks; idx++) {
         const c = item.chunks[idx];
         const cipherBytes = await api.downloadChunk(c.fileId);
-        const plainBytes = await decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
+        const plainBytes = await decryptChunk(
+          fileKey,
+          fileIdBytes,
+          idx,
+          totalChunks,
+          cipherBytes,
+        );
         decryptedChunks.push(plainBytes);
         totalBytes += plainBytes.byteLength;
       }
@@ -923,11 +1016,13 @@ export const App: React.FC = () => {
       const rawBlob = new Blob([fullBuffer], { type: item.mime });
       const isUntrusted =
         /^(image\/svg\+xml|text\/html|application\/xhtml\+xml|text\/xml|application\/xml|text\/javascript|application\/javascript)/i.test(
-          item.mime
+          item.mime,
         ) || /\.(svg|html?|xhtml|xml|js|mjs)$/i.test(item.name);
-      const safeBlob = isUntrusted ? new Blob([rawBlob], { type: 'application/octet-stream' }) : rawBlob;
+      const safeBlob = isUntrusted
+        ? new Blob([rawBlob], { type: "application/octet-stream" })
+        : rawBlob;
       const url = URL.createObjectURL(safeBlob);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = url;
       a.download = item.name;
       document.body.appendChild(a);
@@ -935,7 +1030,7 @@ export const App: React.FC = () => {
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch {
-      toast.error('Download failed');
+      toast.error("Download failed");
     }
   };
 
@@ -945,12 +1040,14 @@ export const App: React.FC = () => {
 
     const fileArray = Array.from(droppedFiles);
     // Check if any file has relative path (webkitdirectory or folder drop)
-    const hasRelativePaths = fileArray.some((f) => (f as any).webkitRelativePath);
+    const hasRelativePaths = fileArray.some(
+      (f) => (f as any).webkitRelativePath,
+    );
 
     if (hasRelativePaths) {
       const filesWithPaths = fileArray.map((f) => ({
         file: f,
-        relativePath: (f as any).webkitRelativePath || f.name
+        relativePath: (f as any).webkitRelativePath || f.name,
       }));
       await uploadFilesWithStructure({
         filesWithPaths,
@@ -960,18 +1057,19 @@ export const App: React.FC = () => {
         onFolderCreated: (newFolder) => {
           setItems((prev) => [newFolder, ...prev]);
           setItemRevs((prev) => ({ ...prev, [newFolder.id]: 1 }));
-        }
+        },
       });
     } else {
-      const existingInFolder = getFolderContents(items, currentFolderId).files.map((f) => f.name);
+      const existingInFolder = getFolderContents(
+        items,
+        currentFolderId,
+      ).files.map((f) => f.name);
       uploadManager.enqueueFiles(fileArray, currentFolderId, existingInFolder);
     }
   };
 
-
-
   // 15. Render Views based on AppState
-  if (appState === 'loading') {
+  if (appState === "loading") {
     return (
       <div className="min-h-screen bg-page flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-4 text-text-secondary">
@@ -979,7 +1077,11 @@ export const App: React.FC = () => {
             <Icon name="shield" size={32} className="animate-pulse" />
           </div>
           <div className="flex items-center gap-2 text-sm">
-            <Icon name="refresh" size={16} className="animate-spin text-accent" />
+            <Icon
+              name="refresh"
+              size={16}
+              className="animate-spin text-accent"
+            />
             <span>Connecting to TeleVault...</span>
           </div>
         </div>
@@ -987,7 +1089,7 @@ export const App: React.FC = () => {
     );
   }
 
-  if (appState === 'login') {
+  if (appState === "login") {
     return (
       <React.Suspense fallback={null}>
         <LoginScreen onLoginSuccess={checkVaultStatus} />
@@ -995,7 +1097,7 @@ export const App: React.FC = () => {
     );
   }
 
-  if (appState === 'setup') {
+  if (appState === "setup") {
     return (
       <React.Suspense fallback={null}>
         <SetupWizard
@@ -1007,7 +1109,7 @@ export const App: React.FC = () => {
     );
   }
 
-  if (appState === 'unlock') {
+  if (appState === "unlock") {
     return (
       <UnlockScreen
         header={header!}
@@ -1026,8 +1128,12 @@ export const App: React.FC = () => {
         searchQuery={searchQuery}
         onSearchChange={(q) => {
           setSearchQuery(q);
-          if (q.trim()) window.location.hash = `#/search?q=${encodeURIComponent(q.trim())}`;
-          else if (currentRoute === 'drive') window.location.hash = currentFolderId ? `#/drive/${currentFolderId}` : '#/drive';
+          if (q.trim())
+            window.location.hash = `#/search?q=${encodeURIComponent(q.trim())}`;
+          else if (currentRoute === "drive")
+            window.location.hash = currentFolderId
+              ? `#/drive/${currentFolderId}`
+              : "#/drive";
         }}
         categoryFilter={categoryFilter}
         onCategoryFilterChange={setCategoryFilter}
@@ -1058,7 +1164,7 @@ export const App: React.FC = () => {
 
         {/* Main Panel with 16px right/bottom margin (plus mobile bottom padding for nav bar) */}
         <main className="flex-1 flex flex-col min-w-0 mr-0 sm:mr-4 mb-0 sm:mb-4 pb-20 md:pb-0 overflow-hidden">
-          {currentRoute === 'photos' ? (
+          {currentRoute === "photos" ? (
             <TimelineGrid
               items={filteredViewItems}
               thumbKey={thumbKey}
@@ -1082,7 +1188,7 @@ export const App: React.FC = () => {
               onToggleSelect={handleToggleSelect}
               onSelectAll={handleSelectAll}
               onClearSelection={() => setSelectedIds(new Set())}
-              onNavigateFolder={(fId) => updateRoute('drive', fId)}
+              onNavigateFolder={(fId) => updateRoute("drive", fId)}
               onOpenFile={(file) => setPreviewItem(file)}
               onDownloadItem={handleDownloadItem}
               onBulkDownloadZip={handleBulkDownloadZip}
@@ -1091,8 +1197,15 @@ export const App: React.FC = () => {
               onToggleStarItems={handleToggleStarItems}
               onTrashItems={handleTrashItems}
               onRestoreItems={handleRestoreItems}
-              onDeleteForeverItems={(targets) => setConfirmDeleteTargets({ items: targets })}
-              onEmptyTrash={() => setConfirmDeleteTargets({ items: viewFiles, isEmptyTrash: true })}
+              onDeleteForeverItems={(targets) =>
+                setConfirmDeleteTargets({ items: targets })
+              }
+              onEmptyTrash={() =>
+                setConfirmDeleteTargets({
+                  items: viewFiles,
+                  isEmptyTrash: true,
+                })
+              }
               thumbKey={thumbKey}
               isDetailsOpen={isDetailsOpen}
               onToggleDetails={() => setIsDetailsOpen(!isDetailsOpen)}
@@ -1140,13 +1253,14 @@ export const App: React.FC = () => {
             onClose={() => setPreviewItem(null)}
             onNext={() => {
               const idx = viewFiles.findIndex((i) => i.id === previewItem.id);
-              if (idx !== -1 && idx < viewFiles.length - 1) setPreviewItem(viewFiles[idx + 1]);
+              if (idx !== -1 && idx < viewFiles.length - 1)
+                setPreviewItem(viewFiles[idx + 1]);
             }}
             onPrev={() => {
               const idx = viewFiles.findIndex((i) => i.id === previewItem.id);
               if (idx > 0) setPreviewItem(viewFiles[idx - 1]);
             }}
-            isTrashView={currentRoute === 'trash'}
+            isTrashView={currentRoute === "trash"}
             onRestore={(it) => {
               handleRestoreItems([it]);
               setPreviewItem(null);
@@ -1208,7 +1322,9 @@ export const App: React.FC = () => {
           }}
           count={confirmDeleteTargets.items.length}
           isEmptyTrash={confirmDeleteTargets.isEmptyTrash}
-          onConfirm={() => handleDeleteForeverConfirm(confirmDeleteTargets.items)}
+          onConfirm={() =>
+            handleDeleteForeverConfirm(confirmDeleteTargets.items)
+          }
           isDeleting={isDeleting}
           deleteProgress={deleteProgress}
         />
@@ -1232,7 +1348,7 @@ export const App: React.FC = () => {
             autoLockMinutes={autoLockMinutes}
             onSetAutoLockMinutes={(mins) => {
               setAutoLockMinutes(mins);
-              localStorage.setItem('tv_autolock', mins.toString());
+              localStorage.setItem("tv_autolock", mins.toString());
             }}
             onVaultUpdated={(newHeader) => {
               setHeader(newHeader);
@@ -1243,20 +1359,26 @@ export const App: React.FC = () => {
         </React.Suspense>
       )}
 
-
-
       {/* 8. Off-Screen File Inputs (Must NOT be display:none for iOS Safari & Mobile WebKit support) */}
       <input
         ref={fileInputRef}
         id="televault-file-input"
         type="file"
         multiple
-        style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, width: '1px', height: '1px', pointerEvents: 'none' }}
+        style={{
+          position: "fixed",
+          top: "-1000px",
+          left: "-1000px",
+          opacity: 0,
+          width: "1px",
+          height: "1px",
+          pointerEvents: "none",
+        }}
         tabIndex={-1}
         aria-hidden="true"
         onChange={(e) => {
           if (e.target.files) handleDropFiles(e.target.files);
-          e.target.value = '';
+          e.target.value = "";
         }}
       />
       <input
@@ -1265,12 +1387,20 @@ export const App: React.FC = () => {
         type="file"
         accept="image/*,video/*"
         multiple
-        style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, width: '1px', height: '1px', pointerEvents: 'none' }}
+        style={{
+          position: "fixed",
+          top: "-1000px",
+          left: "-1000px",
+          opacity: 0,
+          width: "1px",
+          height: "1px",
+          pointerEvents: "none",
+        }}
         tabIndex={-1}
         aria-hidden="true"
         onChange={(e) => {
           if (e.target.files) handleDropFiles(e.target.files);
-          e.target.value = '';
+          e.target.value = "";
         }}
       />
       <input
@@ -1281,12 +1411,20 @@ export const App: React.FC = () => {
         webkitdirectory="true"
         directory="true"
         multiple
-        style={{ position: 'fixed', top: '-1000px', left: '-1000px', opacity: 0, width: '1px', height: '1px', pointerEvents: 'none' }}
+        style={{
+          position: "fixed",
+          top: "-1000px",
+          left: "-1000px",
+          opacity: 0,
+          width: "1px",
+          height: "1px",
+          pointerEvents: "none",
+        }}
         tabIndex={-1}
         aria-hidden="true"
         onChange={(e) => {
           if (e.target.files) handleDropFiles(e.target.files);
-          e.target.value = '';
+          e.target.value = "";
         }}
       />
 
@@ -1294,9 +1432,15 @@ export const App: React.FC = () => {
       {zipProgress && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-surface border border-divider/40 rounded-dialog p-6 max-w-sm w-full text-center space-y-3 shadow-dialog text-text-primary">
-            <Icon name="refresh" size={32} className="animate-spin mx-auto text-accent" />
+            <Icon
+              name="refresh"
+              size={32}
+              className="animate-spin mx-auto text-accent"
+            />
             <h3 className="text-base font-medium">Exporting ZIP Archive</h3>
-            <p className="text-xs text-text-secondary font-mono">{zipProgress}</p>
+            <p className="text-xs text-text-secondary font-mono">
+              {zipProgress}
+            </p>
           </div>
         </div>
       )}
@@ -1319,7 +1463,7 @@ export const App: React.FC = () => {
               setIsCommandOpen(false);
               folderInputRef.current?.click();
             }}
-            onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
             onOpenSettings={() => {
               setIsCommandOpen(false);
               setIsSettingsOpen(true);
@@ -1330,8 +1474,8 @@ export const App: React.FC = () => {
             }}
             onNavigateRoute={(route) => updateRoute(route)}
             onSelectItem={(item) => {
-              if (item.kind === 'folder') {
-                updateRoute('drive', item.id);
+              if (item.kind === "folder") {
+                updateRoute("drive", item.id);
               } else {
                 setPreviewItem(item);
               }

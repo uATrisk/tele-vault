@@ -12,7 +12,7 @@ export interface Env {
 
 export interface DoctorCheckResult {
   name: string;
-  status: 'pass' | 'warn' | 'fail';
+  status: "pass" | "warn" | "fail";
   detail: string;
 }
 

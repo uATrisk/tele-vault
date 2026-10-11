@@ -1,9 +1,9 @@
 // Chunk encryption and decryption with authenticated chunk-binding AAD
 
-import { u32be, concatBytes, randomBytes, toBufferSource } from './utils';
+import { u32be, concatBytes, randomBytes, toBufferSource } from "./utils";
 
 export const CHUNK_PLAIN = 16 * 1024 * 1024; // 16 MiB (16,777,216 bytes)
-const CHUNK_AAD_PREFIX = new TextEncoder().encode('tv1/chunk');
+const CHUNK_AAD_PREFIX = new TextEncoder().encode("tv1/chunk");
 
 /**
  * Builds the Authenticated Additional Data (AAD) for a chunk.
@@ -12,16 +12,18 @@ const CHUNK_AAD_PREFIX = new TextEncoder().encode('tv1/chunk');
 export function buildChunkAAD(
   fileIdBytes: Uint8Array,
   chunkIndex: number,
-  chunkCount: number
+  chunkCount: number,
 ): Uint8Array {
   if (fileIdBytes.length !== 16) {
-    throw new Error(`fileId must be exactly 16 bytes, got ${fileIdBytes.length}`);
+    throw new Error(
+      `fileId must be exactly 16 bytes, got ${fileIdBytes.length}`,
+    );
   }
   return concatBytes(
     CHUNK_AAD_PREFIX,
     fileIdBytes,
     u32be(chunkIndex),
-    u32be(chunkCount)
+    u32be(chunkCount),
   );
 }
 
@@ -34,15 +36,19 @@ export async function encryptChunk(
   fileIdBytes: Uint8Array,
   chunkIndex: number,
   chunkCount: number,
-  plaintextChunk: Uint8Array
+  plaintextChunk: Uint8Array,
 ): Promise<Uint8Array> {
   const iv = randomBytes(12);
   const aad = buildChunkAAD(fileIdBytes, chunkIndex, chunkCount);
 
   const ciphertextBuf = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: toBufferSource(iv), additionalData: toBufferSource(aad) },
+    {
+      name: "AES-GCM",
+      iv: toBufferSource(iv),
+      additionalData: toBufferSource(aad),
+    },
     fileKey,
-    toBufferSource(plaintextChunk)
+    toBufferSource(plaintextChunk),
   );
 
   return concatBytes(iv, new Uint8Array(ciphertextBuf));
@@ -57,11 +63,11 @@ export async function decryptChunk(
   fileIdBytes: Uint8Array,
   chunkIndex: number,
   chunkCount: number,
-  chunkBlob: Uint8Array
+  chunkBlob: Uint8Array,
 ): Promise<Uint8Array> {
   if (chunkBlob.length < 12 + 16) {
     throw new Error(
-      `Invalid chunk blob: length ${chunkBlob.length} is less than minimum 28 bytes (12 IV + 16 Tag)`
+      `Invalid chunk blob: length ${chunkBlob.length} is less than minimum 28 bytes (12 IV + 16 Tag)`,
     );
   }
 
@@ -71,14 +77,18 @@ export async function decryptChunk(
 
   try {
     const plaintextBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toBufferSource(iv), additionalData: toBufferSource(aad) },
+      {
+        name: "AES-GCM",
+        iv: toBufferSource(iv),
+        additionalData: toBufferSource(aad),
+      },
       fileKey,
-      toBufferSource(ciphertextWithTag)
+      toBufferSource(ciphertextWithTag),
     );
     return new Uint8Array(plaintextBuf);
   } catch (err) {
     throw new Error(
-      `Decryption failed for chunk ${chunkIndex}/${chunkCount}: data corrupted, wrong key, or AAD binding mismatch`
+      `Decryption failed for chunk ${chunkIndex}/${chunkCount}: data corrupted, wrong key, or AAD binding mismatch`,
     );
   }
 }
@@ -87,7 +97,10 @@ export async function decryptChunk(
  * Calculates the total chunk count for a given total file size and chunk size.
  * Note: An empty file (size 0) has 1 chunk containing 0 bytes.
  */
-export function calculateChunkCount(fileSize: number, chunkSize = CHUNK_PLAIN): number {
+export function calculateChunkCount(
+  fileSize: number,
+  chunkSize = CHUNK_PLAIN,
+): number {
   if (fileSize <= 0) {
     return 1;
   }

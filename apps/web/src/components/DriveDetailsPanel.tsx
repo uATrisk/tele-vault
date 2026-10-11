@@ -1,11 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { ItemManifest } from '@televault/crypto';
-import { Icon } from './ui/Icon';
-import { IconButton } from './ui/IconButton';
-import { getFileTypeMeta } from '../utils/fileType';
-import { formatBytes, formatDriveDate, getBreadcrumbs } from '../utils/folderTree';
-import { api } from '../api';
-import { decryptThumbnail, hexToBytes } from '@televault/crypto';
+import React, { useState, useEffect } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import { IconButton } from "./ui/IconButton";
+import { getFileTypeMeta } from "../utils/fileType";
+import {
+  formatBytes,
+  formatDriveDate,
+  getBreadcrumbs,
+} from "../utils/folderTree";
+import { api } from "../api";
+import { decryptThumbnail, hexToBytes } from "@televault/crypto";
 
 interface DriveDetailsPanelProps {
   isOpen: boolean;
@@ -22,7 +26,7 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
   selectedItems,
   currentFolder,
   allItems,
-  thumbKey
+  thumbKey,
 }) => {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
 
@@ -37,15 +41,23 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
     async function loadThumb() {
       setThumbUrl(null);
       if (!activeItem || !thumbKey) return;
-      const meta = getFileTypeMeta(activeItem.mime, activeItem.kind, activeItem.name);
+      const meta = getFileTypeMeta(
+        activeItem.mime,
+        activeItem.kind,
+        activeItem.name,
+      );
       if (!meta.previewable) return;
 
       try {
         const thumbs = await api.getThumbs([activeItem.id]);
         if (!thumbs[activeItem.id] || !active) return;
         const cipherBytes = hexToBytes(thumbs[activeItem.id]);
-        const plainBytes = await decryptThumbnail(thumbKey, hexToBytes(activeItem.id), cipherBytes);
-        const blob = new Blob([plainBytes as BlobPart], { type: 'image/webp' });
+        const plainBytes = await decryptThumbnail(
+          thumbKey,
+          hexToBytes(activeItem.id),
+          cipherBytes,
+        );
+        const blob = new Blob([plainBytes as BlobPart], { type: "image/webp" });
         url = URL.createObjectURL(blob);
         if (active) setThumbUrl(url);
       } catch {}
@@ -70,13 +82,17 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
             {isMulti
               ? `${selectedItems.length} items selected`
               : activeItem
-              ? activeItem.name
-              : currentFolder
-              ? currentFolder.name
-              : 'My Drive'}
+                ? activeItem.name
+                : currentFolder
+                  ? currentFolder.name
+                  : "My Drive"}
           </span>
         </div>
-        <IconButton size="sm" aria-label="Close details panel" onClick={onClose}>
+        <IconButton
+          size="sm"
+          aria-label="Close details panel"
+          onClick={onClose}
+        >
           <Icon name="close" size={18} />
         </IconButton>
       </div>
@@ -86,7 +102,9 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
         {isMulti && (
           <div className="space-y-3">
             <div className="p-4 rounded-xl bg-card text-center space-y-1">
-              <div className="text-2xl font-bold text-text-primary">{selectedItems.length}</div>
+              <div className="text-2xl font-bold text-text-primary">
+                {selectedItems.length}
+              </div>
               <div className="text-xs text-text-secondary">Selected items</div>
             </div>
             <div className="flex justify-between py-2 border-b border-divider/30 text-xs">
@@ -104,31 +122,57 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
             {/* Preview Area */}
             <div className="w-full aspect-video bg-card rounded-xl overflow-hidden flex items-center justify-center border border-divider/30">
               {thumbUrl ? (
-                <img src={thumbUrl} alt={activeItem.name} className="w-full h-full object-cover" />
+                <img
+                  src={thumbUrl}
+                  alt={activeItem.name}
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <Icon
-                  name={getFileTypeMeta(activeItem.mime, activeItem.kind, activeItem.name).icon}
+                  name={
+                    getFileTypeMeta(
+                      activeItem.mime,
+                      activeItem.kind,
+                      activeItem.name,
+                    ).icon
+                  }
                   size={48}
-                  className={getFileTypeMeta(activeItem.mime, activeItem.kind, activeItem.name).color}
+                  className={
+                    getFileTypeMeta(
+                      activeItem.mime,
+                      activeItem.kind,
+                      activeItem.name,
+                    ).color
+                  }
                 />
               )}
             </div>
 
             {/* Properties List */}
             <div className="space-y-3 text-xs">
-              <h3 className="text-sm font-semibold text-text-primary">File details</h3>
+              <h3 className="text-sm font-semibold text-text-primary">
+                File details
+              </h3>
 
               <div className="flex justify-between py-1.5 border-b border-divider/30">
                 <span className="text-text-secondary">Type</span>
                 <span className="font-medium text-text-primary">
-                  {getFileTypeMeta(activeItem.mime, activeItem.kind, activeItem.name).label}
+                  {
+                    getFileTypeMeta(
+                      activeItem.mime,
+                      activeItem.kind,
+                      activeItem.name,
+                    ).label
+                  }
                 </span>
               </div>
 
-              {activeItem.kind !== 'folder' && (
+              {activeItem.kind !== "folder" && (
                 <div className="flex justify-between py-1.5 border-b border-divider/30">
                   <span className="text-text-secondary">Size</span>
-                  <span className="font-medium text-text-primary">{formatBytes(activeItem.size)}</span>
+                  <span className="font-medium text-text-primary">
+                    {formatBytes(activeItem.size)}
+                  </span>
                 </div>
               )}
 
@@ -137,20 +181,24 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                 <span className="font-medium text-text-primary truncate max-w-[180px]">
                   {getBreadcrumbs(allItems, activeItem.parentId ?? null)
                     .map((c) => c.name)
-                    .join(' / ') || 'My Drive'}
+                    .join(" / ") || "My Drive"}
                 </span>
               </div>
 
               {activeItem.takenAt && (
                 <div className="flex justify-between py-1.5 border-b border-divider/30">
                   <span className="text-text-secondary">Created / Taken</span>
-                  <span className="font-medium text-text-primary">{formatDriveDate(activeItem.takenAt)}</span>
+                  <span className="font-medium text-text-primary">
+                    {formatDriveDate(activeItem.takenAt)}
+                  </span>
                 </div>
               )}
 
               <div className="flex justify-between py-1.5 border-b border-divider/30">
                 <span className="text-text-secondary">Uploaded</span>
-                <span className="font-medium text-text-primary">{formatDriveDate(activeItem.uploadedAt)}</span>
+                <span className="font-medium text-text-primary">
+                  {formatDriveDate(activeItem.uploadedAt)}
+                </span>
               </div>
 
               {activeItem.width && activeItem.height && (
@@ -179,10 +227,10 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                 <span>Private Vault Storage</span>
               </div>
               <p className="text-[11px] text-text-secondary leading-normal">
-                End-to-end encrypted with AES-256-GCM. Stored as{' '}
+                End-to-end encrypted with AES-256-GCM. Stored as{" "}
                 <strong className="text-text-primary">
                   {activeItem.chunks?.length || 0} encrypted part(s)
-                </strong>{' '}
+                </strong>{" "}
                 in Telegram.
               </p>
             </div>
@@ -192,16 +240,23 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
         {/* Current Folder Details (when nothing selected) */}
         {!activeItem && !isMulti && (
           <div className="space-y-3 text-xs">
-            <h3 className="text-sm font-semibold text-text-primary">Folder details</h3>
+            <h3 className="text-sm font-semibold text-text-primary">
+              Folder details
+            </h3>
             <div className="flex justify-between py-1.5 border-b border-divider/30">
               <span className="text-text-secondary">Location</span>
               <span className="font-medium text-text-primary">
-                {currentFolder ? currentFolder.name : 'My Drive (Root)'}
+                {currentFolder ? currentFolder.name : "My Drive (Root)"}
               </span>
             </div>
             <div className="p-3.5 rounded-xl bg-card border border-divider/30 text-xs text-text-secondary space-y-1">
-              <div className="font-medium text-text-primary">Folder information</div>
-              <p>Select a file or folder to view its encryption parts, metadata, and preview.</p>
+              <div className="font-medium text-text-primary">
+                Folder information
+              </div>
+              <p>
+                Select a file or folder to view its encryption parts, metadata,
+                and preview.
+              </p>
             </div>
           </div>
         )}

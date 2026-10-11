@@ -36,6 +36,7 @@ Master Key (256-bit AES-GCM key)
 ## 3. Cryptographic Verification & Tests
 
 The crypto engine in `packages/crypto` is validated against:
+
 1. **NIST SP 800-38D Known-Answer Tests (KAT):** Validates AES-GCM against official test vectors.
 2. **RFC 5869 Test Vectors:** Validates HKDF extraction and expansion.
 3. **RFC 6070 Test Vectors:** Validates PBKDF2 HMAC-SHA256.
@@ -48,33 +49,35 @@ The crypto engine in `packages/crypto` is validated against:
 TeleVault manifests are encrypted client-side using the Manifest Encryption Key (MEK) and bound to `itemId` and revision `rev` via Authenticated Additional Data (AAD).
 
 ### Manifest v2 Format:
+
 ```typescript
-export type ItemKind = 'file' | 'folder';
+export type ItemKind = "file" | "folder";
 
 export interface ItemManifest {
   v: 1 | 2;
-  id: string;              // 16-byte random hex string
-  kind?: ItemKind;         // 'file' (default) or 'folder'
-  parentId?: string | null;// folder ID or null (root)
-  name: string;            // Plaintext name (encrypted within manifest)
-  mime: string;            // MIME type (e.g. 'image/jpeg' or 'application/x-directory')
-  size: number;            // Total plaintext bytes (0 for folders)
-  sha256: string;          // Plaintext SHA-256 hash (empty string for folders)
-  chunkSize: number;       // Typically 16 MiB (0 for folders)
-  chunks: ChunkInfo[];     // Array of chunk descriptors (empty [] for folders)
-  takenAt: string | null;  // ISO 8601 creation/EXIF timestamp
-  uploadedAt: string;      // ISO 8601 upload timestamp
-  width: number | null;    // Image/video dimensions
+  id: string; // 16-byte random hex string
+  kind?: ItemKind; // 'file' (default) or 'folder'
+  parentId?: string | null; // folder ID or null (root)
+  name: string; // Plaintext name (encrypted within manifest)
+  mime: string; // MIME type (e.g. 'image/jpeg' or 'application/x-directory')
+  size: number; // Total plaintext bytes (0 for folders)
+  sha256: string; // Plaintext SHA-256 hash (empty string for folders)
+  chunkSize: number; // Typically 16 MiB (0 for folders)
+  chunks: ChunkInfo[]; // Array of chunk descriptors (empty [] for folders)
+  takenAt: string | null; // ISO 8601 creation/EXIF timestamp
+  uploadedAt: string; // ISO 8601 upload timestamp
+  width: number | null; // Image/video dimensions
   height: number | null;
   durationMs: number | null;
-  favorite?: boolean;      // Legacy v1 field
-  starred?: boolean;       // v2 field (aliased to favorite)
-  trashed: boolean;        // Soft-delete flag
+  favorite?: boolean; // Legacy v1 field
+  starred?: boolean; // v2 field (aliased to favorite)
+  trashed: boolean; // Soft-delete flag
   albumIds: string[];
 }
 ```
 
 ### Zero-Knowledge Guarantee:
+
 - Folder hierarchies, item names, and relationships exist solely inside the encrypted manifest ciphertext.
 - Cloudflare and Telegram only observe random hex IDs (`id: "16-byte-hex"`).
 - Legacy v1 manifests without `kind` or `parentId` are transparently normalized to `kind: 'file'`, `parentId: null`, and `starred: false` on client-side decryption.
@@ -84,13 +87,14 @@ export interface ItemManifest {
 ## 5. Passphrase Rewrapping (BUG-01)
 
 When the user changes their passphrase in Settings:
+
 1. **Current Passphrase Required:** The user must enter their current passphrase, new passphrase, and confirmation.
 2. **Key Derivation & Unwrapping:**
-   - KEK (`Key Encryption Key`) is derived from the *current* passphrase using the existing vault salt (`PBKDF2`, 600,000 iterations).
+   - KEK (`Key Encryption Key`) is derived from the _current_ passphrase using the existing vault salt (`PBKDF2`, 600,000 iterations).
    - The raw 256-bit Master Key is unwrapped from `passphrase_wrapper`.
 3. **Fresh Salt & Rewrapping:**
    - A fresh 32-byte cryptographic salt is generated via `crypto.getRandomValues`.
-   - A new KEK is derived from the *new* passphrase.
+   - A new KEK is derived from the _new_ passphrase.
    - The Master Key is rewrapped into a new `passphrase_wrapper` with a fresh 12-byte IV.
    - The `recovery_wrapper` remains completely untouched (recovery key continues to function).
 4. **Optimistic Revision Check:**
@@ -124,9 +128,8 @@ Snapshots bundle the state of the encrypted vault for disaster recovery.
 ## 8. Cryptographic Library Integrity Verification
 
 Settings features a built-in cryptographic integrity audit (`verifyCryptoIntegrity`) that executes on-demand:
+
 1. Performs an in-memory AES-GCM round-trip against a NIST test vector.
 2. Performs an HKDF-SHA256 test against an RFC 5869 vector.
 3. Tests GCM authentication tag tampering detection.
 4. Generates an instant pass/fail report in the user interface.
-
-

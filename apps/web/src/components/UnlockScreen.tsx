@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
-import { unlockVault, unlockVaultWithRecoveryKey, VaultHeader } from '@televault/crypto';
-import { idb } from '../db';
-import { Icon } from './ui/Icon';
-import { Button } from './ui/Button';
-import { BrandLogo } from './ui/BrandLogo';
+import React, { useState } from "react";
+import {
+  unlockVault,
+  unlockVaultWithRecoveryKey,
+  VaultHeader,
+} from "@televault/crypto";
+import { idb } from "../db";
+import { Icon } from "./ui/Icon";
+import { Button } from "./ui/Button";
+import { BrandLogo } from "./ui/BrandLogo";
 
 interface UnlockScreenProps {
   header: VaultHeader;
@@ -14,11 +18,11 @@ interface UnlockScreenProps {
 export const UnlockScreen: React.FC<UnlockScreenProps> = ({
   header,
   onUnlockSuccess,
-  onLogout
+  onLogout,
 }) => {
-  const [passphrase, setPassphrase] = useState('');
+  const [passphrase, setPassphrase] = useState("");
   const [showPassphrase, setShowPassphrase] = useState(false);
-  const [recoveryKey, setRecoveryKey] = useState('');
+  const [recoveryKey, setRecoveryKey] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +44,11 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
 
       if (useRecovery) {
         if (!recoveryKey.trim()) return;
-        const res = await unlockVaultWithRecoveryKey(recoveryKey.trim(), header, false);
+        const res = await unlockVaultWithRecoveryKey(
+          recoveryKey.trim(),
+          header,
+          false,
+        );
         masterKey = res.masterKey;
       } else {
         if (!passphrase) return;
@@ -57,8 +65,8 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
       setFailedAttempts((prev) => prev + 1);
       setError(
         useRecovery
-          ? 'Failed to unlock with recovery key: invalid key or corrupted header.'
-          : 'Incorrect passphrase. Please try again.'
+          ? "Failed to unlock with recovery key: invalid key or corrupted header."
+          : "Incorrect passphrase. Please try again.",
       );
     } finally {
       setLoading(false);
@@ -69,14 +77,19 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
     <div className="min-h-screen bg-page flex flex-col justify-center items-center px-4 select-none">
       <div className="max-w-md w-full bg-surface border border-divider/40 rounded-dialog p-8 shadow-dialog animate-in zoom-in-95 duration-150">
         <div className="flex justify-center mb-5">
-          <BrandLogo size={56} className="transition-transform duration-300 hover:scale-105" />
+          <BrandLogo
+            size={56}
+            className="transition-transform duration-300 hover:scale-105"
+          />
         </div>
 
-        <h1 className="text-2xl font-medium text-center text-text-primary mb-1 tracking-tight">Unlock TeleVault</h1>
+        <h1 className="text-2xl font-medium text-center text-text-primary mb-1 tracking-tight">
+          Unlock TeleVault
+        </h1>
         <p className="text-text-secondary text-center text-sm mb-6">
           {useRecovery
-            ? 'Enter your 52-character recovery key to regain access.'
-            : 'Enter your master passphrase to decrypt your library.'}
+            ? "Enter your 52-character recovery key to regain access."
+            : "Enter your master passphrase to decrypt your library."}
         </p>
 
         {error && (
@@ -94,7 +107,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
               </label>
               <div className="relative">
                 <input
-                  type={showPassphrase ? 'text' : 'password'}
+                  type={showPassphrase ? "text" : "password"}
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
                   placeholder="Enter your passphrase"
@@ -104,11 +117,16 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
                 />
                 <button
                   type="button"
-                  aria-label={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+                  aria-label={
+                    showPassphrase ? "Hide passphrase" : "Show passphrase"
+                  }
                   onClick={() => setShowPassphrase(!showPassphrase)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
                 >
-                  <Icon name={showPassphrase ? 'visibility_off' : 'visibility'} size={20} />
+                  <Icon
+                    name={showPassphrase ? "visibility_off" : "visibility"}
+                    size={20}
+                  />
                 </button>
               </div>
             </div>
@@ -144,10 +162,14 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
             type="submit"
             variant="primary"
             size="lg"
-            disabled={loading || (!useRecovery && !passphrase) || (useRecovery && !recoveryKey)}
+            disabled={
+              loading ||
+              (!useRecovery && !passphrase) ||
+              (useRecovery && !recoveryKey)
+            }
             className="w-full mt-2"
           >
-            {loading ? 'Decrypting...' : 'Unlock Vault'}
+            {loading ? "Decrypting..." : "Unlock Vault"}
           </Button>
         </form>
 
@@ -160,7 +182,9 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
             }}
             className="text-accent hover:underline cursor-pointer font-medium"
           >
-            {useRecovery ? '← Back to Passphrase' : 'Forgot passphrase? Use Recovery Key'}
+            {useRecovery
+              ? "← Back to Passphrase"
+              : "Forgot passphrase? Use Recovery Key"}
           </button>
 
           <button
