@@ -477,6 +477,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Snapshot manifest pinned to Telegram channel!
                       </p>
                     )}
+                    {stats?.lastSnapshotAt && (
+                      <p className="text-[11.5px] text-text-secondary mt-1.5 flex items-center gap-1.5">
+                        <Icon name="cloud_done" size={14} />
+                        Last snapshot: {new Date(stats.lastSnapshotAt).toLocaleString()}
+                      </p>
+                    )}
+                    {stats?.lastSnapshotError && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-xs flex items-center gap-2">
+                        <Icon name="warning" size={14} className="shrink-0" />
+                        <span>Last snapshot error: {stats.lastSnapshotError}</span>
+                      </div>
+                    )}
                   </div>
                   <div className="shrink-0 pt-1">
                     <Button

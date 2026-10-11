@@ -34,6 +34,9 @@ export interface ApiStatsResponse {
     totalBytes: number;
     totalChunks: number;
     tombstonesCount: number;
+    lastSnapshotAt?: string | null;
+    lastSnapshotError?: string | null;
+    lastSnapshotSeq?: number;
   };
 }
 

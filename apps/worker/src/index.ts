@@ -11,7 +11,7 @@ import {
   setSessionCookie,
   clearSessionCookie
 } from './auth';
-import { packSnapshotPart } from '@televault/crypto';
+import { buildAndPinSnapshot } from './snapshot';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -490,13 +490,21 @@ app.get('/api/stats', async (c) => {
     count: number;
   }>();
 
+  const metaRows = await c.env.DB.prepare(
+    "SELECT key, value FROM meta WHERE key IN ('last_snapshot_at', 'last_snapshot_error', 'last_snapshot_seq')"
+  ).all<{ key: string; value: string }>();
+  const metaMap = Object.fromEntries((metaRows.results || []).map((r) => [r.key, r.value]));
+
   return c.json({
     ok: true,
     stats: {
       itemCount: itemStats?.count || 0,
       totalBytes: itemStats?.total_size || 0,
       totalChunks: itemStats?.total_chunks || 0,
-      tombstonesCount: tombstones?.count || 0
+      tombstonesCount: tombstones?.count || 0,
+      lastSnapshotAt: metaMap['last_snapshot_at'] || null,
+      lastSnapshotError: metaMap['last_snapshot_error'] || null,
+      lastSnapshotSeq: metaMap['last_snapshot_seq'] ? parseInt(metaMap['last_snapshot_seq'], 10) : 0
     }
   });
 });
@@ -509,89 +517,11 @@ app.get('/api/doctor', async (c) => {
 
 // --- Snapshot Creation Endpoint ---
 app.post('/api/snapshot', async (c) => {
-  const tg = new TelegramClient(c.env);
-
-  // 1. Load vault header
-  const vaultRow = await c.env.DB.prepare('SELECT header FROM vault WHERE id = 1').first<{
-    header: string;
-  }>();
-
-  if (!vaultRow) {
-    return c.json({ ok: false, error: 'No vault initialized' }, 400);
+  const result = await buildAndPinSnapshot(c.env.DB, c.env);
+  if (!result.ok) {
+    return c.json(result, 500);
   }
-
-  const vaultHeader = JSON.parse(vaultRow.header);
-
-  // 2. Fetch all items
-  const items = await c.env.DB.prepare('SELECT id, seq, rev, manifest FROM items ORDER BY seq ASC')
-    .all<{ id: string; seq: number; rev: number; manifest: string }>();
-
-  const itemRecords = items.results.map((i) => ({
-    id: i.id,
-    seq: i.seq,
-    rev: i.rev,
-    manifestBlob: new TextEncoder().encode(i.manifest) // stored hex representation
-  }));
-
-  // 3. Pack snapshot part
-  const snapshotPartBytes = packSnapshotPart(vaultHeader, itemRecords);
-  const partFileName = `snapshot_part_0_${Date.now()}.bin`;
-
-  const partUpload = await tg.sendDocument(snapshotPartBytes, partFileName);
-
-  // 4. Head document JSON
-  const currentSeq = parseInt(
-    (await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'seq_counter'").first<{
-      value: string;
-    }>())?.value || '0',
-    10
-  );
-
-  const headDoc = {
-    v: 1,
-    createdAt: Date.now(),
-    seq: currentSeq,
-    totalItems: items.results.length,
-    parts: [
-      {
-        fileId: partUpload.fileId,
-        size: partUpload.size,
-        itemCount: items.results.length
-      }
-    ]
-  };
-
-  const headJsonBlob = new Blob([JSON.stringify(headDoc, null, 2)], {
-    type: 'application/json'
-  });
-  const headUpload = await tg.sendDocument(headJsonBlob, 'snapshot_head.json');
-
-  // 5. Pin head document message
-  await tg.pinChatMessage(headUpload.messageId);
-
-  // 6. Delete previous snapshot messages if tracked
-  const prevHeadMsgId = await c.env.DB.prepare(
-    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'"
-  ).first<{ value: string }>();
-
-  if (prevHeadMsgId?.value) {
-    await tg.deleteMessage(parseInt(prevHeadMsgId.value, 10)).catch(() => {});
-  }
-
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_seq', ?)"
-    ).bind(currentSeq.toString()),
-    c.env.DB.prepare(
-      "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_msg_id', ?)"
-    ).bind(headUpload.messageId.toString())
-  ]);
-
-  return c.json({
-    ok: true,
-    headMessageId: headUpload.messageId,
-    partFileId: partUpload.fileId
-  });
+  return c.json(result);
 });
 
 export default {
@@ -599,8 +529,6 @@ export default {
 
   // Scheduled Cron Handler (Section 8.4)
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
-    const tg = new TelegramClient(env);
-
     // 1. Snapshot if changes occurred
     const seqRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'seq_counter'").first<{
       value: string;
@@ -613,15 +541,11 @@ export default {
     const lastSnapSeq = parseInt(lastSnapRow?.value || '0', 10);
 
     if (currentSeq > lastSnapSeq) {
-      // Build and pin snapshot
-      const req = new Request('http://localhost/api/snapshot', {
-        method: 'POST',
-        headers: { Cookie: 'tv_session=bypass_cron' }
-      });
-      // snapshot endpoint can also be invoked directly
+      await buildAndPinSnapshot(env.DB, env);
     }
 
     // 2. Garbage collection: delete pending_chunks older than 24 hours
+    const tg = new TelegramClient(env);
     const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
     const oldPending = await env.DB.prepare(
       'SELECT message_id FROM pending_chunks WHERE created_at < ?'
