@@ -25,7 +25,7 @@ test.describe('TeleVault End-to-End User Journey', () => {
 
     // Reset local database state to ensure clean-slate Setup Wizard run
     try {
-      execSync('sqlite3 apps/worker/.local-dev.sqlite "DELETE FROM vault; DELETE FROM items; DELETE FROM thumbs; DELETE FROM chunks; DELETE FROM pending_chunks; DELETE FROM tombstones;"');
+      execSync('sqlite3 apps/worker/.local-dev.sqlite "DELETE FROM vault; DELETE FROM items; DELETE FROM thumbs; DELETE FROM chunks; DELETE FROM pending_chunks; DELETE FROM tombstones; DELETE FROM meta;"');
     } catch {}
 
     const context = await browser.newContext();

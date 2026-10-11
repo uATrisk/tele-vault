@@ -4,7 +4,7 @@
   "private": true,
   "main": "./src/index.ts",
   "scripts": {
-    "dev": "npx tsx src/dev-server.ts",
+    "dev": "npx tsx watch src/dev-server.ts",
     "dev:wrangler": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
     "test": "vitest run"

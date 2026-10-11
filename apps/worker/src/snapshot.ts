@@ -137,7 +137,10 @@ export async function buildAndPinSnapshot(
       .first<{ value: string }>();
 
     if (prevHeadMsgId?.value) {
-      await tg.deleteMessage(parseInt(prevHeadMsgId.value, 10)).catch(() => {});
+      const prevId = parseInt(prevHeadMsgId.value, 10);
+      if (prevId && prevId !== headUpload.messageId) {
+        await tg.deleteMessage(prevId).catch(() => {});
+      }
     }
 
     await db.batch([

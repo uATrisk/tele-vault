@@ -5,7 +5,7 @@ import { Env } from '../apps/worker/src/types';
 import { buildAndPinSnapshot } from '../apps/worker/src/snapshot';
 import { signSession, SESSION_COOKIE_NAME } from '../apps/worker/src/auth';
 import { MockTelegramServer } from '@televault/mock-telegram';
-import { parseRestoreArgs } from './restore';
+import { parseRestoreArgs } from './restore.ts';
 
 describe('BUG-04: Disaster Recovery Restore CLI & Endpoint (POST /api/restore)', () => {
   let mockTelegram: MockTelegramServer;
