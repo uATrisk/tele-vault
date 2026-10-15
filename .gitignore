@@ -24,4 +24,4 @@ Thumbs.db
 *.backup.sql
 *-backup-*.sql
 televault-backup-*.sql
-
+.staging*

@@ -7,6 +7,7 @@
   "references": [
     { "path": "./packages/crypto" },
     { "path": "./tools/mock-telegram" },
+    { "path": "./tools/recover" },
     { "path": "./apps/worker" },
     { "path": "./apps/web" }
   ]

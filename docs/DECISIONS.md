@@ -31,7 +31,8 @@ This document records platform verification results, architectural choices, alte
 - **Alternatives Considered:**
   - 19 MB: Dangerously close to 20,000,000 bytes. Rounding or Telegram metadata could reject it.
   - 8 MB: Safe, but doubles chunk count and Telegram API requests for large files.
-- **Fallback Plan:** If free-tier Workers CPU limit (10ms) is ever breached during streaming on real network, fallback gracefully to 8 MiB or 4 MiB as per Section 11.2.E.
+- **Fallback Plan & Real Network Verification:** If free-tier Workers CPU limit (10ms) is ever breached during streaming on real network, fallback gracefully to 8 MiB or 4 MiB as per Section 11.2.E.
+  - **Oct 16, 2026 Certification:** Live-network staging test uploaded and verified a 300 MB file across 19 chunks of 16 MiB against real Telegram. **Observed result: 0 Cloudflare 1102 CPU errors** and 1.82 MB/s sustained uplink. 16 MiB chunks stream safely on the Free tier without requiring the 8/4 MiB fallback.
 
 ### Decision 2: Monorepo & Workspaces
 

@@ -202,6 +202,13 @@ export async function runRecovery(opts: RecoverOptions = {}) {
     }
     console.log("Downloading latest pinned snapshot container from Telegram...");
     snapshotBytes = await tgClient.getFileBuffer(pinned.document.file_id);
+    if (snapshotBytes[0] === 0x7b /* '{' */) {
+      const headJson = JSON.parse(new TextDecoder().decode(snapshotBytes));
+      if (headJson.parts && headJson.parts.length > 0) {
+        console.log(`Snapshot head references part fileId ${headJson.parts[0].fileId}, downloading...`);
+        snapshotBytes = await tgClient.getFileBuffer(headJson.parts[0].fileId);
+      }
+    }
   }
 
   // 2. Unpack Snapshot
@@ -224,11 +231,21 @@ export async function runRecovery(opts: RecoverOptions = {}) {
   console.log(`Decrypting ${unpacked.items.length} item manifests...`);
   const manifests: ItemManifest[] = [];
   for (const itemRecord of unpacked.items) {
+    let manifestBytes = itemRecord.manifestBlob;
+    // Handle hex-encoded manifestBlob gracefully
+    if (
+      manifestBytes.length > 28 &&
+      /^[0-9a-fA-F]+$/.test(new TextDecoder().decode(manifestBytes.subarray(0, 32)))
+    ) {
+      try {
+        manifestBytes = hexToBytes(new TextDecoder().decode(manifestBytes));
+      } catch {}
+    }
     const manifest = await decryptManifest(
       manifestKey,
       hexToBytes(itemRecord.id),
       itemRecord.rev,
-      itemRecord.manifestBlob,
+      manifestBytes,
     );
     manifests.push(manifest);
   }

@@ -16,3 +16,17 @@ migrations_dir = "migrations"
 
 [triggers]
 crons = ["0 3 * * *"]
+
+[env.staging]
+name = "televault-staging"
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "televault-staging-db"
+database_id = "def0d85f-a859-4936-8fe5-9ab32c38a79f"
+migrations_dir = "migrations"
+
+

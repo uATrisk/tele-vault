@@ -976,7 +976,17 @@ export default {
       .all<{ message_id: number }>();
 
     for (const p of oldPending.results) {
-      await tg.deleteMessage(p.message_id).catch(() => {});
+      try {
+        await tg.deleteMessage(p.message_id);
+      } catch {
+        try {
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO stray_messages (message_id, created_at) VALUES (?, ?)",
+          )
+            .bind(p.message_id, Date.now())
+            .run();
+        } catch {}
+      }
     }
 
     await env.DB.prepare("DELETE FROM pending_chunks WHERE created_at < ?")
