@@ -56,9 +56,14 @@ export const InterruptedBanner: React.FC<InterruptedBannerProps> = ({
       className="bg-amber-500/10 dark:bg-amber-400/10 border-b border-amber-500/30 px-4 py-2.5 flex items-center justify-between gap-3 text-sm animate-in fade-in slide-in-from-top-1 duration-200 z-20"
     >
       <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-200 min-w-0">
-        <Icon name="warning" size={18} className="text-amber-600 dark:text-amber-400 shrink-0" />
+        <Icon
+          name="warning"
+          size={18}
+          className="text-amber-600 dark:text-amber-400 shrink-0"
+        />
         <span className="font-medium truncate">
-          {interruptedCount} upload{interruptedCount === 1 ? "" : "s"} were interrupted. Resume?
+          {interruptedCount} upload{interruptedCount === 1 ? "" : "s"} were
+          interrupted. Resume?
         </span>
       </div>
 

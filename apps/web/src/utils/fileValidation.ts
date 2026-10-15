@@ -33,7 +33,10 @@ export function checkJunkFile(
     return { isJunk: true, reason: "Windows thumbnail cache (Thumbs.db)" };
   }
   if (base.toLowerCase() === "desktop.ini") {
-    return { isJunk: true, reason: "Windows folder configuration (desktop.ini)" };
+    return {
+      isJunk: true,
+      reason: "Windows folder configuration (desktop.ini)",
+    };
   }
   if (base.startsWith("._")) {
     return { isJunk: true, reason: "macOS AppleDouble metadata (._*)" };

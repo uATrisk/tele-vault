@@ -41,7 +41,9 @@ describe("PERF-01: streaming zip export", () => {
       durationMs: null,
       trashed: false,
       albumIds: [],
-      chunks: [{ fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 }],
+      chunks: [
+        { fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 },
+      ],
     };
 
     const progressLogs: any[] = [];
@@ -90,7 +92,9 @@ describe("PERF-01: streaming zip export", () => {
       durationMs: null,
       trashed: false,
       albumIds: [],
-      chunks: [{ fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 }],
+      chunks: [
+        { fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 },
+      ],
     };
 
     const chunksWritten: Uint8Array[] = [];
@@ -156,7 +160,9 @@ describe("PERF-01: streaming zip export", () => {
       durationMs: null,
       trashed: false,
       albumIds: [],
-      chunks: [{ fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 }],
+      chunks: [
+        { fileId: "chunk_1", size: plainChunk.byteLength, messageId: 1 },
+      ],
     };
 
     // Ensure window.showSaveFilePicker is undefined

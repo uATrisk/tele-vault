@@ -247,9 +247,13 @@ export async function runLiveSmokeCLI() {
         `Cleaning up ${uploadedMsgIds.length} test messages from Telegram (best-effort)...`,
       );
       for (const msgId of uploadedMsgIds) {
-        await tg.deleteMessage(msgId).catch((e: Error) =>
-          console.warn(`  ⚠️ Could not delete message ${msgId}: ${e.message}`),
-        );
+        await tg
+          .deleteMessage(msgId)
+          .catch((e: Error) =>
+            console.warn(
+              `  ⚠️ Could not delete message ${msgId}: ${e.message}`,
+            ),
+          );
       }
       console.log(
         `✅ All ${uploadedMsgIds.length} multi-chunk messages deleted from Telegram.\n`,

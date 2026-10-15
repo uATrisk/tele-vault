@@ -59,7 +59,9 @@ export class RecoveryFileManager {
     }
 
     const backupBytes = packSnapshotPart(vaultHeader, itemRecords);
-    const blob = new Blob([backupBytes as unknown as BlobPart], { type: "application/octet-stream" });
+    const blob = new Blob([backupBytes as unknown as BlobPart], {
+      type: "application/octet-stream",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

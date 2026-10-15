@@ -18,9 +18,7 @@ export async function runMockSmokeCLI() {
   console.log("============================================");
   console.log("   TeleVault Mock Smoke Test (Offline)     ");
   console.log("============================================\n");
-  console.log(
-    `Using mock Telegram API base: ${MOCK_BASE}\n`,
-  );
+  console.log(`Using mock Telegram API base: ${MOCK_BASE}\n`);
 
   // 1. Ephemeral Vault
   console.log("Step 1: Generating ephemeral test vault and chunk...");
@@ -33,7 +31,13 @@ export async function runMockSmokeCLI() {
   const samplePlaintext = new TextEncoder().encode(
     "TeleVault Mock Smoke Test payload verified at " + new Date().toISOString(),
   );
-  const encryptedChunk = await encryptChunk(fileKey, fileIdBytes, 0, 1, samplePlaintext);
+  const encryptedChunk = await encryptChunk(
+    fileKey,
+    fileIdBytes,
+    0,
+    1,
+    samplePlaintext,
+  );
   console.log(`✅ Chunk encrypted: ${encryptedChunk.length} bytes\n`);
 
   // 2. Call Worker health endpoint to confirm local worker is up
@@ -58,7 +62,13 @@ export async function runMockSmokeCLI() {
   console.log(
     "Step 3: AES-GCM round-trip encrypt/decrypt (no network required)...",
   );
-  const decrypted = await decryptChunk(fileKey, fileIdBytes, 0, 1, encryptedChunk);
+  const decrypted = await decryptChunk(
+    fileKey,
+    fileIdBytes,
+    0,
+    1,
+    encryptedChunk,
+  );
   const decryptedText = new TextDecoder().decode(decrypted);
   const expectedText = new TextDecoder().decode(samplePlaintext);
   if (decryptedText !== expectedText) {

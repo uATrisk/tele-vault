@@ -26,7 +26,10 @@ import {
   CHUNK_PLAIN,
 } from "@televault/crypto";
 import { runRecovery } from "../tools/recover/src/index";
-import { referenceDecrypt, decryptItemChunk } from "../tools/recover/reference-decryptor.mjs";
+import {
+  referenceDecrypt,
+  decryptItemChunk,
+} from "../tools/recover/reference-decryptor.mjs";
 
 describe("Section 7.4: Automated Recovery Drills", () => {
   let mockTg: MockTelegramServer;
@@ -54,14 +57,18 @@ describe("Section 7.4: Automated Recovery Drills", () => {
     mockTg = new MockTelegramServer();
     mockPort = await mockTg.start(0);
 
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "televault-recovery-drills-"));
+    tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "televault-recovery-drills-"),
+    );
 
     // 2. Prepare test dataset:
     // (a) Several small files
     filesToRestore.push({
       name: "passport.pdf",
       folderPath: "documents",
-      content: Buffer.from("%PDF-1.4 ... Fake Passport Test Bytes ... 123456789"),
+      content: Buffer.from(
+        "%PDF-1.4 ... Fake Passport Test Bytes ... 123456789",
+      ),
       modifiedAt: "2026-05-10T10:00:00.000Z",
     });
     filesToRestore.push({
@@ -197,8 +204,14 @@ describe("Section 7.4: Automated Recovery Drills", () => {
     for (const file of filesToRestore) {
       const fileId = nodeCrypto.randomBytes(16).toString("hex");
       const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
-      const sha256 = nodeCrypto.createHash("sha256").update(file.content).digest("hex");
-      const totalChunks = file.content.length === 0 ? 0 : calculateChunkCount(file.content.length, CHUNK_PLAIN);
+      const sha256 = nodeCrypto
+        .createHash("sha256")
+        .update(file.content)
+        .digest("hex");
+      const totalChunks =
+        file.content.length === 0
+          ? 0
+          : calculateChunkCount(file.content.length, CHUNK_PLAIN);
       const chunkInfos: any[] = [];
 
       for (let c = 0; c < totalChunks; c++) {
@@ -243,7 +256,9 @@ describe("Section 7.4: Automated Recovery Drills", () => {
         });
       }
 
-      const parentId = file.folderPath ? folderMap.get(file.folderPath) || null : null;
+      const parentId = file.folderPath
+        ? folderMap.get(file.folderPath) || null
+        : null;
       const manifest: ItemManifest = {
         v: 2,
         id: fileId,
@@ -265,7 +280,12 @@ describe("Section 7.4: Automated Recovery Drills", () => {
         albumIds: [],
       };
 
-      const encManifest = await encryptManifest(manifestKey, hexToBytes(fileId), 1, manifest);
+      const encManifest = await encryptManifest(
+        manifestKey,
+        hexToBytes(fileId),
+        1,
+        manifest,
+      );
       snapshotItemRecords.push({
         id: fileId,
         seq: seq++,
@@ -335,20 +355,25 @@ describe("Section 7.4: Automated Recovery Drills", () => {
         ? path.join(restoredBaseDir, f.folderPath, f.name)
         : path.join(restoredBaseDir, f.name);
 
-      expect(fs.existsSync(restoredPath), `File ${f.name} must exist at ${restoredPath}`).toBe(true);
+      expect(
+        fs.existsSync(restoredPath),
+        `File ${f.name} must exist at ${restoredPath}`,
+      ).toBe(true);
       const restoredBytes = fs.readFileSync(restoredPath);
 
       // Invariant I4: Stored bytes are IDENTICAL to source bytes
       expect(restoredBytes.length).toBe(f.content.length);
-      expect(nodeCrypto.createHash("sha256").update(restoredBytes).digest("hex")).toBe(
-        nodeCrypto.createHash("sha256").update(f.content).digest("hex"),
-      );
+      expect(
+        nodeCrypto.createHash("sha256").update(restoredBytes).digest("hex"),
+      ).toBe(nodeCrypto.createHash("sha256").update(f.content).digest("hex"));
 
       // Verify modified date was restored
       if (f.modifiedAt) {
         const stats = fs.statSync(restoredPath);
         const expectedTime = new Date(f.modifiedAt).getTime();
-        expect(Math.abs(stats.mtime.getTime() - expectedTime)).toBeLessThan(2000);
+        expect(Math.abs(stats.mtime.getTime() - expectedTime)).toBeLessThan(
+          2000,
+        );
       }
     }
   }
@@ -391,7 +416,9 @@ describe("Section 7.4: Automated Recovery Drills", () => {
     expect(ref.manifests.length).toBe(filesToRestore.length + 3); // 5 files + 3 folders
 
     // Verify reference decryptor decrypts a chunk byte-for-byte using decryptItemChunk
-    const videoManifest = ref.manifests.find((m: any) => m.name === "family-video.mp4");
+    const videoManifest = ref.manifests.find(
+      (m: any) => m.name === "family-video.mp4",
+    );
     expect(videoManifest).toBeDefined();
     expect(videoManifest.chunks.length).toBe(2);
 
@@ -413,9 +440,16 @@ describe("Section 7.4: Automated Recovery Drills", () => {
       chunk0Stored.data,
     );
 
-    const originalVideo = filesToRestore.find((f) => f.name === "family-video.mp4")!;
+    const originalVideo = filesToRestore.find(
+      (f) => f.name === "family-video.mp4",
+    )!;
     expect(plainChunk0.length).toBe(CHUNK_PLAIN);
-    expect(Buffer.compare(plainChunk0, originalVideo.content.subarray(0, CHUNK_PLAIN))).toBe(0);
+    expect(
+      Buffer.compare(
+        plainChunk0,
+        originalVideo.content.subarray(0, CHUNK_PLAIN),
+      ),
+    ).toBe(0);
   });
 
   it("Drill (e): Telegram Desktop export mode (result.json + files folder)", async () => {

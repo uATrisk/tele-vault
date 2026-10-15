@@ -40,36 +40,38 @@ export class WebLockCoordinator {
     this.lockAbortController = new AbortController();
 
     // Request the exclusive lock
-    navigator.locks.request(
-      "televault_upload_leader",
-      { signal: this.lockAbortController.signal },
-      async () => {
-        // Lock acquired! This tab is now the upload leader.
-        this.isLeader = true;
-        this.notify();
+    navigator.locks
+      .request(
+        "televault_upload_leader",
+        { signal: this.lockAbortController.signal },
+        async () => {
+          // Lock acquired! This tab is now the upload leader.
+          this.isLeader = true;
+          this.notify();
 
-        // Keep the lock held until page unload or stop()
-        return new Promise<void>((resolve) => {
-          if (this.lockAbortController) {
-            this.lockAbortController.signal.addEventListener("abort", () => {
-              this.isLeader = false;
-              this.notify();
-              resolve();
-            });
-          }
-          if (typeof window !== "undefined") {
-            window.addEventListener("unload", () => {
-              this.isLeader = false;
-              resolve();
-            });
-          }
-        });
-      },
-    ).catch(() => {
-      // Lock request was aborted
-      this.isLeader = false;
-      this.notify();
-    });
+          // Keep the lock held until page unload or stop()
+          return new Promise<void>((resolve) => {
+            if (this.lockAbortController) {
+              this.lockAbortController.signal.addEventListener("abort", () => {
+                this.isLeader = false;
+                this.notify();
+                resolve();
+              });
+            }
+            if (typeof window !== "undefined") {
+              window.addEventListener("unload", () => {
+                this.isLeader = false;
+                resolve();
+              });
+            }
+          });
+        },
+      )
+      .catch(() => {
+        // Lock request was aborted
+        this.isLeader = false;
+        this.notify();
+      });
   }
 
   public stop() {

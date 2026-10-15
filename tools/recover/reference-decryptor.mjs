@@ -60,7 +60,9 @@ export function unpackSnapshot(snapshotBuf) {
   if (version !== 1) throw new Error("Unsupported version");
   const headerLen = snapshotBuf.readUInt32BE(offset);
   offset += 4;
-  const headerJson = snapshotBuf.subarray(offset, offset + headerLen).toString("utf8");
+  const headerJson = snapshotBuf
+    .subarray(offset, offset + headerLen)
+    .toString("utf8");
   offset += headerLen;
   const vaultHeader = JSON.parse(headerJson);
   const itemCount = snapshotBuf.readUInt32BE(offset);
@@ -88,16 +90,31 @@ export function unpackSnapshot(snapshotBuf) {
 export function decryptItemManifest(manifestKey, itemId, rev, manifestBlob) {
   const iv = manifestBlob.subarray(0, 12);
   const ciphertextWithTag = manifestBlob.subarray(12);
-  const aad = Buffer.concat([Buffer.from("tv1/manifest", "utf8"), hexToBytes(itemId), u32be(rev)]);
+  const aad = Buffer.concat([
+    Buffer.from("tv1/manifest", "utf8"),
+    hexToBytes(itemId),
+    u32be(rev),
+  ]);
   const plaintext = decryptGcm(manifestKey, iv, ciphertextWithTag, aad);
   return JSON.parse(plaintext.toString("utf8"));
 }
 
 // 6. Decrypt Chunk
-export function decryptItemChunk(fileKey, fileId, chunkIndex, totalChunks, chunkBlob) {
+export function decryptItemChunk(
+  fileKey,
+  fileId,
+  chunkIndex,
+  totalChunks,
+  chunkBlob,
+) {
   const iv = chunkBlob.subarray(0, 12);
   const ciphertextWithTag = chunkBlob.subarray(12);
-  const aad = Buffer.concat([Buffer.from("tv1/chunk", "utf8"), hexToBytes(fileId), u32be(chunkIndex), u32be(totalChunks)]);
+  const aad = Buffer.concat([
+    Buffer.from("tv1/chunk", "utf8"),
+    hexToBytes(fileId),
+    u32be(chunkIndex),
+    u32be(totalChunks),
+  ]);
   return decryptGcm(fileKey, iv, ciphertextWithTag, aad);
 }
 
@@ -107,7 +124,11 @@ export function referenceDecrypt(backupFilePath, passphrase, outputDir) {
   const { vaultHeader, items } = unpackSnapshot(buf);
 
   // Unwrap Master Key
-  const kek = deriveKek(passphrase, vaultHeader.kdf.salt, vaultHeader.kdf.iterations);
+  const kek = deriveKek(
+    passphrase,
+    vaultHeader.kdf.salt,
+    vaultHeader.kdf.iterations,
+  );
   const masterKey = decryptGcm(
     kek,
     hexToBytes(vaultHeader.iv),
@@ -120,7 +141,12 @@ export function referenceDecrypt(backupFilePath, passphrase, outputDir) {
 
   const decryptedManifests = [];
   for (const it of items) {
-    const manifest = decryptItemManifest(manifestKey, it.id, it.rev, it.manifestBlob);
+    const manifest = decryptItemManifest(
+      manifestKey,
+      it.id,
+      it.rev,
+      it.manifestBlob,
+    );
     decryptedManifests.push(manifest);
   }
 
@@ -134,9 +160,17 @@ export function referenceDecrypt(backupFilePath, passphrase, outputDir) {
 if (process.argv[1] && process.argv[1].endsWith("reference-decryptor.mjs")) {
   const [, , backupFile, passphrase, outDir] = process.argv;
   if (!backupFile || !passphrase) {
-    console.log("Usage: node reference-decryptor.mjs <backup.tvbackup> <passphrase> [outDir]");
+    console.log(
+      "Usage: node reference-decryptor.mjs <backup.tvbackup> <passphrase> [outDir]",
+    );
     process.exit(1);
   }
-  const result = referenceDecrypt(backupFile, passphrase, outDir || "./recovered-ref");
-  console.log(`Successfully verified and decrypted ${result.manifests.length} manifests using reference decryptor.`);
+  const result = referenceDecrypt(
+    backupFile,
+    passphrase,
+    outDir || "./recovered-ref",
+  );
+  console.log(
+    `Successfully verified and decrypted ${result.manifests.length} manifests using reference decryptor.`,
+  );
 }

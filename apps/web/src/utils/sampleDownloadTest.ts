@@ -39,7 +39,9 @@ export class SampleDownloadTestManager {
     masterKey: CryptoKey,
     onProgress?: (current: number, total: number, itemName: string) => void,
   ): Promise<SampleDownloadResult> {
-    const fileItems = items.filter((i) => i.kind !== "folder" && i.chunks && i.chunks.length > 0);
+    const fileItems = items.filter(
+      (i) => i.kind !== "folder" && i.chunks && i.chunks.length > 0,
+    );
     if (fileItems.length === 0) {
       const res: SampleDownloadResult = {
         passed: true,
@@ -95,7 +97,8 @@ export class SampleDownloadTestManager {
       }
 
       const downloadedSha256 = hasher.digestHex();
-      const matches = downloadedSha256.toLowerCase() === item.sha256.toLowerCase();
+      const matches =
+        downloadedSha256.toLowerCase() === item.sha256.toLowerCase();
 
       testedItems.push({
         id: item.id,

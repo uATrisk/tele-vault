@@ -25,7 +25,10 @@ import {
   bytesToHex,
   ItemManifest,
 } from "@televault/crypto";
-import { referenceDecrypt, unpackSnapshot } from "../tools/recover/reference-decryptor.mjs";
+import {
+  referenceDecrypt,
+  unpackSnapshot,
+} from "../tools/recover/reference-decryptor.mjs";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -90,7 +93,8 @@ describe("Section 11.A: Unit & Property Tests", () => {
         name: "legacy.jpg",
         mime: "image/jpeg",
         size: 1024,
-        sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        sha256:
+          "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         chunkSize: 16777216,
         chunks: [],
         takenAt: null,
@@ -134,7 +138,8 @@ describe("Section 11.A: Unit & Property Tests", () => {
         name: "modern.jpg",
         mime: "image/jpeg",
         size: 2048,
-        sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        sha256:
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         chunkSize: 16777216,
         chunks: [],
         takenAt: null,
@@ -183,7 +188,8 @@ describe("Section 11.A: Unit & Property Tests", () => {
         name: "sunset.png",
         mime: "image/png",
         size: 5000,
-        sha256: "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        sha256:
+          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
         chunkSize: 16777216,
         chunks: [],
         takenAt: null,
@@ -214,7 +220,9 @@ describe("Section 11.A: Unit & Property Tests", () => {
         },
       ]);
 
-      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "televault-ref-test-"));
+      const tmpDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "televault-ref-test-"),
+      );
       const backupPath = path.join(tmpDir, "vault.tvbackup");
       fs.writeFileSync(backupPath, snapshotBytes);
 

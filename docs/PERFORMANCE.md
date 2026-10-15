@@ -84,11 +84,11 @@ Measured on development test machine using `packages/crypto/src/large_roundtrip.
 
 Measured on October 16, 2026, running against the production Telegram storage channel via `televault-staging`:
 
-| Benchmark Metric | Target Budget | Measured Result | Status | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **Real Sustained Uplink Speed** | ≥ 1.0 MB/s | **1.82 MB/s** | ✅ Pass | 300 MB (19 chunks of 16 MiB) uploaded in 164.4s |
-| **Small Files Dispatch Rate** | ≥ 15 msgs/min | **18.6 msgs/min** | ✅ Pass | 100 small files with read-back verification (4 req/file) in 323.2s |
-| **Telegram 429 Rate Limits** | 0 unhandled | **0 encountered** | ✅ Pass | Zero 429s encountered across all 120 messages |
-| **Cloudflare 1102 CPU Errors** | 0 errors | **0 errors** | ✅ Pass | 16 MiB streaming chunks bypass Worker CPU limits on Free tier |
-| **Disaster Recovery Restorer** | 100% byte-for-byte | **100% byte-for-byte** | ✅ Pass | 102 items (319.6 MB) restored via `tools/recover` off-grid |
-| **Cleanup Precision** | Created == Deleted | **120 / 120 (100%)** | ✅ Pass | 0 stray messages left; pinned msg 378 unpinned; msg 255 preserved |
+| Benchmark Metric                | Target Budget      | Measured Result        | Status  | Notes                                                              |
+| :------------------------------ | :----------------- | :--------------------- | :------ | :----------------------------------------------------------------- |
+| **Real Sustained Uplink Speed** | ≥ 1.0 MB/s         | **1.82 MB/s**          | ✅ Pass | 300 MB (19 chunks of 16 MiB) uploaded in 164.4s                    |
+| **Small Files Dispatch Rate**   | ≥ 15 msgs/min      | **18.6 msgs/min**      | ✅ Pass | 100 small files with read-back verification (4 req/file) in 323.2s |
+| **Telegram 429 Rate Limits**    | 0 unhandled        | **0 encountered**      | ✅ Pass | Zero 429s encountered across all 120 messages                      |
+| **Cloudflare 1102 CPU Errors**  | 0 errors           | **0 errors**           | ✅ Pass | 16 MiB streaming chunks bypass Worker CPU limits on Free tier      |
+| **Disaster Recovery Restorer**  | 100% byte-for-byte | **100% byte-for-byte** | ✅ Pass | 102 items (319.6 MB) restored via `tools/recover` off-grid         |
+| **Cleanup Precision**           | Created == Deleted | **120 / 120 (100%)**   | ✅ Pass | 0 stray messages left; pinned msg 378 unpinned; msg 255 preserved  |

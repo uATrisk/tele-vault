@@ -22,6 +22,7 @@ TeleVault migration adheres to six non-negotiable guarantees:
 To prevent metadata degradation, image recompression, or timestamp stripping:
 
 ### Recommended: Direct USB / Cable Export
+
 1. **Connect your phone to your computer via USB:**
    - **Android:** Select **File Transfer / MTP** on the phone. Use Android File Transfer, `adb pull`, or your computer's native file manager to copy your entire `DCIM`, `Pictures`, and `Documents` folders to an external drive or computer folder.
    - **iPhone:** Connect via Lightning/USB-C. Use the native Photos app, Image Capture (macOS), or File Explorer (Windows) to import "Original" unmodified media (ensure Settings > Photos > "Keep Originals" is active).
@@ -114,12 +115,15 @@ Before you touch the "Erase All Content and Settings" button on your phone:
 After your phone is wiped, you have two independent ways to access or restore your files:
 
 ### Path A: Standard Web App Login
+
 1. Open TeleVault on your new or reset phone/computer.
 2. Enter your Access Password, then unlock with your **Master Passphrase** (or 52-character Recovery Key).
 3. All files, folders, photos, and documents are instantly available and streamable.
 
 ### Path B: Off-Grid Standalone Recovery (No Server Needed)
+
 If TeleVault servers are offline, Cloudflare is down, or you are completely off-grid:
+
 1. Clone or download the TeleVault repository onto your computer.
 2. Run the recovery CLI:
    ```bash

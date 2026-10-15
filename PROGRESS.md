@@ -214,5 +214,3 @@
   - [x] `docs/CRYPTO.md` updated with Section 9 Migration Safety Invariants (I1-I6)
   - [x] `docs/MANUAL_TEST_CHECKLIST.md` updated with Step 7
   - [x] `docs/TESTING_REPORT.md` written compiling all evidence, chaos tables, soak metrics, and E2E results
-
-

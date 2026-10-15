@@ -1,7 +1,7 @@
 // Cloudflare Free-Tier Daily Budget Guard (Section 5.5)
 
 const DAILY_REQUEST_LIMIT = 100000;
-const PAUSE_THRESHOLD_RATIO = 0.90; // 90% threshold (90,000 requests)
+const PAUSE_THRESHOLD_RATIO = 0.9; // 90% threshold (90,000 requests)
 const STORAGE_KEY_PREFIX = "televault_daily_budget_";
 
 export interface BudgetStatus {
@@ -20,7 +20,17 @@ function getTodayUtcKey(): string {
 
 export function getNextResetDate(): Date {
   const now = new Date();
-  const tomorrow = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0, 0));
+  const tomorrow = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1,
+      0,
+      0,
+      0,
+      0,
+    ),
+  );
   return tomorrow;
 }
 

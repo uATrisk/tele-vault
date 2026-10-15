@@ -4,7 +4,11 @@ let wakeLockSentinel: any = null;
 let isWakeLockRequested = false;
 
 export async function requestPersistentStorage(): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.storage && navigator.storage.persist) {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.storage &&
+    navigator.storage.persist
+  ) {
     try {
       const isPersisted = await navigator.storage.persist();
       return isPersisted;
@@ -47,7 +51,11 @@ export async function releaseWakeLock(): Promise<void> {
 // Re-acquire wake lock if tab visibility changes back to visible while uploads active
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", async () => {
-    if (document.visibilityState === "visible" && isWakeLockRequested && !wakeLockSentinel) {
+    if (
+      document.visibilityState === "visible" &&
+      isWakeLockRequested &&
+      !wakeLockSentinel
+    ) {
       await acquireWakeLock();
     }
   });
@@ -62,7 +70,8 @@ export function setupBeforeUnloadGuard(hasActiveJobs: () => boolean) {
   window.addEventListener("beforeunload", (e) => {
     if (hasActiveJobs()) {
       e.preventDefault();
-      e.returnValue = "Uploads are in progress. Leaving this page will pause them.";
+      e.returnValue =
+        "Uploads are in progress. Leaving this page will pause them.";
       return e.returnValue;
     }
   });

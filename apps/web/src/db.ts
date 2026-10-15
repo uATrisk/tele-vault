@@ -203,7 +203,11 @@ export const idb = {
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("verificationCache", "readwrite");
-      tx.objectStore("verificationCache").put({ key, sha256, cachedAt: Date.now() });
+      tx.objectStore("verificationCache").put({
+        key,
+        sha256,
+        cachedAt: Date.now(),
+      });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

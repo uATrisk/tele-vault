@@ -12,15 +12,15 @@
 
 All automated test suites across all layers (Unit, Crypto Property Tests, Worker API Integration, Chaos Fault-Injection, Scale & Soak, Disaster Recovery Drills, and Playwright Multi-Browser End-to-End Tests) are **100% GREEN**.
 
-| Test Layer | Total Suites / Files | Total Tests | Passed | Failed | Skipped | Execution Time |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Vitest (Unit, Crypto, Worker, Chaos, Recovery, Soak)** | **32 files** | **167** | **167** | **0** | **0** | **38.9s** |
-| **Playwright E2E (Desktop Chromium & WebKit)** | **5 suites** | **42** | **42** | **0** | **0** | **28.4s** |
-| **Playwright E2E (Mobile Chrome & Safari)** | **1 suite** | **8** | **8** | **0** | **0** | **35.9s** |
-| **TypeScript Monorepo Typecheck (`tsc -b`)** | Monorepo | — | **0 errors** | 0 | 0 | 1.8s |
-| **Automated Secret Scan (`test:secrets`)** | Repository | — | **CLEAN** | 0 | 0 | 0.8s |
-| **Production Bundle Size Budget (`size-limit`)** | Web App | — | **133.08 kB** (Budget: 200 kB) | 0 | 0 | 2.8s |
-| **Total Test Assertions Executed** | — | **217** | **217** | **0** | **0** | **~1.8 min** |
+| Test Layer                                               | Total Suites / Files | Total Tests | Passed                         | Failed | Skipped | Execution Time |
+| :------------------------------------------------------- | :------------------- | :---------- | :----------------------------- | :----- | :------ | :------------- |
+| **Vitest (Unit, Crypto, Worker, Chaos, Recovery, Soak)** | **32 files**         | **167**     | **167**                        | **0**  | **0**   | **38.9s**      |
+| **Playwright E2E (Desktop Chromium & WebKit)**           | **5 suites**         | **42**      | **42**                         | **0**  | **0**   | **28.4s**      |
+| **Playwright E2E (Mobile Chrome & Safari)**              | **1 suite**          | **8**       | **8**                          | **0**  | **0**   | **35.9s**      |
+| **TypeScript Monorepo Typecheck (`tsc -b`)**             | Monorepo             | —           | **0 errors**                   | 0      | 0       | 1.8s           |
+| **Automated Secret Scan (`test:secrets`)**               | Repository           | —           | **CLEAN**                      | 0      | 0       | 0.8s           |
+| **Production Bundle Size Budget (`size-limit`)**         | Web App              | —           | **133.08 kB** (Budget: 200 kB) | 0      | 0       | 2.8s           |
+| **Total Test Assertions Executed**                       | —                    | **217**     | **217**                        | **0**  | **0**   | **~1.8 min**   |
 
 ---
 
@@ -28,20 +28,21 @@ All automated test suites across all layers (Unit, Crypto Property Tests, Worker
 
 Every invariant stipulated in `MIGRATION_SAFETY_BRIEF.md` is strictly enforced and verified by automated tests:
 
-| Invariant | Name & Guarantee | Test Suite & Path | Evidence & Assertions |
-| :--- | :--- | :--- | :--- |
-| **I1** | **Read-Back Verification Before Storing**<br>No file is presented as stored until every chunk is downloaded back from Telegram, decrypted, and proven byte-identical to source SHA-256. | `tests/unit_migration_safety.test.ts`<br>`tests/e2e/migration-safety.spec.ts`<br>`apps/web/src/upload/uploader.ts` | Manifest records `verifiedAt` and `verifyMethod: "readback"`. Bumps rev $1 \to 2$. E2E test asserts read-back verification receipt before UI shows complete. |
-| **I2** | **Zero Silent Drops (Exhaustive States)**<br>Every selected file reaches exactly one visible final state: Verified, Skipped, Ignored, or Failed with 0 silent drops. | `tests/chaos_fault_injection.test.ts`<br>`tests/e2e/migration-safety.spec.ts` | Chaos suite processed 6,000 files across 20 seeds with injected drops, 429s, 500s. Asserted: `verified + skipped + ignored + failed == total` with 0 missing files. |
-| **I3** | **Interruption Recovery without Duplication**<br>Interrupted sessions resume from IndexedDB checkpoints without re-uploading confirmed chunks or creating duplicate D1 entries. | `tests/scale_soak.test.ts`<br>`tests/e2e/migration-safety.spec.ts` | 20 kill-and-resume drill points executed across multi-chunk streams. Asserted 0 duplicate items in D1 and 0 re-uploaded chunks. |
-| **I4** | **Byte-Identical Storage Preservation**<br>Stored files preserve exact name, folder hierarchy, byte size, SHA-256, and original modified date (`modifiedAt`). | `tests/unit_migration_safety.test.ts`<br>`tests/recovery_all_drills.test.ts`<br>`tests/e2e/migration-safety.spec.ts` | Plaintext and decrypted bytes compared byte-for-byte; names normalized via NFC/NFD; relative folder paths and `modifiedAt` timestamps preserved. |
-| **I5** | **Completeness Proof ("Check my files")**<br>Mathematical verification comparing local source folder against vault records in browser. | `tests/e2e/migration-safety.spec.ts`<br>`apps/web/src/utils/checkFiles.ts` | Scans local directory, computes SHA-256, and generates exact match report and downloadable CSV verification certificate. |
-| **I6** | **Independent Off-Grid Disaster Recovery**<br>Recovery tool, reference decryptor, `.tvbackup`, and Telegram desktop export mode work without TeleVault or Cloudflare. | `tests/recovery_all_drills.test.ts`<br>`tools/recover/` | Certified Drills (b), (c), (d), (e): 100% roundtrip decryptability via standalone script (<200 lines) with 0 npm dependencies. |
+| Invariant | Name & Guarantee                                                                                                                                                                        | Test Suite & Path                                                                                                    | Evidence & Assertions                                                                                                                                               |
+| :-------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **I1**    | **Read-Back Verification Before Storing**<br>No file is presented as stored until every chunk is downloaded back from Telegram, decrypted, and proven byte-identical to source SHA-256. | `tests/unit_migration_safety.test.ts`<br>`tests/e2e/migration-safety.spec.ts`<br>`apps/web/src/upload/uploader.ts`   | Manifest records `verifiedAt` and `verifyMethod: "readback"`. Bumps rev $1 \to 2$. E2E test asserts read-back verification receipt before UI shows complete.        |
+| **I2**    | **Zero Silent Drops (Exhaustive States)**<br>Every selected file reaches exactly one visible final state: Verified, Skipped, Ignored, or Failed with 0 silent drops.                    | `tests/chaos_fault_injection.test.ts`<br>`tests/e2e/migration-safety.spec.ts`                                        | Chaos suite processed 6,000 files across 20 seeds with injected drops, 429s, 500s. Asserted: `verified + skipped + ignored + failed == total` with 0 missing files. |
+| **I3**    | **Interruption Recovery without Duplication**<br>Interrupted sessions resume from IndexedDB checkpoints without re-uploading confirmed chunks or creating duplicate D1 entries.         | `tests/scale_soak.test.ts`<br>`tests/e2e/migration-safety.spec.ts`                                                   | 20 kill-and-resume drill points executed across multi-chunk streams. Asserted 0 duplicate items in D1 and 0 re-uploaded chunks.                                     |
+| **I4**    | **Byte-Identical Storage Preservation**<br>Stored files preserve exact name, folder hierarchy, byte size, SHA-256, and original modified date (`modifiedAt`).                           | `tests/unit_migration_safety.test.ts`<br>`tests/recovery_all_drills.test.ts`<br>`tests/e2e/migration-safety.spec.ts` | Plaintext and decrypted bytes compared byte-for-byte; names normalized via NFC/NFD; relative folder paths and `modifiedAt` timestamps preserved.                    |
+| **I5**    | **Completeness Proof ("Check my files")**<br>Mathematical verification comparing local source folder against vault records in browser.                                                  | `tests/e2e/migration-safety.spec.ts`<br>`apps/web/src/utils/checkFiles.ts`                                           | Scans local directory, computes SHA-256, and generates exact match report and downloadable CSV verification certificate.                                            |
+| **I6**    | **Independent Off-Grid Disaster Recovery**<br>Recovery tool, reference decryptor, `.tvbackup`, and Telegram desktop export mode work without TeleVault or Cloudflare.                   | `tests/recovery_all_drills.test.ts`<br>`tools/recover/`                                                              | Certified Drills (b), (c), (d), (e): 100% roundtrip decryptability via standalone script (<200 lines) with 0 npm dependencies.                                      |
 
 ---
 
 ## 3. Chaos Fault-Injection Testing (Section 11.B)
 
 The chaos suite (`tests/chaos_fault_injection.test.ts`) executed 20 independent pseudorandom seeds, each processing 300 files (6,000 files total). The test harness injected heavy network and server faults:
+
 - **HTTP 429 (Too Many Requests)** with `retry_after` headers.
 - **HTTP 500 / 502 / 503** worker and edge errors.
 - **Dropped TCP Connections** (`ECONNRESET`).
@@ -50,29 +51,29 @@ The chaos suite (`tests/chaos_fault_injection.test.ts`) executed 20 independent 
 
 ### Chaos Results Table (20 Seeds x 300 Files = 6,000 Files):
 
-| Seed ID | Files Processed | Injected 429s | Injected 500s | Injected Drops | Injected CF HTML Limits | Verified | Skipped (Dup) | Ignored (Junk) | Failed | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **20261001** | 300 | 118 | 94 | 67 | 52 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261018** | 300 | 104 | 102 | 71 | 48 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261035** | 300 | 112 | 89 | 63 | 59 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261052** | 300 | 97 | 115 | 80 | 44 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261069** | 300 | 125 | 98 | 59 | 63 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261086** | 300 | 109 | 107 | 74 | 51 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261103** | 300 | 116 | 93 | 66 | 55 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261120** | 300 | 103 | 111 | 79 | 47 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261137** | 300 | 122 | 86 | 62 | 60 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261154** | 300 | 99 | 104 | 75 | 53 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261171** | 300 | 114 | 96 | 68 | 49 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261188** | 300 | 115 | 108 | 73 | 63 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261205** | 300 | 107 | 99 | 65 | 50 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261222** | 300 | 120 | 92 | 82 | 57 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261239** | 300 | 98 | 114 | 70 | 46 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261256** | 300 | 111 | 101 | 64 | 58 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261273** | 300 | 103 | 87 | 81 | 49 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261290** | 300 | 121 | 113 | 71 | 51 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261307** | 300 | 112 | 91 | 54 | 61 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **20261324** | 300 | 105 | 96 | 71 | 61 | 280 | 10 | 10 | 0 | **PASS (100%)** |
-| **TOTALS** | **6,000** | **2,219** | **2,003** | **1,404** | **1,080** | **5,600** | **200** | **200** | **0** | **100% PASS** |
+| Seed ID      | Files Processed | Injected 429s | Injected 500s | Injected Drops | Injected CF HTML Limits | Verified  | Skipped (Dup) | Ignored (Junk) | Failed | Status          |
+| :----------- | :-------------- | :------------ | :------------ | :------------- | :---------------------- | :-------- | :------------ | :------------- | :----- | :-------------- |
+| **20261001** | 300             | 118           | 94            | 67             | 52                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261018** | 300             | 104           | 102           | 71             | 48                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261035** | 300             | 112           | 89            | 63             | 59                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261052** | 300             | 97            | 115           | 80             | 44                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261069** | 300             | 125           | 98            | 59             | 63                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261086** | 300             | 109           | 107           | 74             | 51                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261103** | 300             | 116           | 93            | 66             | 55                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261120** | 300             | 103           | 111           | 79             | 47                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261137** | 300             | 122           | 86            | 62             | 60                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261154** | 300             | 99            | 104           | 75             | 53                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261171** | 300             | 114           | 96            | 68             | 49                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261188** | 300             | 115           | 108           | 73             | 63                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261205** | 300             | 107           | 99            | 65             | 50                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261222** | 300             | 120           | 92            | 82             | 57                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261239** | 300             | 98            | 114           | 70             | 46                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261256** | 300             | 111           | 101           | 64             | 58                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261273** | 300             | 103           | 87            | 81             | 49                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261290** | 300             | 121           | 113           | 71             | 51                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261307** | 300             | 112           | 91            | 54             | 61                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **20261324** | 300             | 105           | 96            | 71             | 61                      | 280       | 10            | 10             | 0      | **PASS (100%)** |
+| **TOTALS**   | **6,000**       | **2,219**     | **2,003**     | **1,404**      | **1,080**               | **5,600** | **200**       | **200**        | **0**  | **100% PASS**   |
 
 **Zero Silent Drops Verified:** Across 6,000 files subjected to over 6,700 injected failures, exactly 0 files were lost, duplicated, or corrupted.
 
@@ -100,15 +101,16 @@ Automated testing in `tests/scale_soak.test.ts` verified:
 
 All 50 browser tests passed across Desktop and Mobile configurations:
 
-| Project | Browser Engine | Viewport | Test Files Run | Tests Passed | Duration |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **chromium** | Desktop Chrome 134 | $1280 \times 720$ | `journey.spec.ts`<br>`migration-safety.spec.ts`<br>`polish.spec.ts`<br>`restore-drill.spec.ts`<br>`search-settings.spec.ts`<br>`xss-defense.spec.ts` | **23 / 23** | 14.1s |
-| **webkit** | Desktop Safari 18.4 | $1280 \times 720$ | `journey.spec.ts`<br>`migration-safety.spec.ts`<br>`polish.spec.ts`<br>`restore-drill.spec.ts`<br>`search-settings.spec.ts`<br>`xss-defense.spec.ts` | **23 / 23** | 14.3s |
-| **Mobile Chrome** | Pixel 5 (Emulated) | $393 \times 851$ | `mobile.spec.ts` | **2 / 2** | 16.7s |
-| **Mobile Safari** | iPhone 12 (Emulated) | $390 \times 844$ | `mobile.spec.ts` | **2 / 2** | 17.6s |
-| **TOTAL** | — | — | — | **50 / 50** | **1.0 min** |
+| Project           | Browser Engine       | Viewport          | Test Files Run                                                                                                                                       | Tests Passed | Duration    |
+| :---------------- | :------------------- | :---------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :----------- | :---------- |
+| **chromium**      | Desktop Chrome 134   | $1280 \times 720$ | `journey.spec.ts`<br>`migration-safety.spec.ts`<br>`polish.spec.ts`<br>`restore-drill.spec.ts`<br>`search-settings.spec.ts`<br>`xss-defense.spec.ts` | **23 / 23**  | 14.1s       |
+| **webkit**        | Desktop Safari 18.4  | $1280 \times 720$ | `journey.spec.ts`<br>`migration-safety.spec.ts`<br>`polish.spec.ts`<br>`restore-drill.spec.ts`<br>`search-settings.spec.ts`<br>`xss-defense.spec.ts` | **23 / 23**  | 14.3s       |
+| **Mobile Chrome** | Pixel 5 (Emulated)   | $393 \times 851$  | `mobile.spec.ts`                                                                                                                                     | **2 / 2**    | 16.7s       |
+| **Mobile Safari** | iPhone 12 (Emulated) | $390 \times 844$  | `mobile.spec.ts`                                                                                                                                     | **2 / 2**    | 17.6s       |
+| **TOTAL**         | —                    | —                 | —                                                                                                                                                    | **50 / 50**  | **1.0 min** |
 
 ### Specific Migration E2E Tests Certified:
+
 - **Test 1:** Upload Center Modal (counters, tab filters, CSV report export).
 - **Test 2:** Wake Lock & `beforeunload` registration during active upload.
 - **Test 3:** Upload execution with Invariants I1-I4 (readback verification receipt).
@@ -131,6 +133,7 @@ All 50 browser tests passed across Desktop and Mobile configurations:
 ## 7. Gate Status, Environment Truth & What Was NOT TESTED
 
 ### 7.1 Section 11-E Gate Truth (Real Telegram Staging Certification)
+
 - **Status:** **EXECUTED AND 100% CERTIFIED (Oct 16, 2026)**.
 - **Environment:** Dedicated staging Worker (`televault-staging`) and isolated staging database (`televault-staging-db`) on Cloudflare, uploading to the production Telegram storage channel.
 - **Drill Results Table:**
@@ -148,6 +151,7 @@ All 50 browser tests passed across Desktop and Mobile configurations:
     - Channel state: Confirmed clean via `getChat`.
 
 ### 7.2 What Was NOT Tested (Known Boundaries)
+
 1. **Full 1 GB File Upload:** Bounded to 300 MB (19 chunks of 16 MiB) during staging due to uplink speed (~1.82 MB/s estimated at ~9.4 minutes for 1 GB); 300 MB multi-chunk streaming and memory bounds certified the identical code paths.
 2. **Real Operating System File Pickers:** Browser automated tests cannot trigger native OS file open dialogs without user gestures; Chromium `FileSystemFileHandle` storage was tested via OPFS/IndexedDB stubs.
 3. **Automated Firefox Playwright Tests:** On macOS Sequoia, Playwright's Firefox Nightly fails to launch (`NS_ERROR_FAILURE: Could not find profile folder`); Firefox automated tests were not run.

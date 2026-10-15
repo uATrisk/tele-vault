@@ -35,11 +35,16 @@ export function parseArgs(argv: string[]): RecoverOptions {
     const arg = argv[i];
     if (arg === "--bot-token" && argv[i + 1]) options.botToken = argv[++i];
     else if (arg === "--chat-id" && argv[i + 1]) options.chatId = argv[++i];
-    else if (arg === "--passphrase" && argv[i + 1]) options.passphrase = argv[++i];
-    else if (arg === "--recovery-key" && argv[i + 1]) options.recoveryKey = argv[++i];
-    else if (arg === "--backup-file" && argv[i + 1]) options.backupFile = argv[++i];
-    else if (arg === "--export-dir" && argv[i + 1]) options.exportDir = argv[++i];
-    else if (arg === "--output-dir" && argv[i + 1]) options.outputDir = argv[++i];
+    else if (arg === "--passphrase" && argv[i + 1])
+      options.passphrase = argv[++i];
+    else if (arg === "--recovery-key" && argv[i + 1])
+      options.recoveryKey = argv[++i];
+    else if (arg === "--backup-file" && argv[i + 1])
+      options.backupFile = argv[++i];
+    else if (arg === "--export-dir" && argv[i + 1])
+      options.exportDir = argv[++i];
+    else if (arg === "--output-dir" && argv[i + 1])
+      options.outputDir = argv[++i];
     else if (arg === "--api-base" && argv[i + 1]) options.apiBase = argv[++i];
     else if (arg === "--concurrency" && argv[i + 1])
       options.concurrency = parseInt(argv[++i], 10);
@@ -77,7 +82,9 @@ class TelegramDirectClient {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        throw new Error(data.description || `Telegram API ${method} failed (${res.status})`);
+        throw new Error(
+          data.description || `Telegram API ${method} failed (${res.status})`,
+        );
       }
       return data.result;
     }
@@ -127,10 +134,13 @@ export async function runRecovery(opts: RecoverOptions = {}) {
   const backupFile = opts.backupFile;
   const exportDir = opts.exportDir;
   const outputDir = path.resolve(opts.outputDir || "./recovered-vault");
-  const apiBase = opts.apiBase || process.env.TELEGRAM_API_BASE || "https://api.telegram.org";
+  const apiBase =
+    opts.apiBase || process.env.TELEGRAM_API_BASE || "https://api.telegram.org";
 
   if (!passphrase && !recoveryKey) {
-    throw new Error("Either --passphrase or --recovery-key is required to unlock vault");
+    throw new Error(
+      "Either --passphrase or --recovery-key is required to unlock vault",
+    );
   }
 
   fs.mkdirSync(outputDir, { recursive: true });
@@ -147,14 +157,20 @@ export async function runRecovery(opts: RecoverOptions = {}) {
     }
     snapshotBytes = new Uint8Array(fs.readFileSync(backupFile));
     if (botToken) {
-      console.log(`Connecting directly to Telegram Bot API for downloading chunks...`);
+      console.log(
+        `Connecting directly to Telegram Bot API for downloading chunks...`,
+      );
       tgClient = new TelegramDirectClient(botToken, apiBase);
     }
   } else if (exportDir) {
-    console.log(`Reading from Telegram Desktop Export directory: ${exportDir}...`);
+    console.log(
+      `Reading from Telegram Desktop Export directory: ${exportDir}...`,
+    );
     const resultJsonPath = path.join(exportDir, "result.json");
     if (!fs.existsSync(resultJsonPath)) {
-      throw new Error(`result.json not found in export directory: ${exportDir}`);
+      throw new Error(
+        `result.json not found in export directory: ${exportDir}`,
+      );
     }
     const exportData = JSON.parse(fs.readFileSync(resultJsonPath, "utf8"));
     const messages = exportData.messages || [];
@@ -185,7 +201,9 @@ export async function runRecovery(opts: RecoverOptions = {}) {
     }
 
     if (!foundPartPath) {
-      throw new Error("Could not find snapshot part in Telegram export messages");
+      throw new Error(
+        "Could not find snapshot part in Telegram export messages",
+      );
     }
     snapshotBytes = new Uint8Array(fs.readFileSync(foundPartPath));
   } else {
@@ -194,18 +212,24 @@ export async function runRecovery(opts: RecoverOptions = {}) {
         "Missing credentials: Provide either --backup-file, --export-dir, or --bot-token and --chat-id",
       );
     }
-    console.log(`Connecting directly to Telegram Bot API for channel ${chatId}...`);
+    console.log(
+      `Connecting directly to Telegram Bot API for channel ${chatId}...`,
+    );
     tgClient = new TelegramDirectClient(botToken, apiBase);
     const pinned = await tgClient.getPinnedMessage(chatId);
     if (!pinned.document?.file_id) {
       throw new Error("Pinned message does not contain a snapshot document");
     }
-    console.log("Downloading latest pinned snapshot container from Telegram...");
+    console.log(
+      "Downloading latest pinned snapshot container from Telegram...",
+    );
     snapshotBytes = await tgClient.getFileBuffer(pinned.document.file_id);
     if (snapshotBytes[0] === 0x7b /* '{' */) {
       const headJson = JSON.parse(new TextDecoder().decode(snapshotBytes));
       if (headJson.parts && headJson.parts.length > 0) {
-        console.log(`Snapshot head references part fileId ${headJson.parts[0].fileId}, downloading...`);
+        console.log(
+          `Snapshot head references part fileId ${headJson.parts[0].fileId}, downloading...`,
+        );
         snapshotBytes = await tgClient.getFileBuffer(headJson.parts[0].fileId);
       }
     }
@@ -235,7 +259,9 @@ export async function runRecovery(opts: RecoverOptions = {}) {
     // Handle hex-encoded manifestBlob gracefully
     if (
       manifestBytes.length > 28 &&
-      /^[0-9a-fA-F]+$/.test(new TextDecoder().decode(manifestBytes.subarray(0, 32)))
+      /^[0-9a-fA-F]+$/.test(
+        new TextDecoder().decode(manifestBytes.subarray(0, 32)),
+      )
     ) {
       try {
         manifestBytes = hexToBytes(new TextDecoder().decode(manifestBytes));
@@ -291,15 +317,22 @@ export async function runRecovery(opts: RecoverOptions = {}) {
     fs.mkdirSync(targetFolder, { recursive: true });
     const targetFilePath = path.join(targetFolder, m.name);
 
-    console.log(`[${i + 1}/${fileManifests.length}] ${m.name} (${m.size} bytes)...`);
+    console.log(
+      `[${i + 1}/${fileManifests.length}] ${m.name} (${m.size} bytes)...`,
+    );
 
     // Resumability check: if target file exists and hash matches, skip!
-    if (fs.existsSync(targetFilePath) && fs.statSync(targetFilePath).size === m.size) {
+    if (
+      fs.existsSync(targetFilePath) &&
+      fs.statSync(targetFilePath).size === m.size
+    ) {
       const existingBytes = fs.readFileSync(targetFilePath);
       const existingHasher = createIncrementalSha256();
       existingHasher.update(new Uint8Array(existingBytes));
       if (existingHasher.digestHex().toLowerCase() === m.sha256.toLowerCase()) {
-        console.log(`   -> Already intact on disk (verified SHA-256). Skipping.`);
+        console.log(
+          `   -> Already intact on disk (verified SHA-256). Skipping.`,
+        );
         skippedCount++;
         totalBytes += m.size;
         continue;
@@ -334,7 +367,9 @@ export async function runRecovery(opts: RecoverOptions = {}) {
         if (exportDir) {
           const exportFilePath = exportMessageFileMap.get(chunkInfo.messageId);
           if (!exportFilePath || !fs.existsSync(exportFilePath)) {
-            throw new Error(`Chunk message ${chunkInfo.messageId} not found in export folder`);
+            throw new Error(
+              `Chunk message ${chunkInfo.messageId} not found in export folder`,
+            );
           }
           ciphertext = new Uint8Array(fs.readFileSync(exportFilePath));
         } else if (tgClient) {
@@ -352,7 +387,14 @@ export async function runRecovery(opts: RecoverOptions = {}) {
         );
 
         hasher.update(plaintext);
-        fs.writeSync(outFd, Buffer.from(plaintext.buffer, plaintext.byteOffset, plaintext.byteLength));
+        fs.writeSync(
+          outFd,
+          Buffer.from(
+            plaintext.buffer,
+            plaintext.byteOffset,
+            plaintext.byteLength,
+          ),
+        );
       }
 
       fs.closeSync(outFd);
@@ -409,7 +451,12 @@ export async function runRecovery(opts: RecoverOptions = {}) {
 }
 
 // Direct execution CLI entrypoint
-if (typeof process !== "undefined" && process.argv && process.argv[1] && process.argv[1].includes("tools/recover")) {
+if (
+  typeof process !== "undefined" &&
+  process.argv &&
+  process.argv[1] &&
+  process.argv[1].includes("tools/recover")
+) {
   const args = parseArgs(process.argv);
   runRecovery(args).catch((err) => {
     console.error("❌ Recovery Error:", err.message);

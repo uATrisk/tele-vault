@@ -110,7 +110,7 @@ export async function runDeployCLI() {
   );
   const targetUrl =
     process.env.DEPLOYED_URL || "https://televault.dc-78b7430f.workers.dev";
-  
+
   let verified = false;
   let lastErr = "";
   for (let attempt = 1; attempt <= 6; attempt++) {
@@ -125,10 +125,18 @@ export async function runDeployCLI() {
       const lower = rawHeaders.toLowerCase();
       const healthLower = healthHeaders.toLowerCase();
 
-      if (!lower.includes("content-security-policy") && !healthLower.includes("content-security-policy")) {
-        throw new Error("Content-Security-Policy header is missing on deployed endpoints");
+      if (
+        !lower.includes("content-security-policy") &&
+        !healthLower.includes("content-security-policy")
+      ) {
+        throw new Error(
+          "Content-Security-Policy header is missing on deployed endpoints",
+        );
       }
-      if (!lower.includes("x-content-type-options") && !healthLower.includes("x-content-type-options")) {
+      if (
+        !lower.includes("x-content-type-options") &&
+        !healthLower.includes("x-content-type-options")
+      ) {
         throw new Error("X-Content-Type-Options header is missing");
       }
       if (!healthHeaders.includes("200")) {
@@ -143,7 +151,9 @@ export async function runDeployCLI() {
     } catch (err: any) {
       lastErr = err.message || String(err);
       if (attempt < 6) {
-        console.log(`Waiting for Cloudflare deployment propagation (attempt ${attempt}/6)...`);
+        console.log(
+          `Waiting for Cloudflare deployment propagation (attempt ${attempt}/6)...`,
+        );
         execSync("sleep 3");
       }
     }

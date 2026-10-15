@@ -59,4 +59,3 @@ Use this checklist to perform manual end-to-end verification of your running Tel
   - [x] Sample Download Test Passed
 - [ ] **Download `.tvbackup`:** Click "Download .tvbackup" and verify an encrypted backup file downloads to your machine.
 - [ ] **Offline Drill Rehearsal:** In a terminal, run `npm run recover -- --tvbackup <path-to-.tvbackup>` and verify clean decryption of all files.
-

@@ -29,7 +29,9 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
     const setupHeading = page.locator("text=Storage & Privacy Diagnostics");
     const unlockHeading = page.locator('h1:has-text("Unlock TeleVault")');
-    await expect(setupHeading.or(unlockHeading)).toBeVisible({ timeout: 15000 });
+    await expect(setupHeading.or(unlockHeading)).toBeVisible({
+      timeout: 15000,
+    });
 
     if (await setupHeading.isVisible()) {
       await expect(page.locator('button:has-text("Continue")')).toBeEnabled({
@@ -102,7 +104,9 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     const exportBtn = modal.locator('button:has-text("Export report")');
     await exportBtn.click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toContain("televault-upload-session-report");
+    expect(download.suggestedFilename()).toContain(
+      "televault-upload-session-report",
+    );
 
     // Close modal
     await modal.locator('button:has-text("Close")').click();
@@ -125,7 +129,9 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     expect(hasBeforeUnload).toBe(true);
 
     // Verify navigator.wakeLock is accessible in Chromium
-    const wakeLockSupported = await page.evaluate(() => "wakeLock" in navigator);
+    const wakeLockSupported = await page.evaluate(
+      () => "wakeLock" in navigator,
+    );
     expect(wakeLockSupported).toBe(true);
   });
 
@@ -146,7 +152,9 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     ).toBeVisible({ timeout: 20000 });
 
     // Ensure item is verified and thumbnail exists
-    await expect(page.locator('main img[alt*="vacation-photo"]').first()).toBeVisible({
+    await expect(
+      page.locator('main img[alt*="vacation-photo"]').first(),
+    ).toBeVisible({
       timeout: 15000,
     });
   });
@@ -170,9 +178,13 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     const lockAcquired = await page.evaluate(async () => {
       if (!("locks" in navigator)) return false;
       let acquired = false;
-      await navigator.locks.request("televault_lock_test", { ifAvailable: true }, async (lock) => {
-        acquired = lock !== null;
-      });
+      await navigator.locks.request(
+        "televault_lock_test",
+        { ifAvailable: true },
+        async (lock) => {
+          acquired = lock !== null;
+        },
+      );
       return acquired;
     });
     expect(lockAcquired).toBe(true);
@@ -189,10 +201,14 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
     const modal = page.locator('[role="dialog"]');
     await expect(modal).toBeVisible();
-    await expect(modal.locator("text=Check my files (Completeness Proof)")).toBeVisible();
+    await expect(
+      modal.locator("text=Check my files (Completeness Proof)"),
+    ).toBeVisible();
 
     // Verify presence of Select Folder button and description
-    await expect(modal.locator('button:has-text("Choose Folder to Check")')).toBeVisible();
+    await expect(
+      modal.locator('button:has-text("Choose Folder to Check")'),
+    ).toBeVisible();
     await expect(
       modal.locator("text=/Select your original photos or folder/i"),
     ).toBeVisible();
@@ -213,7 +229,9 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
     const modal = page.locator('[role="dialog"]');
     await expect(modal).toBeVisible();
-    await expect(modal.locator("text=/Ready to Wipe.*Checklist/i")).toBeVisible();
+    await expect(
+      modal.locator("text=/Ready to Wipe.*Checklist/i"),
+    ).toBeVisible();
 
     // Initially, before all checks are completed, safety warning is displayed
     await expect(
@@ -230,9 +248,7 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     await expect(
       modal.locator("text=/Offline Recovery File Downloaded/i"),
     ).toBeVisible();
-    await expect(
-      modal.locator("text=/Owner Confirmations/i"),
-    ).toBeVisible();
+    await expect(modal.locator("text=/Owner Confirmations/i")).toBeVisible();
     await expect(
       modal.locator("text=/Sample Download & Decrypt Drill/i"),
     ).toBeVisible();
@@ -242,13 +258,19 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     if (await rehearsalBtn.isVisible()) {
       await rehearsalBtn.click();
       await expect(
-        modal.locator("text=/Passed at|verified intact|Rehearsal error|Re-rehearse/i").first(),
+        modal
+          .locator(
+            "text=/Passed at|verified intact|Rehearsal error|Re-rehearse/i",
+          )
+          .first(),
       ).toBeVisible({ timeout: 25000 });
     }
 
     // 2. Download Independent Recovery File (.tvbackup)
     const downloadPromise = page.waitForEvent("download");
-    const dlRecoveryBtn = modal.locator('button:has-text("Download .tvbackup")');
+    const dlRecoveryBtn = modal.locator(
+      'button:has-text("Download .tvbackup")',
+    );
     await dlRecoveryBtn.click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain("televault-backup-");
@@ -259,7 +281,11 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     if (await runSampleBtn.isVisible()) {
       await runSampleBtn.click();
       await expect(
-        modal.locator("text=/Passed:|Re-test|Downloaded and verified|Sample test error|Vault has no items/i").first(),
+        modal
+          .locator(
+            "text=/Passed:|Re-test|Downloaded and verified|Sample test error|Vault has no items/i",
+          )
+          .first(),
       ).toBeVisible({ timeout: 25000 });
     }
 

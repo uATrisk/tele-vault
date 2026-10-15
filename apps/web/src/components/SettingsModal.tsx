@@ -228,7 +228,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Verify integrity state & handler (Section 10.3 / 3.2)
   const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
-  const [integrityMode, setIntegrityMode] = useState<"sample" | "all">("sample");
+  const [integrityMode, setIntegrityMode] = useState<"sample" | "all">(
+    "sample",
+  );
   const integrityAbortRef = React.useRef<AbortController | null>(null);
   const [integrityProgress, setIntegrityProgress] = useState<{
     checked: number;

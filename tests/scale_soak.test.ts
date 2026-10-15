@@ -89,7 +89,10 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
 
       for (let i = 0; i < batchSize; i++) {
         const fileIdx = batch * batchSize + i;
-        const fileId = nodeCrypto.createHash("md5").update(`file_${fileIdx}`).digest("hex");
+        const fileId = nodeCrypto
+          .createHash("md5")
+          .update(`file_${fileIdx}`)
+          .digest("hex");
         const fileSize = 128 + (fileIdx % 1024);
         const seq = fileIdx + 1;
 
@@ -101,7 +104,11 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
             .bind(
               fileId,
               seq,
-              JSON.stringify({ id: fileId, name: `doc_${fileIdx}.txt`, size: fileSize }),
+              JSON.stringify({
+                id: fileId,
+                name: `doc_${fileIdx}.txt`,
+                size: fileSize,
+              }),
               fileSize,
               Date.now(),
             ),
@@ -118,7 +125,9 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
     const memoryGrowthMb = (peakMem - initialMem) / (1024 * 1024);
 
     // Verify 5,000 items exist in D1
-    const countRow = await db.prepare("SELECT COUNT(*) as count FROM items").first<{ count: number }>();
+    const countRow = await db
+      .prepare("SELECT COUNT(*) as count FROM items")
+      .first<{ count: number }>();
     expect(countRow?.count).toBe(fileCount);
 
     // Memory growth must remain bounded under 150 MB for 5,000 items
@@ -143,19 +152,33 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
       // 1. Upload chunks up to kill point
       for (let c = 0; c <= killAtChunk; c++) {
         const dummyChunk = new Uint8Array(64 * 1024).fill((drill + c) % 256);
-        const enc = await encryptChunk(fileKey, hexToBytes(fileId), c, chunkCount, dummyChunk);
+        const enc = await encryptChunk(
+          fileKey,
+          hexToBytes(fileId),
+          c,
+          chunkCount,
+          dummyChunk,
+        );
 
         await db
           .prepare(
             "INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at) VALUES (?, ?, ?, ?, ?)",
           )
-          .bind(uploadId, c, 10000 + drill * 10 + c, `tg_file_${fileId}_${c}`, Date.now())
+          .bind(
+            uploadId,
+            c,
+            10000 + drill * 10 + c,
+            `tg_file_${fileId}_${c}`,
+            Date.now(),
+          )
           .run();
       }
 
       // 2. Kill simulated: client process restarts, reads pending chunks
       const pendingRows = await db
-        .prepare("SELECT idx, message_id, file_id FROM pending_chunks WHERE upload_id = ?")
+        .prepare(
+          "SELECT idx, message_id, file_id FROM pending_chunks WHERE upload_id = ?",
+        )
         .bind(uploadId)
         .all<{ idx: number; message_id: number; file_id: string }>();
 
@@ -176,7 +199,13 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
           // Reused confirmed chunk with zero re-upload!
           const existing = confirmedMap.get(c);
           const dummyChunk = new Uint8Array(64 * 1024).fill((drill + c) % 256);
-          const enc = await encryptChunk(fileKey, hexToBytes(fileId), c, chunkCount, dummyChunk);
+          const enc = await encryptChunk(
+            fileKey,
+            hexToBytes(fileId),
+            c,
+            chunkCount,
+            dummyChunk,
+          );
           finalChunks.push({
             idx: c,
             messageId: existing.message_id,
@@ -186,7 +215,13 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
         } else {
           // Upload missing chunk
           const dummyChunk = new Uint8Array(64 * 1024).fill((drill + c) % 256);
-          const enc = await encryptChunk(fileKey, hexToBytes(fileId), c, chunkCount, dummyChunk);
+          const enc = await encryptChunk(
+            fileKey,
+            hexToBytes(fileId),
+            c,
+            chunkCount,
+            dummyChunk,
+          );
           newlyUploadedCount++;
           finalChunks.push({
             idx: c,
@@ -204,7 +239,10 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
       const commitRes = await worker.fetch(
         new Request("http://localhost/api/items", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: sessionCookie,
+          },
           body: JSON.stringify({
             id: fileId,
             manifest: JSON.stringify({
@@ -228,12 +266,16 @@ describe("Section 11.D: Scale & Soak Testing Suite", () => {
   it("3. Large files soak (500 MB to 2 GB) & 4 GB Feasibility analysis", async () => {
     // Generate disk sparse file allocation to verify multi-gigabyte stream handling
     const largeFileSizes = [
-      500 * 1024 * 1024,  // 500 MB
+      500 * 1024 * 1024, // 500 MB
       1024 * 1024 * 1024, // 1 GB
       2048 * 1024 * 1024, // 2 GB
     ];
 
-    const sparseResults: Array<{ sizeMb: number; chunkCount: number; durationMs: number }> = [];
+    const sparseResults: Array<{
+      sizeMb: number;
+      chunkCount: number;
+      durationMs: number;
+    }> = [];
 
     for (const sizeBytes of largeFileSizes) {
       const startTime = Date.now();

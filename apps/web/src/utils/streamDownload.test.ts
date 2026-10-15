@@ -71,7 +71,8 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
       durationMs: null,
       trashed: false,
       albumIds: [],
-      sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      sha256:
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       chunks: [
         { fileId: "tg_msg_1", messageId: 1, size: 2 },
         { fileId: "tg_msg_2", messageId: 2, size: 2 },
@@ -120,7 +121,8 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
       durationMs: null,
       trashed: false,
       albumIds: [],
-      sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      sha256:
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       chunks: [],
     };
 

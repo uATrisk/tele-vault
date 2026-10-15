@@ -134,6 +134,7 @@ npx wrangler d1 time-travel info televault-db
 ```
 
 #### Latest Production Restore Point (Migration Safety Release):
+
 - **Timestamp:** `2026-10-11T13:53:38Z` (`2026-10-11 19:23:38 IST`)
 - **D1 Time Travel Bookmark:** `0000003a-00000000-00005101-5fde7f19bafa11b51b5b7e49e4b1f249`
 - **Restore Command:**
@@ -169,6 +170,7 @@ npx wrangler d1 time-travel restore televault-db --timestamp 2026-10-11T10:30:00
 ```
 
 > **Note:** D1 Time Travel retention is 30 days on the paid plan. On the Free tier, Time Travel is not available — take a manual export before deploying on the free tier:
+>
 > ```bash
 > npx wrangler d1 export televault-db --output televault-backup-$(date +%Y%m%d).sql
 > ```

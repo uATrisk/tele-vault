@@ -108,10 +108,7 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
   });
 
   it("verifies static-assets path resolution: GET / and hashed JS asset receive CSP, nosniff, HSTS, and hashed asset retains immutable cache", () => {
-    const distHeadersPath = path.resolve(
-      __dirname,
-      "../../web/dist/_headers",
-    );
+    const distHeadersPath = path.resolve(__dirname, "../../web/dist/_headers");
     const parsed = parseHeadersFile(
       fs.existsSync(distHeadersPath) ? distHeadersPath : publicHeadersPath,
     );
@@ -144,9 +141,7 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
     expect(rootHeaders["cache-control"]).toBeUndefined();
 
     // 2. Hashed JS asset "/assets/index-DI-hhmUT.js"
-    const assetHeaders = resolveStaticHeaders(
-      "/assets/index-DI-hhmUT.js",
-    );
+    const assetHeaders = resolveStaticHeaders("/assets/index-DI-hhmUT.js");
     expect(assetHeaders["content-security-policy"]).toBe(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     );

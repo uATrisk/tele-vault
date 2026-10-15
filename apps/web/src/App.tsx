@@ -120,7 +120,8 @@ export const App: React.FC = () => {
   const [isUploadCenterOpen, setIsUploadCenterOpen] = useState(false);
   const [isCheckFilesOpen, setIsCheckFilesOpen] = useState(false);
   const [isReadyToWipeOpen, setIsReadyToWipeOpen] = useState(false);
-  const [latestCheckResult, setLatestCheckResult] = useState<CheckFilesResult | null>(null);
+  const [latestCheckResult, setLatestCheckResult] =
+    useState<CheckFilesResult | null>(null);
 
   // Dialogs state
   const [renameTarget, setRenameTarget] = useState<ItemManifest | null>(null);

@@ -11,7 +11,10 @@ export class AdaptiveTelegramRateLimiter {
   }
 
   public setIntervalMs(ms: number) {
-    this.intervalMs = Math.max(this.minIntervalMs, Math.min(this.maxIntervalMs, ms));
+    this.intervalMs = Math.max(
+      this.minIntervalMs,
+      Math.min(this.maxIntervalMs, ms),
+    );
   }
 
   public async acquireSlot(): Promise<number> {
@@ -32,7 +35,10 @@ export class AdaptiveTelegramRateLimiter {
   public recordRateLimit(retryAfterSec = 2) {
     // Multiplicative decrease / backoff honoring retry_after
     const backoffMs = retryAfterSec * 1000;
-    this.intervalMs = Math.min(this.maxIntervalMs, Math.max(this.intervalMs * 2, backoffMs));
+    this.intervalMs = Math.min(
+      this.maxIntervalMs,
+      Math.max(this.intervalMs * 2, backoffMs),
+    );
     this.lastDispatchTime = Date.now() + backoffMs;
   }
 }

@@ -83,7 +83,9 @@ export class SnapshotRehearsalManager {
       for (const decrypted of decryptedItems) {
         const live = liveItemMap.get(decrypted.id);
         if (!live) {
-          throw new Error(`Snapshot contained item ${decrypted.id} not in live index`);
+          throw new Error(
+            `Snapshot contained item ${decrypted.id} not in live index`,
+          );
         }
       }
 

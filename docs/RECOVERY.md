@@ -69,6 +69,7 @@ In the absolute worst-case scenario where **TeleVault, Cloudflare, and the web a
 - **Reconstructs File Hierarchy & Modified Timestamps:** Restores original folders, filenames, and `modifiedAt` timestamps.
 
 ### Usage:
+
 ```bash
 # 1. Recover from Telegram channel directly
 TELEGRAM_BOT_TOKEN="your_bot_token" TELEGRAM_CHAT_ID="your_channel_id" npm run recover
@@ -86,18 +87,19 @@ npm run recover -- --desktop-export /path/to/ChatExport_.../result.json
 
 All 4 recovery drills are tested and certified under `tests/recovery_all_drills.test.ts`:
 
-| Drill | Method | Scenario Tested | Result |
-| :--- | :--- | :--- | :--- |
-| **Drill (b)** | `npm run recover` via Telegram Bot API | D1 and Cloudflare completely dead. Direct Telegram channel scan. | **PASS** (100% files restored & verified intact) |
-| **Drill (c)** | `npm run recover -- --tvbackup` | Off-grid recovery from encrypted `.tvbackup` file with zero network calls. | **PASS** (100% byte-matching output) |
-| **Drill (d)** | Reference Decryptor (`tools/recover/reference_decryptor.mjs`) | Independent <200 line single-file script with zero npm dependencies. | **PASS** (Decrypts manifests and chunks cleanly) |
-| **Drill (e)** | Telegram Desktop Export Mode | User exports chat via Telegram Desktop official client (`result.json` + `files/`). | **PASS** (100% decrypted without bot token or API) |
+| Drill         | Method                                                        | Scenario Tested                                                                    | Result                                             |
+| :------------ | :------------------------------------------------------------ | :--------------------------------------------------------------------------------- | :------------------------------------------------- |
+| **Drill (b)** | `npm run recover` via Telegram Bot API                        | D1 and Cloudflare completely dead. Direct Telegram channel scan.                   | **PASS** (100% files restored & verified intact)   |
+| **Drill (c)** | `npm run recover -- --tvbackup`                               | Off-grid recovery from encrypted `.tvbackup` file with zero network calls.         | **PASS** (100% byte-matching output)               |
+| **Drill (d)** | Reference Decryptor (`tools/recover/reference_decryptor.mjs`) | Independent <200 line single-file script with zero npm dependencies.               | **PASS** (Decrypts manifests and chunks cleanly)   |
+| **Drill (e)** | Telegram Desktop Export Mode                                  | User exports chat via Telegram Desktop official client (`result.json` + `files/`). | **PASS** (100% decrypted without bot token or API) |
 
 ---
 
 ## 6. Self-Contained Reference Decryptor Specification
 
 Located at `tools/recover/reference_decryptor.mjs`:
+
 - Under 200 lines of standard modern JavaScript.
 - Uses only Node.js native `crypto` (`webcrypto`).
 - Zero external package dependencies.
@@ -105,4 +107,3 @@ Located at `tools/recover/reference_decryptor.mjs`:
   - Argon2id / PBKDF2 Master Key derivation.
   - HKDF subkey expansion (Manifest Key, Chunk Key, Snapshot Key).
   - AES-GCM / ChaCha20-Poly1305 authenticated decryption with strict AAD binding.
-

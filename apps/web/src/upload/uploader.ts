@@ -21,9 +21,18 @@ import { api, UploadNetworkError } from "../api";
 import { idb, UploadJobRecord } from "../db";
 import { processMediaFile } from "./media";
 import { getUniqueName } from "../utils/folderTree";
-import { checkJunkFile, calculateFirstMibFingerprint, areNamesEquivalent } from "../utils/fileValidation";
+import {
+  checkJunkFile,
+  calculateFirstMibFingerprint,
+  areNamesEquivalent,
+} from "../utils/fileValidation";
 import { budgetGuard } from "../utils/budgetGuard";
-import { acquireWakeLock, releaseWakeLock, setupBeforeUnloadGuard, requestPersistentStorage } from "../utils/wakeLock";
+import {
+  acquireWakeLock,
+  releaseWakeLock,
+  setupBeforeUnloadGuard,
+  requestPersistentStorage,
+} from "../utils/wakeLock";
 import { webLockCoordinator } from "../utils/webLocks";
 
 export type UploadStatus =
@@ -86,7 +95,10 @@ export class UploadManager {
   private listeners: Set<UploadListener> = new Set();
   private masterKey: CryptoKey | null = null;
   private existingHashes: Set<string> = new Set();
-  private onItemCommittedCallback?: (manifest: ItemManifest, rev?: number) => void;
+  private onItemCommittedCallback?: (
+    manifest: ItemManifest,
+    rev?: number,
+  ) => void;
   private notifyTimeout: any = null;
   private lastNotifyTime = 0;
   private junkFilterEnabled = true;
@@ -129,7 +141,9 @@ export class UploadManager {
     this.existingHashes = hashes;
   }
 
-  public setOnItemCommitted(cb: (manifest: ItemManifest, rev?: number) => void) {
+  public setOnItemCommitted(
+    cb: (manifest: ItemManifest, rev?: number) => void,
+  ) {
     this.onItemCommittedCallback = cb;
   }
 
@@ -198,7 +212,8 @@ export class UploadManager {
     if (active.length > 0) {
       const totalBytes = active.reduce((acc, i) => acc + i.size, 0);
       const uploadedBytes = active.reduce((acc, i) => acc + i.bytesUploaded, 0);
-      const pct = totalBytes > 0 ? Math.round((uploadedBytes / totalBytes) * 100) : 0;
+      const pct =
+        totalBytes > 0 ? Math.round((uploadedBytes / totalBytes) * 100) : 0;
       document.title = `(${pct}%) TeleVault Uploading`;
     } else {
       const failed = this.queue.filter((q) => q.status === "failed");
@@ -216,7 +231,10 @@ export class UploadManager {
   public async loadInterruptedJobs(): Promise<UploadJobRecord[]> {
     if (this.interruptedJobsLoaded) {
       return (await idb.getUploadJobs()).filter(
-        (j) => j.status !== "verified" && j.status !== "skipped" && j.status !== "ignored",
+        (j) =>
+          j.status !== "verified" &&
+          j.status !== "skipped" &&
+          j.status !== "ignored",
       );
     }
     this.interruptedJobsLoaded = true;
@@ -224,7 +242,10 @@ export class UploadManager {
     try {
       const jobs = await idb.getUploadJobs();
       const interrupted = jobs.filter(
-        (j) => j.status !== "verified" && j.status !== "skipped" && j.status !== "ignored",
+        (j) =>
+          j.status !== "verified" &&
+          j.status !== "skipped" &&
+          j.status !== "ignored",
       );
 
       for (const job of interrupted) {
@@ -238,8 +259,16 @@ export class UploadManager {
             parentId: job.parentId ?? null,
             size: job.size,
             lastModified: job.lastModified,
-            progress: job.totalChunks > 0 ? Math.round((job.confirmedChunks.length / job.totalChunks) * 100) : 0,
-            bytesUploaded: job.confirmedChunks.reduce((acc, c) => acc + (c.size || job.chunkSize), 0),
+            progress:
+              job.totalChunks > 0
+                ? Math.round(
+                    (job.confirmedChunks.length / job.totalChunks) * 100,
+                  )
+                : 0,
+            bytesUploaded: job.confirmedChunks.reduce(
+              (acc, c) => acc + (c.size || job.chunkSize),
+              0,
+            ),
             totalChunks: job.totalChunks,
             uploadedChunks: job.confirmedChunks.length,
             speed: 0,
@@ -259,7 +288,10 @@ export class UploadManager {
   /**
    * Resumes interrupted jobs using stored FileSystemFileHandles (Chromium 1-click permission)
    */
-  public async resumeWithStoredHandles(): Promise<{ resumed: number; failed: number }> {
+  public async resumeWithStoredHandles(): Promise<{
+    resumed: number;
+    failed: number;
+  }> {
     let resumed = 0;
     let failed = 0;
 
@@ -267,9 +299,13 @@ export class UploadManager {
       if (item.status === "paused" && !item.file && item.fileHandle) {
         try {
           if (item.fileHandle.queryPermission) {
-            const perm = await item.fileHandle.queryPermission({ mode: "read" });
+            const perm = await item.fileHandle.queryPermission({
+              mode: "read",
+            });
             if (perm !== "granted") {
-              const req = await item.fileHandle.requestPermission({ mode: "read" });
+              const req = await item.fileHandle.requestPermission({
+                mode: "read",
+              });
               if (req !== "granted") {
                 failed++;
                 continue;
@@ -297,7 +333,9 @@ export class UploadManager {
   /**
    * Matches freshly selected folder or files to interrupted jobs (Safari, Firefox, phones)
    */
-  public async matchAndResumeFiles(files: FileList | File[]): Promise<{ matched: number; newEnqueued: number }> {
+  public async matchAndResumeFiles(
+    files: FileList | File[],
+  ): Promise<{ matched: number; newEnqueued: number }> {
     const fileArray = Array.from(files);
     let matchedCount = 0;
     const unmatched: File[] = [];
@@ -308,7 +346,8 @@ export class UploadManager {
           !q.file &&
           areNamesEquivalent(q.name, file.name) &&
           q.size === file.size &&
-          (!q.lastModified || Math.abs(q.lastModified - file.lastModified) < 2000),
+          (!q.lastModified ||
+            Math.abs(q.lastModified - file.lastModified) < 2000),
       );
 
       if (interruptedItem) {
@@ -397,7 +436,12 @@ export class UploadManager {
 
   public pause(id: string) {
     const item = this.queue.find((q) => q.id === id);
-    if (item && (item.status === "uploading" || item.status === "queued" || item.status === "hashing")) {
+    if (
+      item &&
+      (item.status === "uploading" ||
+        item.status === "queued" ||
+        item.status === "hashing")
+    ) {
       item.status = "paused";
       this.notify();
     }
@@ -405,7 +449,11 @@ export class UploadManager {
 
   public pauseAll() {
     for (const item of this.queue) {
-      if (item.status === "uploading" || item.status === "queued" || item.status === "hashing") {
+      if (
+        item.status === "uploading" ||
+        item.status === "queued" ||
+        item.status === "hashing"
+      ) {
         item.status = "paused";
       }
     }
@@ -465,11 +513,22 @@ export class UploadManager {
   }
 
   public get isPaused(): boolean {
-    return this.queue.length > 0 && this.queue.some((q) => q.status === "paused");
+    return (
+      this.queue.length > 0 && this.queue.some((q) => q.status === "paused")
+    );
   }
 
   public exportUploadLogCsv(): string {
-    const headers = ["ID", "File Name", "Size (bytes)", "Status", "SubStatus", "Progress %", "Error", "Verified At"];
+    const headers = [
+      "ID",
+      "File Name",
+      "Size (bytes)",
+      "Status",
+      "SubStatus",
+      "Progress %",
+      "Error",
+      "Verified At",
+    ];
     const rows = this.queue.map((q) => [
       q.id,
       `"${q.name.replace(/"/g, '""')}"`,
@@ -493,7 +552,10 @@ export class UploadManager {
 
   public clearFinished() {
     this.queue = this.queue.filter(
-      (q) => q.status !== "verified" && q.status !== "skipped" && q.status !== "ignored",
+      (q) =>
+        q.status !== "verified" &&
+        q.status !== "skipped" &&
+        q.status !== "ignored",
     );
     this.notify();
   }
@@ -543,7 +605,10 @@ export class UploadManager {
         // Schedule auto-retry with backoff
         const delay = Math.max(3000, (err.retryAfter || 5) * 1000);
         setTimeout(() => {
-          if (nextItem.status === "paused" && nextItem.subStatus === "waiting_connection") {
+          if (
+            nextItem.status === "paused" &&
+            nextItem.subStatus === "waiting_connection"
+          ) {
             nextItem.status = "queued";
             this.processQueue();
           }
@@ -580,7 +645,9 @@ export class UploadManager {
     const thumbKey = await deriveSubkey(mk, "thumb");
 
     const chunkSize = CHUNK_PLAIN;
-    const totalChunks = isZeroByte ? 0 : calculateChunkCount(file.size, chunkSize);
+    const totalChunks = isZeroByte
+      ? 0
+      : calculateChunkCount(file.size, chunkSize);
 
     // 3. Load or initialize UploadJobRecord from IDB / Server (Section 5.1)
     let jobRecord: UploadJobRecord | null =
@@ -588,7 +655,9 @@ export class UploadManager {
 
     if (!jobRecord) {
       // Calculate first 1 MiB fingerprint for dedupe/matching
-      const firstMibFp = await calculateFirstMibFingerprint(file, (b) => sha256Sync(b));
+      const firstMibFp = await calculateFirstMibFingerprint(file, (b) =>
+        sha256Sync(b),
+      );
 
       jobRecord = {
         id: item.id,
@@ -667,7 +736,9 @@ export class UploadManager {
       const end = Math.min(start + chunkSize, file.size);
       const sliceBlob = file.slice(start, end);
       const sliceBuf = await sliceBlob.arrayBuffer().catch((err) => {
-        throw new Error(`Failed to read source file chunk: ${err.message || "Permission/I/O error"}`);
+        throw new Error(
+          `Failed to read source file chunk: ${err.message || "Permission/I/O error"}`,
+        );
       });
       const plaintextChunk = new Uint8Array(sliceBuf);
 
@@ -696,7 +767,11 @@ export class UploadManager {
       item.subStatus = "uploading";
       this.throttledNotify();
 
-      let uploadRes: { messageId: number; fileId: string; size: number } | null = null;
+      let uploadRes: {
+        messageId: number;
+        fileId: string;
+        size: number;
+      } | null = null;
       let retries = 0;
       const MAX_CHUNK_RETRIES = 5;
 
@@ -717,7 +792,9 @@ export class UploadManager {
               if (elapsedSec > 0.4) {
                 item.speed = Math.round(item.bytesUploaded / elapsedSec);
                 const remainingBytes = file.size - item.bytesUploaded;
-                item.etaSeconds = Math.round(remainingBytes / Math.max(1, item.speed));
+                item.etaSeconds = Math.round(
+                  remainingBytes / Math.max(1, item.speed),
+                );
               }
               this.throttledNotify();
             },
@@ -726,8 +803,12 @@ export class UploadManager {
         } catch (err: any) {
           retries++;
           if (err instanceof UploadNetworkError && err.isTemporary) {
-            const waitMs = Math.max(2000 * retries, (err.retryAfter || 2) * 1000);
-            item.subStatus = err.status === 429 ? "rate_limited" : "waiting_connection";
+            const waitMs = Math.max(
+              2000 * retries,
+              (err.retryAfter || 2) * 1000,
+            );
+            item.subStatus =
+              err.status === 429 ? "rate_limited" : "waiting_connection";
             this.throttledNotify(true);
             await new Promise((r) => setTimeout(r, waitMs));
           } else {
@@ -737,7 +818,9 @@ export class UploadManager {
       }
 
       if (!uploadRes) {
-        throw new Error(`Chunk ${i} upload failed after ${MAX_CHUNK_RETRIES} attempts`);
+        throw new Error(
+          `Chunk ${i} upload failed after ${MAX_CHUNK_RETRIES} attempts`,
+        );
       }
 
       confirmedChunks.push({
@@ -754,7 +837,10 @@ export class UploadManager {
       bytesSentSinceStart += end - start;
       item.uploadedChunks = confirmedChunks.length;
       item.bytesUploaded = Math.min(file.size, bytesSentSinceStart);
-      item.progress = Math.min(98, Math.round((confirmedChunks.length / totalChunks) * 100));
+      item.progress = Math.min(
+        98,
+        Math.round((confirmedChunks.length / totalChunks) * 100),
+      );
       this.throttledNotify();
     }
 
@@ -766,9 +852,12 @@ export class UploadManager {
     // Source modification check: verify size and lastModified did not change mid-upload
     if (
       (item.initialSize !== undefined && file.size !== item.initialSize) ||
-      (item.initialLastModified !== undefined && file.lastModified !== item.initialLastModified)
+      (item.initialLastModified !== undefined &&
+        file.lastModified !== item.initialLastModified)
     ) {
-      throw new Error("Changed during upload (file modified or replaced during transfer)");
+      throw new Error(
+        "Changed during upload (file modified or replaced during transfer)",
+      );
     }
 
     // Deduplication check: if file already verified in vault, skip!
@@ -810,7 +899,9 @@ export class UploadManager {
       })),
       takenAt: mediaMeta.takenAt,
       uploadedAt: new Date().toISOString(),
-      modifiedAt: file.lastModified ? new Date(file.lastModified).toISOString() : null,
+      modifiedAt: file.lastModified
+        ? new Date(file.lastModified).toISOString()
+        : null,
       width: mediaMeta.width,
       height: mediaMeta.height,
       durationMs: mediaMeta.durationMs,
@@ -889,7 +980,11 @@ export class UploadManager {
         manifest,
       );
 
-      await api.updateItem(jobRecord.itemId, bytesToHex(updatedEncryptedManifest), 1);
+      await api.updateItem(
+        jobRecord.itemId,
+        bytesToHex(updatedEncryptedManifest),
+        1,
+      );
       budgetGuard.recordRequest(1);
     }
 

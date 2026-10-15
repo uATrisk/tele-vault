@@ -188,7 +188,9 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
             title="Upload Center"
           >
             <Icon name="upload" size={18} className="shrink-0 text-accent" />
-            <span className="truncate inline md:hidden lg:inline">Upload Center</span>
+            <span className="truncate inline md:hidden lg:inline">
+              Upload Center
+            </span>
           </button>
         )}
         {onOpenCheckFiles && (
@@ -198,8 +200,14 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
             className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
             title="Check my files"
           >
-            <Icon name="check_circle" size={18} className="shrink-0 text-emerald-500" />
-            <span className="truncate inline md:hidden lg:inline">Check my files</span>
+            <Icon
+              name="check_circle"
+              size={18}
+              className="shrink-0 text-emerald-500"
+            />
+            <span className="truncate inline md:hidden lg:inline">
+              Check my files
+            </span>
           </button>
         )}
         {onOpenReadyToWipe && (
@@ -209,8 +217,14 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
             className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
             title="Ready to wipe?"
           >
-            <Icon name="security" size={18} className="shrink-0 text-amber-500" />
-            <span className="truncate inline md:hidden lg:inline">Ready to wipe?</span>
+            <Icon
+              name="security"
+              size={18}
+              className="shrink-0 text-amber-500"
+            />
+            <span className="truncate inline md:hidden lg:inline">
+              Ready to wipe?
+            </span>
           </button>
         )}
       </div>

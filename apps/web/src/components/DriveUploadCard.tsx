@@ -66,7 +66,12 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
   // Calculate real aggregate byte progress
   const totalBytes = queue.reduce((acc, it) => acc + (it.size || 1), 0);
   const uploadedBytes = queue.reduce((acc, it) => {
-    if (it.status === "done" || it.status === "verified" || it.status === "skipped" || it.status === "ignored")
+    if (
+      it.status === "done" ||
+      it.status === "verified" ||
+      it.status === "skipped" ||
+      it.status === "ignored"
+    )
       return acc + (it.size || 0);
     return acc + (it.bytesUploaded || 0);
   }, 0);
@@ -173,8 +178,10 @@ export const DriveUploadCard: React.FC<DriveUploadCardProps> = ({
                   const itemName = item.file?.name || item.name;
                   const itemMime = item.file?.type || "";
                   const meta = getFileTypeMeta(itemMime, "file", itemName);
-                  const isDone = item.status === "done" || item.status === "verified";
-                  const isError = item.status === "error" || item.status === "failed";
+                  const isDone =
+                    item.status === "done" || item.status === "verified";
+                  const isError =
+                    item.status === "error" || item.status === "failed";
                   const isSkipped = item.status === "skipped";
                   const isIgnored = item.status === "ignored";
                   const isUploading = item.status === "uploading";
