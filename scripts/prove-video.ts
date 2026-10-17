@@ -809,9 +809,18 @@ export async function runVideoProofCLI(args: string[]) {
   // Store Preview in Vault (Encrypt with distinct subkey and commit to D1)
   console.log(`Encrypting and storing preview in vault...`);
   const previewBytes = fs.readFileSync(previewPath);
-  const previewSha256 = crypto.createHash("sha256").update(previewBytes).digest("hex");
+  const previewSha256 = crypto
+    .createHash("sha256")
+    .update(previewBytes)
+    .digest("hex");
   const previewKey = await deriveSubkey(masterKey, `file/${fileIdHex}/preview`);
-  const encPreviewChunk = await encryptChunk(previewKey, fileIdBytes, 0, 1, previewBytes);
+  const encPreviewChunk = await encryptChunk(
+    previewKey,
+    fileIdBytes,
+    0,
+    1,
+    previewBytes,
+  );
 
   const previewUploadRes = await fetchWithRetry(`${siteUrl}/api/chunks`, {
     method: "POST",
@@ -833,7 +842,9 @@ export async function runVideoProofCLI(args: string[]) {
     mime: "video/mp4",
     width: 1280,
     height: 720,
-    bitrate: Math.round((previewSizeBytes * 8) / (sourceMetadata.durationSeconds || 1)),
+    bitrate: Math.round(
+      (previewSizeBytes * 8) / (sourceMetadata.durationSeconds || 1),
+    ),
     durationMs: sourceMetadata.durationSeconds
       ? Math.round(sourceMetadata.durationSeconds * 1000)
       : undefined,
@@ -1057,7 +1068,8 @@ export async function runVideoProofCLI(args: string[]) {
       },
       "Preview Stored in Vault": {
         status: "PASS",
-        detail: "Encrypted with distinct subkey (HKDF) and attached to D1 manifest (rev 3)",
+        detail:
+          "Encrypted with distinct subkey (HKDF) and attached to D1 manifest (rev 3)",
       },
       "Headless Playback (Chromium)": {
         status: chromiumOk ? "PASS" : "FAIL",

@@ -40,7 +40,10 @@ export class CliBudgetGuard {
   public getStatus() {
     const config = PLAN_BUDGET_CONFIGS[this.plan];
     const isPaused = this.requestsUsed >= config.pauseThresholdRequests;
-    const pct = Math.min(100, Math.round((this.requestsUsed / config.dailyRequestLimit) * 100));
+    const pct = Math.min(
+      100,
+      Math.round((this.requestsUsed / config.dailyRequestLimit) * 100),
+    );
 
     return {
       plan: this.plan,

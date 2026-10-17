@@ -754,7 +754,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Cloudflare Plan & Budget Meter
                     </h3>
                     <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
-                      Select your Cloudflare account tier to adjust the daily budget limit and upload pause threshold.
+                      Select your Cloudflare account tier to adjust the daily
+                      budget limit and upload pause threshold.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

@@ -108,7 +108,10 @@ export class BudgetGuard {
     const plan = this.getPlan();
     const config = PLAN_CONFIGS[plan];
     const used = this.getUsedRequests();
-    const pct = Math.min(100, Math.round((used / config.dailyRequestLimit) * 100));
+    const pct = Math.min(
+      100,
+      Math.round((used / config.dailyRequestLimit) * 100),
+    );
     const isPaused = used >= config.dailyRequestLimit * config.pauseRatio;
     const nextReset = getNextResetDate();
 

@@ -3,13 +3,34 @@ import * as path from "node:path";
 import { FileEntry } from "./types";
 
 const JUNK_FILE_PATTERNS = [
-  { test: (name: string) => name === ".DS_Store", reason: "macOS metadata file (.DS_Store)" },
-  { test: (name: string) => name === "Thumbs.db", reason: "Windows thumbnail database (Thumbs.db)" },
-  { test: (name: string) => name === "desktop.ini", reason: "Windows folder config (desktop.ini)" },
-  { test: (name: string) => name.startsWith("._"), reason: "AppleDouble resource fork (._*)" },
-  { test: (name: string) => name === ".git" || name.startsWith(".git/"), reason: "Git version control directory" },
-  { test: (name: string) => name === ".Trash" || name.startsWith(".Trash/"), reason: "macOS Trash folder" },
-  { test: (name: string) => name.startsWith(".televault"), reason: "TeleVault state / internal metadata" },
+  {
+    test: (name: string) => name === ".DS_Store",
+    reason: "macOS metadata file (.DS_Store)",
+  },
+  {
+    test: (name: string) => name === "Thumbs.db",
+    reason: "Windows thumbnail database (Thumbs.db)",
+  },
+  {
+    test: (name: string) => name === "desktop.ini",
+    reason: "Windows folder config (desktop.ini)",
+  },
+  {
+    test: (name: string) => name.startsWith("._"),
+    reason: "AppleDouble resource fork (._*)",
+  },
+  {
+    test: (name: string) => name === ".git" || name.startsWith(".git/"),
+    reason: "Git version control directory",
+  },
+  {
+    test: (name: string) => name === ".Trash" || name.startsWith(".Trash/"),
+    reason: "macOS Trash folder",
+  },
+  {
+    test: (name: string) => name.startsWith(".televault"),
+    reason: "TeleVault state / internal metadata",
+  },
 ];
 
 export function isJunkFile(name: string): boolean {
@@ -41,12 +62,18 @@ export function crawlDirectory(rootFolder: string): CrawlResult {
 
   // Map to store directory path relative to root -> folder item ID
   // Root directory has parentId = null
-  function scan(currentDir: string, currentRelative: string, parentRelative: string | null) {
+  function scan(
+    currentDir: string,
+    currentRelative: string,
+    parentRelative: string | null,
+  ) {
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
 
     for (const entry of entries) {
       const entryName = entry.name;
-      const entryRelative = currentRelative ? `${currentRelative}/${entryName}` : entryName;
+      const entryRelative = currentRelative
+        ? `${currentRelative}/${entryName}`
+        : entryName;
       const fullPath = path.join(currentDir, entryName);
 
       // Check junk filter

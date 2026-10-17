@@ -5,7 +5,12 @@ export class ApiError extends Error {
   public isCloudflareHtml: boolean;
   public retryAfter?: number;
 
-  constructor(message: string, status: number, isCloudflareHtml = false, retryAfter?: number) {
+  constructor(
+    message: string,
+    status: number,
+    isCloudflareHtml = false,
+    retryAfter?: number,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -61,7 +66,11 @@ export class WorkerApiClient {
     }
   }
 
-  private async rawFetch(path: string, init?: RequestInit, retries = 5): Promise<Response> {
+  private async rawFetch(
+    path: string,
+    init?: RequestInit,
+    retries = 5,
+  ): Promise<Response> {
     const url = `${this.baseUrl}${path}`;
     const headers = new Headers(init?.headers);
 
@@ -91,18 +100,30 @@ export class WorkerApiClient {
             if (match) retryAfter = parseInt(match[1], 10);
           }
 
-          console.warn(`[API] 429 Rate limited on ${path}. Waiting ${retryAfter}s (attempt ${attempt}/${retries})...`);
+          console.warn(
+            `[API] 429 Rate limited on ${path}. Waiting ${retryAfter}s (attempt ${attempt}/${retries})...`,
+          );
           await new Promise((r) => setTimeout(r, (retryAfter + 1) * 1000));
           continue;
         }
 
         // Check for Cloudflare Limit / Error HTML pages
-        const contentType = (res.headers.get("content-type") || "").toLowerCase();
-        if (res.status >= 500 || (!res.ok && contentType.includes("text/html"))) {
+        const contentType = (
+          res.headers.get("content-type") || ""
+        ).toLowerCase();
+        if (
+          res.status >= 500 ||
+          (!res.ok && contentType.includes("text/html"))
+        ) {
           const bodyText = await res.text().catch(() => "");
           if (bodyText.includes("<html") || bodyText.includes("Cloudflare")) {
-            const backoffMs = Math.min(30000, 1000 * Math.pow(2, attempt) + Math.random() * 500);
-            console.warn(`[API] Cloudflare error page / HTTP ${res.status} on ${path}. Backing off ${Math.round(backoffMs)}ms...`);
+            const backoffMs = Math.min(
+              30000,
+              1000 * Math.pow(2, attempt) + Math.random() * 500,
+            );
+            console.warn(
+              `[API] Cloudflare error page / HTTP ${res.status} on ${path}. Backing off ${Math.round(backoffMs)}ms...`,
+            );
             await new Promise((r) => setTimeout(r, backoffMs));
             continue;
           }
@@ -112,18 +133,24 @@ export class WorkerApiClient {
       } catch (networkErr: any) {
         if (attempt >= retries) throw networkErr;
         const backoffMs = 1000 * Math.pow(2, attempt);
-        console.warn(`[API] Network failure on ${path}: ${networkErr.message}. Retrying in ${backoffMs / 1000}s...`);
+        console.warn(
+          `[API] Network failure on ${path}: ${networkErr.message}. Retrying in ${backoffMs / 1000}s...`,
+        );
         await new Promise((r) => setTimeout(r, backoffMs));
       }
     }
 
-    throw new ApiError(`Request failed after ${retries} attempts: ${path}`, 500);
+    throw new ApiError(
+      `Request failed after ${retries} attempts: ${path}`,
+      500,
+    );
   }
 
   public async getVaultHeader(): Promise<VaultHeader | null> {
     const res = await this.rawFetch("/api/vault");
     if (res.status === 404) return null;
-    if (!res.ok) throw new ApiError(`Failed to fetch vault: ${res.status}`, res.status);
+    if (!res.ok)
+      throw new ApiError(`Failed to fetch vault: ${res.status}`, res.status);
     const json = await res.json();
     return json.header || json;
   }
@@ -133,7 +160,8 @@ export class WorkerApiClient {
     let since = 0;
     while (true) {
       const res = await this.rawFetch(`/api/items?since=${since}&limit=500`);
-      if (!res.ok) throw new ApiError(`Failed to list items: ${res.status}`, res.status);
+      if (!res.ok)
+        throw new ApiError(`Failed to list items: ${res.status}`, res.status);
       const json = await res.json();
       const items = json.items || [];
       if (items.length === 0) break;
@@ -146,10 +174,18 @@ export class WorkerApiClient {
     return all;
   }
 
-  public async getPendingUpload(uploadId: string): Promise<{ chunks: Array<{ idx: number; messageId: number; fileId: string }> }> {
+  public async getPendingUpload(
+    uploadId: string,
+  ): Promise<{
+    chunks: Array<{ idx: number; messageId: number; fileId: string }>;
+  }> {
     const res = await this.rawFetch(`/api/uploads/${uploadId}`);
     if (res.status === 404) return { chunks: [] };
-    if (!res.ok) throw new ApiError(`Failed to fetch pending upload: ${res.status}`, res.status);
+    if (!res.ok)
+      throw new ApiError(
+        `Failed to fetch pending upload: ${res.status}`,
+        res.status,
+      );
     return res.json();
   }
 
@@ -170,7 +206,10 @@ export class WorkerApiClient {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new ApiError(`Chunk upload failed (${res.status}): ${errText}`, res.status);
+      throw new ApiError(
+        `Chunk upload failed (${res.status}): ${errText}`,
+        res.status,
+      );
     }
 
     const data = await res.json();
@@ -194,7 +233,12 @@ export class WorkerApiClient {
     id: string;
     manifest: string;
     thumb?: string;
-    chunks: Array<{ idx: number; messageId: number; fileId: string; size: number }>;
+    chunks: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }>;
     sizeBytes: number;
     chunkCount: number;
     uploadId?: string;
@@ -207,7 +251,10 @@ export class WorkerApiClient {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new ApiError(`Item commit failed (${res.status}): ${errText}`, res.status);
+      throw new ApiError(
+        `Item commit failed (${res.status}): ${errText}`,
+        res.status,
+      );
     }
 
     return res.json();
@@ -218,7 +265,12 @@ export class WorkerApiClient {
     payload: {
       manifest: string;
       expectedRev: number;
-      chunks?: Array<{ idx: number; messageId: number; fileId: string; size: number }>;
+      chunks?: Array<{
+        idx: number;
+        messageId: number;
+        fileId: string;
+        size: number;
+      }>;
     },
   ): Promise<{ ok: boolean; rev: number; seq: number }> {
     const res = await this.rawFetch(`/api/items/${id}`, {
@@ -229,7 +281,10 @@ export class WorkerApiClient {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new ApiError(`Item update failed (${res.status}): ${errText}`, res.status);
+      throw new ApiError(
+        `Item update failed (${res.status}): ${errText}`,
+        res.status,
+      );
     }
 
     return res.json();

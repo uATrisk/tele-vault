@@ -6,12 +6,20 @@ export class StateManager {
   private filePath: string;
   private state: UploaderStateFile;
 
-  constructor(rootFolder: string, plan: CloudflarePlan = "free", customPath?: string) {
-    this.filePath = customPath || path.resolve(rootFolder, ".televault-uploader-state.json");
+  constructor(
+    rootFolder: string,
+    plan: CloudflarePlan = "free",
+    customPath?: string,
+  ) {
+    this.filePath =
+      customPath || path.resolve(rootFolder, ".televault-uploader-state.json");
     this.state = this.load(rootFolder, plan);
   }
 
-  private load(rootFolder: string, defaultPlan: CloudflarePlan): UploaderStateFile {
+  private load(
+    rootFolder: string,
+    defaultPlan: CloudflarePlan,
+  ): UploaderStateFile {
     if (fs.existsSync(this.filePath)) {
       try {
         const raw = fs.readFileSync(this.filePath, "utf8");
@@ -20,7 +28,9 @@ export class StateManager {
           return parsed as UploaderStateFile;
         }
       } catch (err) {
-        console.warn(`[StateManager] Warning: could not parse state file, re-initializing: ${err}`);
+        console.warn(
+          `[StateManager] Warning: could not parse state file, re-initializing: ${err}`,
+        );
       }
     }
 

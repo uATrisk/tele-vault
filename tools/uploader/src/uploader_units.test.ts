@@ -11,7 +11,9 @@ describe("Uploader CLI Unit Tests", () => {
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "televault-uploader-unit-"));
+    tempDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "televault-uploader-unit-"),
+    );
   });
 
   afterEach(() => {
@@ -33,13 +35,20 @@ describe("Uploader CLI Unit Tests", () => {
       const subDir = path.join(tempDir, "SubFolder");
       fs.mkdirSync(subDir);
 
-      fs.writeFileSync(path.join(tempDir, "photo1.jpg"), Buffer.from("photo1-data"));
+      fs.writeFileSync(
+        path.join(tempDir, "photo1.jpg"),
+        Buffer.from("photo1-data"),
+      );
       fs.writeFileSync(path.join(tempDir, ".DS_Store"), Buffer.from("junk"));
-      fs.writeFileSync(path.join(subDir, "video1.mp4"), Buffer.from("video1-data"));
+      fs.writeFileSync(
+        path.join(subDir, "video1.mp4"),
+        Buffer.from("video1-data"),
+      );
       fs.writeFileSync(path.join(subDir, "Thumbs.db"), Buffer.from("junk2"));
       fs.writeFileSync(path.join(subDir, "._hidden.mov"), Buffer.from("junk3"));
 
-      const { files, folders, ignored, totalSizeBytes } = crawlDirectory(tempDir);
+      const { files, folders, ignored, totalSizeBytes } =
+        crawlDirectory(tempDir);
 
       expect(files.length).toBe(2);
       expect(folders.length).toBe(1); // SubFolder
@@ -65,7 +74,7 @@ describe("Uploader CLI Unit Tests", () => {
         size: 1000,
         mtimeMs: 123456789,
         confirmedChunks: [
-          { idx: 0, messageId: 101, fileId: "fid-1", size: 1000 }
+          { idx: 0, messageId: 101, fileId: "fid-1", size: 1000 },
         ],
         sha256Hex: "abcd",
         totalChunks: 1,
@@ -117,13 +126,24 @@ describe("Uploader CLI Unit Tests", () => {
       const fileId = "0123456789abcdef";
 
       const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
-      const previewKey = await deriveSubkey(masterKey, `file/${fileId}/preview`);
+      const previewKey = await deriveSubkey(
+        masterKey,
+        `file/${fileId}/preview`,
+      );
 
       const fileIdBytes = new Uint8Array(16).fill(1);
-      const plaintext = new TextEncoder().encode("identical-payload-for-testing");
+      const plaintext = new TextEncoder().encode(
+        "identical-payload-for-testing",
+      );
 
       const encFile = await encryptChunk(fileKey, fileIdBytes, 0, 1, plaintext);
-      const encPreview = await encryptChunk(previewKey, fileIdBytes, 0, 1, plaintext);
+      const encPreview = await encryptChunk(
+        previewKey,
+        fileIdBytes,
+        0,
+        1,
+        plaintext,
+      );
 
       // Ciphertexts must differ completely because keys are derived with distinct HKDF info
       expect(Buffer.from(encFile).equals(Buffer.from(encPreview))).toBe(false);

@@ -93,6 +93,7 @@ export interface PreviewInfo {
 ```
 
 ### Preview Cryptography & Key Derivation:
+
 - **Distinct Subkey:** Preview chunks are encrypted with their own independent AES-256-GCM key derived via HKDF-Expand with info string:
   $$\text{Info} = \text{"file/"} \parallel \text{fileId} \parallel \text{"/preview"}$$
 - **Independence & Isolation:**

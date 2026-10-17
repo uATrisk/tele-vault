@@ -27,7 +27,12 @@ function computeBufferSha256(buf: Uint8Array): string {
 
 export interface PreviewGenResult {
   previewInfo: PreviewInfo;
-  uploadedChunks: Array<{ idx: number; messageId: number; fileId: string; size: number }>;
+  uploadedChunks: Array<{
+    idx: number;
+    messageId: number;
+    fileId: string;
+    size: number;
+  }>;
 }
 
 export class PreviewGenerator {
@@ -54,14 +59,19 @@ export class PreviewGenerator {
   /**
    * Generates a 720p H.264+AAC faststart SDR BT.709 video preview using avconvert (or ffmpeg).
    */
-  public generateVideoPreviewFile(srcPath: string, outPath: string): { generator: string; width: number; height: number; durationMs?: number } {
+  public generateVideoPreviewFile(
+    srcPath: string,
+    outPath: string,
+  ): { generator: string; width: number; height: number; durationMs?: number } {
     let converted = false;
     let generator = "avconvert-Preset1280x720";
 
     // 1. Try Apple hardware avconvert
     if (fs.existsSync("/usr/bin/avconvert")) {
       try {
-        execCmd(`/usr/bin/avconvert -s "${srcPath}" -p Preset1280x720 -o "${outPath}" --replace`);
+        execCmd(
+          `/usr/bin/avconvert -s "${srcPath}" -p Preset1280x720 -o "${outPath}" --replace`,
+        );
         if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
           converted = true;
         }
@@ -110,14 +120,19 @@ export class PreviewGenerator {
   /**
    * Generates a JPEG display preview for HEIC/DNG using sips (or ffmpeg).
    */
-  public generateImagePreviewFile(srcPath: string, outPath: string): { generator: string; width: number; height: number } {
+  public generateImagePreviewFile(
+    srcPath: string,
+    outPath: string,
+  ): { generator: string; width: number; height: number } {
     let converted = false;
     let generator = "sips-2560";
 
     // 1. Try macOS sips
     if (fs.existsSync("/usr/bin/sips")) {
       try {
-        execCmd(`/usr/bin/sips -s format jpeg -Z 2560 "${srcPath}" --out "${outPath}"`);
+        execCmd(
+          `/usr/bin/sips -s format jpeg -Z 2560 "${srcPath}" --out "${outPath}"`,
+        );
         if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
           converted = true;
         }
@@ -129,13 +144,17 @@ export class PreviewGenerator {
     // 2. Fallback to ffmpeg
     if (!converted) {
       generator = "ffmpeg-image";
-      execCmd(`ffmpeg -y -i "${srcPath}" -vf "scale='min(2560,iw)':-2" "${outPath}"`);
+      execCmd(
+        `ffmpeg -y -i "${srcPath}" -vf "scale='min(2560,iw)':-2" "${outPath}"`,
+      );
     }
 
     let width = 2560;
     let height = 1440;
     try {
-      const out = execCmd(`/usr/bin/sips -g pixelWidth -g pixelHeight "${outPath}"`);
+      const out = execCmd(
+        `/usr/bin/sips -g pixelWidth -g pixelHeight "${outPath}"`,
+      );
       const wMatch = out.match(/pixelWidth:\s*(\d+)/);
       const hMatch = out.match(/pixelHeight:\s*(\d+)/);
       if (wMatch) width = parseInt(wMatch[1], 10);
@@ -162,11 +181,23 @@ export class PreviewGenerator {
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
 
     const isVid = this.isVideo(fileName);
-    const tmpOut = path.join(tmpDir, `prev_${fileIdHex}_${Date.now()}.${isVid ? "mp4" : "jpg"}`);
+    const tmpOut = path.join(
+      tmpDir,
+      `prev_${fileIdHex}_${Date.now()}.${isVid ? "mp4" : "jpg"}`,
+    );
 
     try {
-      onProgress?.(isVid ? "Generating 720p SDR video preview..." : "Generating JPEG preview...");
-      let meta: { generator: string; width: number; height: number; durationMs?: number };
+      onProgress?.(
+        isVid
+          ? "Generating 720p SDR video preview..."
+          : "Generating JPEG preview...",
+      );
+      let meta: {
+        generator: string;
+        width: number;
+        height: number;
+        durationMs?: number;
+      };
 
       if (isVid) {
         meta = this.generateVideoPreviewFile(srcPath, tmpOut);
@@ -185,18 +216,28 @@ export class PreviewGenerator {
       // Slice into chunks (typically 1 chunk, but supports N chunks)
       const chunkSize = CHUNK_PLAIN;
       const totalPreviewChunks = Math.ceil(previewSizeBytes / chunkSize);
-      const previewKey = await deriveSubkey(this.masterKey, `file/${fileIdHex}/preview`);
+      const previewKey = await deriveSubkey(
+        this.masterKey,
+        `file/${fileIdHex}/preview`,
+      );
       const fileIdBytes = hexToBytes(fileIdHex);
 
       const previewChunks: ChunkInfo[] = [];
-      const uploadedChunksForDb: Array<{ idx: number; messageId: number; fileId: string; size: number }> = [];
+      const uploadedChunksForDb: Array<{
+        idx: number;
+        messageId: number;
+        fileId: string;
+        size: number;
+      }> = [];
 
       for (let cIdx = 0; cIdx < totalPreviewChunks; cIdx++) {
         const start = cIdx * chunkSize;
         const end = Math.min(start + chunkSize, previewSizeBytes);
         const plainChunk = previewBytes.subarray(start, end);
 
-        onProgress?.(`Encrypting & uploading preview chunk ${cIdx + 1}/${totalPreviewChunks}...`);
+        onProgress?.(
+          `Encrypting & uploading preview chunk ${cIdx + 1}/${totalPreviewChunks}...`,
+        );
         const encChunk = await encryptChunk(
           previewKey,
           fileIdBytes,
@@ -215,7 +256,9 @@ export class PreviewGenerator {
         );
 
         // Read-back verification of preview chunk
-        onProgress?.(`Verifying preview chunk ${cIdx + 1}/${totalPreviewChunks}...`);
+        onProgress?.(
+          `Verifying preview chunk ${cIdx + 1}/${totalPreviewChunks}...`,
+        );
         const downloadedEnc = await this.apiClient.downloadChunk(upRes.fileId);
         const decryptedChunk = await decryptChunk(
           previewKey,
@@ -225,7 +268,10 @@ export class PreviewGenerator {
           downloadedEnc,
         );
 
-        if (computeBufferSha256(decryptedChunk) !== computeBufferSha256(plainChunk)) {
+        if (
+          computeBufferSha256(decryptedChunk) !==
+          computeBufferSha256(plainChunk)
+        ) {
           throw new Error(`Read-back hash mismatch on preview chunk ${cIdx}`);
         }
 
@@ -262,7 +308,9 @@ export class PreviewGenerator {
         uploadedChunks: uploadedChunksForDb,
       };
     } catch (err: any) {
-      console.warn(`[PreviewGenerator] Preview generation skipped/failed for ${fileName}: ${err.message}`);
+      console.warn(
+        `[PreviewGenerator] Preview generation skipped/failed for ${fileName}: ${err.message}`,
+      );
       return null;
     } finally {
       if (fs.existsSync(tmpOut)) {

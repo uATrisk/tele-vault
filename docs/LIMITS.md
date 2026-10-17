@@ -50,11 +50,13 @@ Measured on October 16, 2026, using staging Worker `televault-staging` and isola
 Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** + **Previews (~6.9 GB)** = **~106.9 GB total uplink**:
 
 ### Database Writes Breakdown:
+
 - **Per photo (1 chunk + thumb):** 6 D1 writes (`pending_chunks` insert + `seq_counter` update + `items` insert + `thumbs` insert + `chunks` insert + `pending_chunks` delete).
 - **Per video of $N$ chunks:** $3N + 3$ D1 writes (e.g., avg 350 MB video = 22 chunks = 69 writes).
 - **Per preview chunk attachment:** $3P + 2$ D1 writes (1 chunk preview = 5 writes).
 
 ### Workload Write Total:
+
 - 10,000 photos $\times$ 6 writes = 60,000 writes.
 - 200 videos $\times$ 69 writes = 13,800 writes.
 - 200 video previews $\times$ 5 writes = 1,000 writes.
@@ -65,6 +67,7 @@ Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** + **Previews (~6.
 ## 5. Daily Capacity: Free vs Paid Plan
 
 ### Cloudflare Free Tier ($0/mo):
+
 - **Worker Requests:** 100,000 / day (85,000 auto-pause threshold).
 - **D1 Writes:** 100,000 / day.
 - **D1 Reads:** 5,000,000 / day.
@@ -75,6 +78,7 @@ Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** + **Previews (~6.
   - Full personal library fits in **1 day** if clean, but provides only ~10.2k write headroom against retries or bulk HEIC preview backfills.
 
 ### Cloudflare Workers Paid ($5/mo):
+
 - **Worker Requests:** 10,000,000 / month included ($0.30/M thereafter). Safe daily pacing: 1,000,000 req/day.
 - **D1 Writes:** 50,000,000 / month included ($1.00/M thereafter).
 - **D1 Reads:** 25,000,000,000 / month included ($0.001/M thereafter).
@@ -89,17 +93,20 @@ Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** + **Previews (~6.
 Earlier staging tests measured **8.14 MB/s** (~65 Mbps) with momentary bursts up to **86 Mbps** on a high-speed broadband connection in staging. Those figures were **upload-only** on high-speed Wi-Fi and do **not** represent performance on the owner's cellular/broadband connection.
 
 ### Owner Network Parameters:
+
 - **Measured Uplink:** 20 Mbps on Jio with Fast.com ($\approx 2.5\text{ MB/s}$ raw theoretical line speed).
 - **Effective Sustained Upload Speed:** $\approx 2.1 - 2.3\text{ MB/s}$ (~17–18.4 Mbps) after TCP/TLS, MTProto proxying, and cellular packet jitter.
 
 ### Total Data & Network Traffic:
+
 - **Uplink Data:** 30 GB (photos) + 70 GB (videos) + ~6.9 GB (720p previews & downscaled JPEGs) = **106.9 GB**.
 - **Downlink Read-Back Verification:** Every chunk and preview is downloaded back to verify SHA-256 (Invariant I1) = **106.9 GB**.
 - **Total Network Traffic:** $\approx \mathbf{214 - 218\text{ GB}}$ combined transfer.
 
 ### Calculated Ingestion ETA:
+
 1. **Theoretical Minimum (100% continuous uplink saturation at 2.5 MB/s, overlapping read-back on fast downlink):**
    $$\frac{106.9\text{ GB} \times 1024\text{ MB/GB}}{2.5\text{ MB/s}} = 43,786\text{ seconds} \approx \mathbf{12.2\text{ hours}}$$
 2. **Realistic Range (cellular latency, AIMD rate pacing, chunk commit round-trips, preview transcode, and read-back verification):**
    $$\mathbf{16\text{ to }20\text{ hours}}$$
-   - *Recommendation:* Run migration via `tools/uploader` (`npm run upload`) in two overnight sessions or let it run continuously with its automated `caffeinate` power assertion.
+   - _Recommendation:_ Run migration via `tools/uploader` (`npm run upload`) in two overnight sessions or let it run continuously with its automated `caffeinate` power assertion.

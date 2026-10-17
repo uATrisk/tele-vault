@@ -37,16 +37,19 @@ To prevent metadata degradation, image recompression, or timestamp stripping:
 Before uploading your entire multi-gigabyte library, run a pilot batch (~50 photos and 1 large video) to verify network, chunking, and preview generation end-to-end.
 
 ### Option A: Using the Mac Bulk Uploader CLI (`tools/uploader`)
+
 For large libraries (e.g. 10,000 photos and 200 videos), the native Mac CLI uploader is recommended:
 
 1. **Prepare your pilot folder:**
    Create a folder with ~50 photos (`.jpg`, `.png`, `.heic`, `.dng`) and 1 large video (>100 MB `.mov` or `.mp4`).
+
    ```bash
    mkdir -p ~/Desktop/televault-pilot
    # copy 50 photos and 1 large video into ~/Desktop/televault-pilot
    ```
 
 2. **Run the upload command:**
+
    ```bash
    npm run upload -- ~/Desktop/televault-pilot
    ```
@@ -58,9 +61,11 @@ For large libraries (e.g. 10,000 photos and 200 videos), the native Mac CLI uplo
    - State is preserved in `.televault-uploader-state.json` (chmod 600). If interrupted (`Ctrl+C` or `kill -9`), re-running resumes from the last server-confirmed chunk with 0 duplicates.
 
 3. **Verify with the CLI Checker:**
+
    ```bash
    npm run check -- ~/Desktop/televault-pilot
    ```
+
    Computes local SHA-256 hashes and compares against the vault index. (Note: the web app's "Check my files" remains the final authority for Ready-to-wipe).
 
 4. **Backfill or refresh previews anytime:**
@@ -75,14 +80,17 @@ For large libraries (e.g. 10,000 photos and 200 videos), the native Mac CLI uplo
 Once the pilot succeeds, ingest your full library:
 
 ### Using the Mac Bulk Uploader CLI:
+
 ```bash
 npm run upload -- /Volumes/ExternalDrive/Phone_Backup_2026
 ```
+
 - Features adaptive AIMD concurrency (capped at 2 chunks, 3 files).
 - Respects Cloudflare 429 `Retry-After` headers and daily budget meters (Free: 100k req / Paid: 1M daily pace).
 - Generates a timestamped CSV report (`televault-upload-report-<timestamp>.csv`) and sends a native macOS notification upon completion.
 
 ### Or Using the Web App:
+
 1. Click **Create or upload > Folder upload** and select your folder.
 2. Monitor real-time status in the **Upload Center**, which displays preview generation status (`ready`, `missing`, `failed`) and retry buttons.
 

@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from "react";
 import {
   ItemManifest,
   deriveSubkey,
@@ -65,7 +71,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     const pTag = p.kind === "video" ? `${p.height || 720}p` : "JPEG";
     const origSize = formatBytes(item.size);
     const ext = (item.name.split(".").pop() || "").toUpperCase();
-    const codecOrHdr = item.mime.includes("hevc") || ext === "MOV" ? "HEVC HDR" : ext;
+    const codecOrHdr =
+      item.mime.includes("hevc") || ext === "MOV" ? "HEVC HDR" : ext;
     return `Preview ${pTag} · Original ${origSize} ${codecOrHdr}`;
   }, [item]);
 
@@ -95,9 +102,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         const subkeyLabel = isPreviewAvailable
           ? `file/${item.id}/preview`
           : `file/${item.id}`;
-        const targetMime = isPreviewAvailable
-          ? item.preview!.mime
-          : item.mime;
+        const targetMime = isPreviewAvailable ? item.preview!.mime : item.mime;
 
         const fileKey = await deriveSubkey(masterKey, subkeyLabel);
         const fileIdBytes = hexToBytes(item.id);
@@ -264,7 +269,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              {item.preview?.kind === "video" ? `${item.preview.height || 720}p` : "JPEG"}
+              {item.preview?.kind === "video"
+                ? `${item.preview.height || 720}p`
+                : "JPEG"}
             </span>
           )}
 
@@ -278,7 +285,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           >
             <Icon name="download" size={15} />
             <span>Download original</span>
-            <span className="hidden sm:inline opacity-80 font-mono">({formatBytes(item.size)})</span>
+            <span className="hidden sm:inline opacity-80 font-mono">
+              ({formatBytes(item.size)})
+            </span>
           </Button>
 
           {onOpenDetails && (

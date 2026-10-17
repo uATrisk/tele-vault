@@ -101,12 +101,12 @@ Measured on October 16, 2026, running across isolated staging infrastructure (`t
 
 ### 7.1 Uplink Bottleneck Isolation
 
-| Route / Test Mode                                              | Measured Speed                | Bottleneck Analysis & Notes                                                                                       |
-| :------------------------------------------------------------- | :---------------------------- | :---------------------------------------------------------------------------------------------------------------- |
+| Route / Test Mode                                              | Measured Speed                | Bottleneck Analysis & Notes                                                                                                                                            |
+| :------------------------------------------------------------- | :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Raw Mac Uplink to Cloudflare** (`speed.cloudflare.com/__up`) | **10.78 MB/s (86.2 Mbps)**    | Local ISP physical uplink boundary on staging Wi-Fi (16 MB payload transferred in 1.48s). Note: This was a burst measurement on high-speed staging Wi-Fi, upload-only. |
-| **Direct Telegram `sendDocument` (Bypassing Worker)**          | **4.01 MB/s**                 | Telegram Bot API ingestion throughput directly from Mac to Telegram servers (16 MB payload transferred in 4.00s). |
-| **Sequential Through-Worker Proxy**                            | **1.82 MB/s**                 | Multi-hop proxy latency: Client -> Cloudflare Singapore -> Telegram Europe executed sequentially per chunk.       |
-| **Concurrent Through-Worker Proxy (c=2)**                      | **8.14 MB/s (2.54x speedup)** | Overlaps client-to-Worker and Worker-to-Telegram streams, approaching physical link capacity without 429 errors.  |
+| **Direct Telegram `sendDocument` (Bypassing Worker)**          | **4.01 MB/s**                 | Telegram Bot API ingestion throughput directly from Mac to Telegram servers (16 MB payload transferred in 4.00s).                                                      |
+| **Sequential Through-Worker Proxy**                            | **1.82 MB/s**                 | Multi-hop proxy latency: Client -> Cloudflare Singapore -> Telegram Europe executed sequentially per chunk.                                                            |
+| **Concurrent Through-Worker Proxy (c=2)**                      | **8.14 MB/s (2.54x speedup)** | Overlaps client-to-Worker and Worker-to-Telegram streams, approaching physical link capacity without 429 errors.                                                       |
 
 > [!IMPORTANT]
 > **Owner Network vs Staging Benchmark Distinction:**

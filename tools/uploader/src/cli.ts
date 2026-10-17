@@ -75,7 +75,9 @@ function promptConfirm(question: string): Promise<boolean> {
     });
     rl.question(`${question} (y/N): `, (ans) => {
       rl.close();
-      resolve(ans.trim().toLowerCase() === "y" || ans.trim().toLowerCase() === "yes");
+      resolve(
+        ans.trim().toLowerCase() === "y" || ans.trim().toLowerCase() === "yes",
+      );
     });
   });
 }
@@ -97,9 +99,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
 }
 
-async function getCredentials(
-  options: { accessToken?: string; passphrase?: string },
-): Promise<{ accessToken: string; passphrase: string }> {
+async function getCredentials(options: {
+  accessToken?: string;
+  passphrase?: string;
+}): Promise<{ accessToken: string; passphrase: string }> {
   const token =
     options.accessToken ||
     process.env.TELEVAULT_ACCESS_TOKEN ||
@@ -124,12 +127,15 @@ async function getCredentials(
 export async function runUpload(folderArg: string, argv: string[]) {
   const rootDir = path.resolve(folderArg);
   if (!fs.existsSync(rootDir) || !fs.statSync(rootDir).isDirectory()) {
-    console.error(`❌ Error: Folder does not exist or is not a directory: ${folderArg}`);
+    console.error(
+      `❌ Error: Folder does not exist or is not a directory: ${folderArg}`,
+    );
     process.exit(1);
   }
 
   const isYes = argv.includes("--yes") || argv.includes("-y");
-  const planArg = argv.find((a) => a.startsWith("--plan="))?.split("=")[1] ||
+  const planArg =
+    argv.find((a) => a.startsWith("--plan="))?.split("=")[1] ||
     (argv.includes("--paid") ? "paid" : "free");
   const plan: CloudflarePlan = planArg === "paid" ? "paid" : "free";
 
@@ -152,19 +158,28 @@ export async function runUpload(folderArg: string, argv: string[]) {
   console.log("🔑 Authenticating and unlocking vault...");
   const vaultHeader = await apiClient.getVaultHeader();
   if (!vaultHeader) {
-    console.error("❌ Vault header not found on server. Please initialize your vault via the web app first.");
+    console.error(
+      "❌ Vault header not found on server. Please initialize your vault via the web app first.",
+    );
     process.exit(1);
   }
 
-  const { masterKey } = await unlockVaultWithPassphrase(passphrase, vaultHeader);
+  const { masterKey } = await unlockVaultWithPassphrase(
+    passphrase,
+    vaultHeader,
+  );
   console.log("✅ Vault unlocked successfully.\n");
 
   // Crawl Directory
   console.log("📁 Crawling directory and filtering files...");
   const crawl = crawlDirectory(rootDir);
-  console.log(`Found: ${crawl.files.length} files (${formatBytes(crawl.totalSizeBytes)}), ${crawl.folders.length} subfolders.`);
+  console.log(
+    `Found: ${crawl.files.length} files (${formatBytes(crawl.totalSizeBytes)}), ${crawl.folders.length} subfolders.`,
+  );
   if (crawl.ignored.length > 0) {
-    console.log(`Ignored ${crawl.ignored.length} junk/system files (.DS_Store, Thumbs.db, etc.)`);
+    console.log(
+      `Ignored ${crawl.ignored.length} junk/system files (.DS_Store, Thumbs.db, etc.)`,
+    );
   }
 
   // Calculate estimated network traffic
@@ -195,14 +210,23 @@ export async function runUpload(folderArg: string, argv: string[]) {
 
   const stateManager = new StateManager(rootDir, plan);
   const budgetGuard = new CliBudgetGuard(plan);
-  const engine = new BulkUploadEngine(apiClient, stateManager, budgetGuard, masterKey);
+  const engine = new BulkUploadEngine(
+    apiClient,
+    stateManager,
+    budgetGuard,
+    masterKey,
+  );
 
   await engine.initVaultIndex((msg) => console.log(`   ${msg}`));
 
   // Create remote folder hierarchy first
   console.log("\n📂 Synchronizing folder hierarchy...");
   for (const folder of crawl.folders) {
-    await engine.ensureFolder(folder.relativePath, folder.fileName, folder.parentId);
+    await engine.ensureFolder(
+      folder.relativePath,
+      folder.fileName,
+      folder.parentId,
+    );
   }
 
   // Upload files with adaptive concurrency (files cap 3, chunks cap 2)
@@ -215,23 +239,34 @@ export async function runUpload(folderArg: string, argv: string[]) {
     const file = crawl.files[i];
 
     if (!budgetGuard.canProceed()) {
-      console.warn("\n⚠️ Daily Cloudflare budget safety threshold reached! Auto-pausing upload.");
-      console.warn("Run again tomorrow or switch to Workers Paid plan to proceed.");
+      console.warn(
+        "\n⚠️ Daily Cloudflare budget safety threshold reached! Auto-pausing upload.",
+      );
+      console.warn(
+        "Run again tomorrow or switch to Workers Paid plan to proceed.",
+      );
       break;
     }
 
     const elapsedSec = (Date.now() - startTime) / 1000;
     const speed = elapsedSec > 0 ? totalUploadedBytes / elapsedSec : 0;
-    const remainingBytes = Math.max(0, crawl.totalSizeBytes - totalUploadedBytes);
+    const remainingBytes = Math.max(
+      0,
+      crawl.totalSizeBytes - totalUploadedBytes,
+    );
     const etaSec = speed > 0 ? Math.round(remainingBytes / speed) : 0;
 
     const progressHeader = `[${i + 1}/${crawl.files.length}] (${Math.round((i / crawl.files.length) * 100)}% | ETA: ${Math.floor(etaSec / 60)}m ${etaSec % 60}s) ${file.fileName}`;
 
     try {
       const row = await engine.uploadFile(file, (msg, pct) => {
-        process.stdout.write(`\r${progressHeader} -> ${msg} (${pct}%)...      `);
+        process.stdout.write(
+          `\r${progressHeader} -> ${msg} (${pct}%)...      `,
+        );
       });
-      process.stdout.write(`\r${progressHeader} -> ${row.status}: ${row.reason}\n`);
+      process.stdout.write(
+        `\r${progressHeader} -> ${row.status}: ${row.reason}\n`,
+      );
       reportRows.push(row);
       totalUploadedBytes += file.size;
     } catch (err: any) {
@@ -267,7 +302,9 @@ export async function runUpload(folderArg: string, argv: string[]) {
   caffeinate.stop();
 
   // Summary Table
-  const verifiedCount = reportRows.filter((r) => r.status === "Verified").length;
+  const verifiedCount = reportRows.filter(
+    (r) => r.status === "Verified",
+  ).length;
   const skippedCount = reportRows.filter((r) => r.status === "Skipped").length;
   const failedCount = reportRows.filter((r) => r.status === "Failed").length;
   const ignoredCount = reportRows.filter((r) => r.status === "Ignored").length;
@@ -283,8 +320,12 @@ export async function runUpload(folderArg: string, argv: string[]) {
 
   // Write CSV Report
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const csvPath = path.resolve(rootDir, `televault-upload-report-${timestamp}.csv`);
-  const csvHeaders = "Name,RelativePath,SizeBytes,Status,SHA256,PreviewStatus,Reason,VerifiedAt\n";
+  const csvPath = path.resolve(
+    rootDir,
+    `televault-upload-report-${timestamp}.csv`,
+  );
+  const csvHeaders =
+    "Name,RelativePath,SizeBytes,Status,SHA256,PreviewStatus,Reason,VerifiedAt\n";
   const csvBody = reportRows
     .map(
       (r) =>
@@ -319,7 +360,9 @@ export async function runPreviews(argv: string[]) {
   console.log("==================================================");
   console.log("       TeleVault Vault Preview Generator          ");
   console.log("==================================================");
-  console.log(`Mode:            ${isMissingOnly ? "Missing Previews Only" : "All Eligible Media"}`);
+  console.log(
+    `Mode:            ${isMissingOnly ? "Missing Previews Only" : "All Eligible Media"}`,
+  );
   console.log(`Worker Endpoint: ${workerUrl}`);
 
   const { accessToken, passphrase } = await getCredentials({});
@@ -332,7 +375,10 @@ export async function runPreviews(argv: string[]) {
     console.error("❌ Vault header not found.");
     process.exit(1);
   }
-  const { masterKey } = await unlockVaultWithPassphrase(passphrase, vaultHeader);
+  const { masterKey } = await unlockVaultWithPassphrase(
+    passphrase,
+    vaultHeader,
+  );
   console.log("✅ Vault unlocked.");
 
   console.log("Fetching library items...");
@@ -347,7 +393,9 @@ export async function runPreviews(argv: string[]) {
     return true;
   });
 
-  console.log(`Found ${eligibleItems.length} items needing preview generation.`);
+  console.log(
+    `Found ${eligibleItems.length} items needing preview generation.`,
+  );
   if (eligibleItems.length === 0) {
     console.log("All eligible media items already have previews.");
     process.exit(0);
@@ -358,7 +406,9 @@ export async function runPreviews(argv: string[]) {
 
   for (let i = 0; i < eligibleItems.length; i++) {
     const item = eligibleItems[i];
-    console.log(`\n[${i + 1}/${eligibleItems.length}] Processing preview for: ${item.name} (${item.id})`);
+    console.log(
+      `\n[${i + 1}/${eligibleItems.length}] Processing preview for: ${item.name} (${item.id})`,
+    );
 
     // Download original chunks to temporary file to transcode
     const tmpDir = path.join(os.tmpdir(), "televault-preview-gen");
@@ -366,7 +416,9 @@ export async function runPreviews(argv: string[]) {
     const tmpSrc = path.join(tmpDir, `orig_${item.id}_${item.name}`);
 
     try {
-      console.log(`   Downloading original from vault (${formatBytes(item.size)})...`);
+      console.log(
+        `   Downloading original from vault (${formatBytes(item.size)})...`,
+      );
       const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
       const fileIdBytes = hexToBytes(item.id);
       const fd = fs.openSync(tmpSrc, "w");
@@ -374,8 +426,21 @@ export async function runPreviews(argv: string[]) {
       for (let cIdx = 0; cIdx < item.chunks.length; cIdx++) {
         const c = item.chunks[cIdx];
         const cipherBytes = await apiClient.downloadChunk(c.fileId);
-        const plainBytes = await decryptChunk(fileKey, fileIdBytes, cIdx, item.chunks.length, cipherBytes);
-        fs.writeSync(fd, Buffer.from(plainBytes.buffer, plainBytes.byteOffset, plainBytes.byteLength));
+        const plainBytes = await decryptChunk(
+          fileKey,
+          fileIdBytes,
+          cIdx,
+          item.chunks.length,
+          cipherBytes,
+        );
+        fs.writeSync(
+          fd,
+          Buffer.from(
+            plainBytes.buffer,
+            plainBytes.byteOffset,
+            plainBytes.byteLength,
+          ),
+        );
       }
       fs.closeSync(fd);
 
@@ -394,7 +459,12 @@ export async function runPreviews(argv: string[]) {
       // Update manifest with new preview object
       item.preview = previewRes.previewInfo;
       const manifestKey = await deriveSubkey(masterKey, "manifest");
-      const encManifest = await encryptManifest(manifestKey, hexToBytes(item.id), (item.rev || 1) + 1, item);
+      const encManifest = await encryptManifest(
+        manifestKey,
+        hexToBytes(item.id),
+        (item.rev || 1) + 1,
+        item,
+      );
 
       await apiClient.updateItem(item.id, {
         manifest: Buffer.from(encManifest).toString("base64"),
@@ -403,7 +473,9 @@ export async function runPreviews(argv: string[]) {
       });
 
       generatedCount++;
-      console.log(`\n   ✅ Preview generated & attached (${previewRes.previewInfo.kind} · ${formatBytes(previewRes.previewInfo.size)}).`);
+      console.log(
+        `\n   ✅ Preview generated & attached (${previewRes.previewInfo.kind} · ${formatBytes(previewRes.previewInfo.size)}).`,
+      );
     } catch (err: any) {
       failedCount++;
       console.error(`\n   ❌ Failed: ${err.message}`);
@@ -417,7 +489,9 @@ export async function runPreviews(argv: string[]) {
   }
 
   console.log("\n==================================================");
-  console.log(`Preview Run Finished: ${generatedCount} generated, ${failedCount} failed.`);
+  console.log(
+    `Preview Run Finished: ${generatedCount} generated, ${failedCount} failed.`,
+  );
   console.log("==================================================");
 
   if (failedCount > 0) process.exit(1);
@@ -430,7 +504,9 @@ export async function runPreviews(argv: string[]) {
 export async function runCheck(folderArg: string) {
   const rootDir = path.resolve(folderArg);
   if (!fs.existsSync(rootDir) || !fs.statSync(rootDir).isDirectory()) {
-    console.error(`❌ Error: Folder does not exist or is not a directory: ${folderArg}`);
+    console.error(
+      `❌ Error: Folder does not exist or is not a directory: ${folderArg}`,
+    );
     process.exit(1);
   }
 
@@ -467,7 +543,9 @@ export async function runCheck(folderArg: string) {
 
   for (let i = 0; i < crawl.files.length; i++) {
     const file = crawl.files[i];
-    process.stdout.write(`\rChecking file [${i + 1}/${crawl.files.length}]: ${file.fileName}...    `);
+    process.stdout.write(
+      `\rChecking file [${i + 1}/${crawl.files.length}]: ${file.fileName}...    `,
+    );
 
     // Compute local hash
     const hash = crypto.createHash("sha256");

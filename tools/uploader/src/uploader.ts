@@ -55,7 +55,9 @@ export class BulkUploadEngine {
   /**
    * Initializes existing vault index to support hash deduplication.
    */
-  public async initVaultIndex(onProgress?: (msg: string) => void): Promise<void> {
+  public async initVaultIndex(
+    onProgress?: (msg: string) => void,
+  ): Promise<void> {
     onProgress?.("Loading vault catalog for hash deduplication...");
     const items = await this.apiClient.listAllItems();
     for (const item of items) {
@@ -81,7 +83,9 @@ export class BulkUploadEngine {
       return this.folderIdMap.get(folderRelative)!;
     }
 
-    const parentId = parentRelative ? this.folderIdMap.get(parentRelative) || null : null;
+    const parentId = parentRelative
+      ? this.folderIdMap.get(parentRelative) || null
+      : null;
     const folderIdHex = bytesToHex(randomBytes(16));
 
     const manifest: ItemManifest = {
@@ -105,7 +109,12 @@ export class BulkUploadEngine {
     };
 
     const manifestKey = await deriveSubkey(this.masterKey, "manifest");
-    const encManifest = await encryptManifest(manifestKey, hexToBytes(folderIdHex), 1, manifest);
+    const encManifest = await encryptManifest(
+      manifestKey,
+      hexToBytes(folderIdHex),
+      1,
+      manifest,
+    );
 
     await this.apiClient.commitItem({
       id: folderIdHex,
@@ -150,7 +159,9 @@ export class BulkUploadEngine {
         size: statBefore.size,
         mtimeMs: statBefore.mtimeMs,
         uploadedChunks: [],
-        totalChunks: Math.ceil(statBefore.size / CHUNK_PLAIN) || (statBefore.size === 0 ? 0 : 1),
+        totalChunks:
+          Math.ceil(statBefore.size / CHUNK_PLAIN) ||
+          (statBefore.size === 0 ? 0 : 1),
         status: "uploading",
       };
       this.stateManager.setJob(relPath, job);
@@ -169,7 +180,10 @@ export class BulkUploadEngine {
         job.uploadedChunks = Array.from(confirmedIndices).sort((a, b) => a - b);
         this.stateManager.setJob(relPath, job);
       } catch (err) {
-        console.warn(`[BulkUploadEngine] Could not sync pending chunks for ${uploadId}:`, err);
+        console.warn(
+          `[BulkUploadEngine] Could not sync pending chunks for ${uploadId}:`,
+          err,
+        );
       }
     }
 
@@ -181,7 +195,12 @@ export class BulkUploadEngine {
     const hasher = createIncrementalSha256();
     const fd = fs.openSync(filePath, "r");
     const buffer = Buffer.alloc(CHUNK_PLAIN);
-    const chunkRecords: Array<{ idx: number; messageId: number; fileId: string; size: number }> = [];
+    const chunkRecords: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }> = [];
 
     // Pre-populate any previously uploaded chunk records if available
     try {
@@ -200,20 +219,33 @@ export class BulkUploadEngine {
       let chunkIndex = 0;
       let totalBytesRead = 0;
 
-      while (totalBytesRead < statBefore.size || (statBefore.size === 0 && chunkIndex === 0)) {
+      while (
+        totalBytesRead < statBefore.size ||
+        (statBefore.size === 0 && chunkIndex === 0)
+      ) {
         if (statBefore.size === 0) break;
 
-        const bytesRead = fs.readSync(fd, buffer, 0, CHUNK_PLAIN, totalBytesRead);
+        const bytesRead = fs.readSync(
+          fd,
+          buffer,
+          0,
+          CHUNK_PLAIN,
+          totalBytesRead,
+        );
         if (bytesRead === 0) break;
 
         const plainChunk = buffer.subarray(0, bytesRead);
         hasher.update(plainChunk);
         totalBytesRead += bytesRead;
 
-        const isAlreadyConfirmed = job.uploadedChunks.includes(chunkIndex) && chunkRecords[chunkIndex];
+        const isAlreadyConfirmed =
+          job.uploadedChunks.includes(chunkIndex) && chunkRecords[chunkIndex];
 
         if (!isAlreadyConfirmed) {
-          onProgress?.(`Encrypting chunk ${chunkIndex + 1}/${totalChunks}`, Math.round((chunkIndex / totalChunks) * 80));
+          onProgress?.(
+            `Encrypting chunk ${chunkIndex + 1}/${totalChunks}`,
+            Math.round((chunkIndex / totalChunks) * 80),
+          );
 
           // Encrypt chunk
           const encChunk = await encryptChunk(
@@ -225,12 +257,22 @@ export class BulkUploadEngine {
           );
 
           // Upload to Worker
-          onProgress?.(`Uploading chunk ${chunkIndex + 1}/${totalChunks}`, Math.round(((chunkIndex + 0.5) / totalChunks) * 80));
-          const upRes = await this.apiClient.uploadChunk(uploadId, chunkIndex, encChunk);
+          onProgress?.(
+            `Uploading chunk ${chunkIndex + 1}/${totalChunks}`,
+            Math.round(((chunkIndex + 0.5) / totalChunks) * 80),
+          );
+          const upRes = await this.apiClient.uploadChunk(
+            uploadId,
+            chunkIndex,
+            encChunk,
+          );
           this.budgetGuard.record(1, 1);
 
           // Read-back verification
-          onProgress?.(`Verifying chunk ${chunkIndex + 1}/${totalChunks} read-back`, Math.round(((chunkIndex + 0.9) / totalChunks) * 80));
+          onProgress?.(
+            `Verifying chunk ${chunkIndex + 1}/${totalChunks} read-back`,
+            Math.round(((chunkIndex + 0.9) / totalChunks) * 80),
+          );
           const downloaded = await this.apiClient.downloadChunk(upRes.fileId);
           const decrypted = await decryptChunk(
             fileKey,
@@ -240,8 +282,14 @@ export class BulkUploadEngine {
             downloaded,
           );
 
-          const decHash = crypto.createHash("sha256").update(decrypted).digest("hex");
-          const plainHash = crypto.createHash("sha256").update(plainChunk).digest("hex");
+          const decHash = crypto
+            .createHash("sha256")
+            .update(decrypted)
+            .digest("hex");
+          const plainHash = crypto
+            .createHash("sha256")
+            .update(plainChunk)
+            .digest("hex");
 
           if (decHash !== plainHash) {
             throw new Error(`Read-back hash mismatch on chunk ${chunkIndex}!`);
@@ -257,7 +305,10 @@ export class BulkUploadEngine {
           job.uploadedChunks.push(chunkIndex);
           this.stateManager.setJob(relPath, job);
         } else {
-          onProgress?.(`Chunk ${chunkIndex + 1}/${totalChunks} already confirmed`, Math.round((chunkIndex / totalChunks) * 80));
+          onProgress?.(
+            `Chunk ${chunkIndex + 1}/${totalChunks} already confirmed`,
+            Math.round((chunkIndex / totalChunks) * 80),
+          );
         }
 
         chunkIndex++;
@@ -271,13 +322,23 @@ export class BulkUploadEngine {
 
     // Detect file changed during upload
     const statAfter = fs.statSync(filePath);
-    if (statAfter.size !== statBefore.size || statAfter.mtimeMs !== statBefore.mtimeMs) {
-      throw new Error(`File modified on disk during upload (mtime/size mismatch)`);
+    if (
+      statAfter.size !== statBefore.size ||
+      statAfter.mtimeMs !== statBefore.mtimeMs
+    ) {
+      throw new Error(
+        `File modified on disk during upload (mtime/size mismatch)`,
+      );
     }
 
     // Dedupe by hash check
-    if (calculatedSha256 && this.existingHashes.has(calculatedSha256.toLowerCase())) {
-      const existingId = this.existingHashes.get(calculatedSha256.toLowerCase())!;
+    if (
+      calculatedSha256 &&
+      this.existingHashes.has(calculatedSha256.toLowerCase())
+    ) {
+      const existingId = this.existingHashes.get(
+        calculatedSha256.toLowerCase(),
+      )!;
       this.stateManager.removeJob(relPath);
       return {
         name: fileEntry.fileName,
@@ -308,14 +369,19 @@ export class BulkUploadEngine {
         previewStatus = "ready";
         job.previewChunks = previewResult.uploadedChunks;
         job.previewInfo = previewResult.previewInfo;
-        this.budgetGuard.record(previewResult.uploadedChunks.length, previewResult.uploadedChunks.length);
+        this.budgetGuard.record(
+          previewResult.uploadedChunks.length,
+          previewResult.uploadedChunks.length,
+        );
       } else {
         previewStatus = "failed";
       }
     }
 
     // Prepare Manifest
-    const parentId = fileEntry.parentId ? this.folderIdMap.get(fileEntry.parentId) || null : null;
+    const parentId = fileEntry.parentId
+      ? this.folderIdMap.get(fileEntry.parentId) || null
+      : null;
     const nowIso = new Date().toISOString();
 
     const manifest: ItemManifest = {
@@ -348,7 +414,12 @@ export class BulkUploadEngine {
 
     onProgress?.("Committing item to vault...", 95);
     const manifestKey = await deriveSubkey(this.masterKey, "manifest");
-    const encManifest = await encryptManifest(manifestKey, hexToBytes(itemIdHex), 1, manifest);
+    const encManifest = await encryptManifest(
+      manifestKey,
+      hexToBytes(itemIdHex),
+      1,
+      manifest,
+    );
 
     // Combine original chunks + preview chunks for D1 storage
     const allChunksForDb = [...chunkRecords];

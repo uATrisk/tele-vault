@@ -10,7 +10,8 @@ export interface FileEntry {
   mtimeMs: number;
   isFolder: boolean;
   parentId?: string | null;
-  status: "pending" | "uploading" | "verified" | "skipped" | "failed" | "ignored";
+  status:
+    "pending" | "uploading" | "verified" | "skipped" | "failed" | "ignored";
   error?: string;
   ignoredReason?: string;
   sha256?: string;
