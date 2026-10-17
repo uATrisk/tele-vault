@@ -3,15 +3,21 @@ const PLAN_STORAGE_KEY = "televault_cf_plan";
 
 export const PLAN_CONFIGS: Record<
   CloudflarePlan,
-  { dailyRequestLimit: number; pauseRatio: number }
+  {
+    dailyRequestLimit: number;
+    dailyWritesLimit: number;
+    pauseRatio: number;
+  }
 > = {
   free: {
     dailyRequestLimit: 100_000,
-    pauseRatio: 0.85, // 85% safety threshold (85,000 requests / day hard limit)
+    dailyWritesLimit: 100_000,
+    pauseRatio: 0.85, // 85% safety threshold (85,000 requests/writes hard limit)
   },
   paid: {
     dailyRequestLimit: 1_000_000, // Safe daily pace (10M requests & 50M D1 writes / month included)
-    pauseRatio: 0.95, // 95% safety threshold (950,000 requests / day)
+    dailyWritesLimit: 1_666_666, // 50M D1 writes / 30 days
+    pauseRatio: 0.95, // 95% safety threshold
   },
 };
 
@@ -21,6 +27,8 @@ export interface BudgetStatus {
   plan: CloudflarePlan;
   requestsUsed: number;
   requestLimit: number;
+  writesUsed: number;
+  writesLimit: number;
   percentageUsed: number;
   isPaused: boolean;
   nextResetIso: string;
@@ -49,6 +57,7 @@ export function getNextResetDate(): Date {
 }
 
 let inMemoryRequests = 0;
+let inMemoryWrites = 0;
 let inMemoryPlan: CloudflarePlan = "free";
 
 export class BudgetGuard {
@@ -79,7 +88,7 @@ export class BudgetGuard {
   public getUsedRequests(): number {
     try {
       if (typeof localStorage !== "undefined") {
-        const key = getTodayUtcKey();
+        const key = getTodayUtcKey() + "_req";
         const val = localStorage.getItem(key);
         if (val) return parseInt(val, 10);
       }
@@ -89,12 +98,32 @@ export class BudgetGuard {
     }
   }
 
-  public recordRequest(count = 1): BudgetStatus {
+  public getUsedWrites(): number {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const key = getTodayUtcKey() + "_writes";
+        const val = localStorage.getItem(key);
+        if (val) return parseInt(val, 10);
+      }
+      return inMemoryWrites;
+    } catch {
+      return inMemoryWrites;
+    }
+  }
+
+  public record(requests = 1, writes = 0): BudgetStatus {
+    return this.recordRequest(requests, writes);
+  }
+
+  public recordRequest(count = 1, writes = 0): BudgetStatus {
     try {
       inMemoryRequests += count;
+      inMemoryWrites += writes;
       if (typeof localStorage !== "undefined") {
-        const key = getTodayUtcKey();
-        localStorage.setItem(key, String(inMemoryRequests));
+        const reqKey = getTodayUtcKey() + "_req";
+        const writeKey = getTodayUtcKey() + "_writes";
+        localStorage.setItem(reqKey, String(inMemoryRequests));
+        localStorage.setItem(writeKey, String(inMemoryWrites));
       }
       const status = this.getStatus();
       this.notify(status);
@@ -107,18 +136,24 @@ export class BudgetGuard {
   public getStatus(): BudgetStatus {
     const plan = this.getPlan();
     const config = PLAN_CONFIGS[plan];
-    const used = this.getUsedRequests();
-    const pct = Math.min(
-      100,
-      Math.round((used / config.dailyRequestLimit) * 100),
-    );
-    const isPaused = used >= config.dailyRequestLimit * config.pauseRatio;
+    const reqUsed = this.getUsedRequests();
+    const writesUsed = this.getUsedWrites();
+
+    const reqPct = (reqUsed / config.dailyRequestLimit) * 100;
+    const writePct = (writesUsed / config.dailyWritesLimit) * 100;
+    const pct = Math.min(100, Math.round(Math.max(reqPct, writePct)));
+
+    const isPaused =
+      reqUsed >= config.dailyRequestLimit * config.pauseRatio ||
+      writesUsed >= config.dailyWritesLimit * config.pauseRatio;
     const nextReset = getNextResetDate();
 
     return {
       plan,
-      requestsUsed: used,
+      requestsUsed: reqUsed,
       requestLimit: config.dailyRequestLimit,
+      writesUsed,
+      writesLimit: config.dailyWritesLimit,
       percentageUsed: pct,
       isPaused,
       nextResetIso: nextReset.toISOString(),

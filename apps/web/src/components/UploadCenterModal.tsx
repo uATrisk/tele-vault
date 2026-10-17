@@ -298,10 +298,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
               </div>
 
               {/* Daily Cloudflare Budget Meter */}
-              <div className="flex items-center gap-2.5">
+              <div
+                className="flex items-center gap-2.5"
+                title={`${budget.requestsUsed.toLocaleString()} / ${budget.requestLimit.toLocaleString()} requests · ${budget.writesUsed.toLocaleString()} / ${budget.writesLimit.toLocaleString()} D1 writes`}
+              >
                 <span className="text-text-secondary font-medium">
-                  Daily Budget: {budget.requestsUsed.toLocaleString()} /{" "}
-                  {budget.requestLimit.toLocaleString()} (
+                  Daily Budget: {budget.writesUsed.toLocaleString()} /{" "}
+                  {budget.writesLimit.toLocaleString()} writes (
                   {budget.percentageUsed}%)
                 </span>
                 <div className="w-20 h-2 bg-divider/40 rounded-full overflow-hidden">

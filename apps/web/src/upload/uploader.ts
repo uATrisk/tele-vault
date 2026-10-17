@@ -837,7 +837,7 @@ export class UploadManager {
               this.throttledNotify();
             },
           );
-          budgetGuard.recordRequest(1);
+          budgetGuard.record(1, 2);
         } catch (err: any) {
           retries++;
           if (err instanceof UploadNetworkError && err.isTemporary) {
@@ -973,7 +973,9 @@ export class UploadManager {
       chunkCount: totalChunks,
       uploadId: jobRecord.id,
     });
-    budgetGuard.recordRequest(1);
+    const commitWrites =
+      1 + 3 + (encryptedThumb.length > 0 ? 2 : 0) + confirmedChunks.length * 3;
+    budgetGuard.record(1, commitWrites);
 
     // 9. Read-Back Verification (Invariant I1 & Section 6.1)
     if (this.verifyAfterUpload && totalChunks > 0) {
@@ -1023,7 +1025,7 @@ export class UploadManager {
         bytesToHex(updatedEncryptedManifest),
         1,
       );
-      budgetGuard.recordRequest(1);
+      budgetGuard.record(1, 2);
     }
 
     // Clean up IndexedDB upload record

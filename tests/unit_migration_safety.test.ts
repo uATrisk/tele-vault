@@ -85,13 +85,27 @@ describe("Section 11.A: Unit & Property Tests", () => {
     it("respects free vs paid thresholds and pause ratios", () => {
       budgetGuard.setPlan("free");
       expect(budgetGuard.getStatus().requestLimit).toBe(100_000);
+      expect(budgetGuard.getStatus().writesLimit).toBe(100_000);
 
       budgetGuard.setPlan("paid");
       const paidStatus = budgetGuard.getStatus();
       expect(paidStatus.plan).toBe("paid");
       expect(paidStatus.requestLimit).toBe(1_000_000);
+      expect(paidStatus.writesLimit).toBe(1_666_666);
 
       budgetGuard.setPlan("free");
+    });
+
+    it("triggers pause when D1 writes reach safety threshold", () => {
+      budgetGuard.setPlan("free");
+      const initial = budgetGuard.getStatus();
+
+      // Record 85,000 writes with only 1,000 requests
+      budgetGuard.record(1_000, 85_000);
+      const status = budgetGuard.getStatus();
+      expect(status.writesUsed).toBe(initial.writesUsed + 85_000);
+      expect(status.isPaused).toBe(true);
+      expect(status.percentageUsed).toBeGreaterThanOrEqual(85);
     });
   });
 

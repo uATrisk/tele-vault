@@ -267,7 +267,8 @@ export class BulkUploadEngine {
             chunkIndex,
             encChunk,
           );
-          this.budgetGuard.record(1, 1);
+          // Chunk upload: 1 request, 2 D1 writes (pending_chunks row + PK index)
+          this.budgetGuard.record(1, 2);
 
           // Read-back verification
           onProgress?.(
@@ -372,7 +373,7 @@ export class BulkUploadEngine {
         job.previewInfo = previewResult.previewInfo;
         this.budgetGuard.record(
           previewResult.uploadedChunks.length,
-          previewResult.uploadedChunks.length,
+          previewResult.uploadedChunks.length * 2,
         );
       } else {
         previewStatus = "failed";
@@ -437,8 +438,10 @@ export class BulkUploadEngine {
       uploadId,
     });
 
-    // D1 writes: seq_counter(1) + item(1) + chunks(N) + delete pending(N)
-    this.budgetGuard.record(1, 2 + allChunksForDb.length * 2);
+    // Real measured D1 writes on commit:
+    // seq_counter (1) + items (3: row + PK id + UNIQUE seq) + chunks (2 * M) + delete pending (1 * M)
+    const commitWrites = 1 + 3 + allChunksForDb.length * 3;
+    this.budgetGuard.record(1, commitWrites);
 
     // Register hash in catalog
     if (calculatedSha256) {
