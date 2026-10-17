@@ -80,7 +80,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   ];
 
   const sidebarContent = (
-    <div className="flex flex-col h-full py-2 px-3 justify-between select-none">
+    <div className="flex flex-col h-full py-4 px-3 select-none">
       <div className="space-y-4">
         {/* Google Drive + New Floating Action Button (Desktop / Drawer) */}
         <div className="px-1 py-1">
@@ -152,80 +152,14 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
             );
           })}
         </nav>
-      </div>
 
-      {/* Storage Information */}
-      <div className="pt-4 border-t border-divider/40 px-3 space-y-2">
-        <div className="flex items-center gap-3 text-text-secondary">
-          <Icon name="cloud" size={20} className="shrink-0" />
-          <span className="text-sm font-medium inline md:hidden lg:inline">
-            Storage
-          </span>
-        </div>
-        <div className="block md:hidden lg:block space-y-1.5">
-          <div className="w-full h-1 bg-divider rounded-full overflow-hidden">
-            <div className="h-full bg-accent rounded-full w-1/4 animate-pulse" />
+        {/* Storage Information: small calm text, no fake bar, hidden when 0 */}
+        {usedBytes > 0 && (
+          <div className="pt-3 border-t border-divider/30 px-3">
+            <div className="text-xs text-text-secondary font-medium">
+              {formatBytes(usedBytes)} stored
+            </div>
           </div>
-          <div className="text-xs text-text-secondary font-medium">
-            {formatBytes(usedBytes)} used of ∞
-          </div>
-          <div className="text-[11px] text-text-secondary/70 leading-tight">
-            Stored in your private Telegram channel
-          </div>
-        </div>
-      </div>
-
-      {/* Migration Tools (Section 6 & 7) */}
-      <div className="pt-3 border-t border-divider/40 px-3 space-y-1">
-        <div className="text-[11px] font-semibold tracking-wider text-text-secondary uppercase px-1 pb-1 inline md:hidden lg:inline">
-          Migration Tools
-        </div>
-        {onOpenUploadCenter && (
-          <button
-            type="button"
-            onClick={onOpenUploadCenter}
-            className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
-            title="Upload Center"
-          >
-            <Icon name="upload" size={18} className="shrink-0 text-accent" />
-            <span className="truncate inline md:hidden lg:inline">
-              Upload Center
-            </span>
-          </button>
-        )}
-        {onOpenCheckFiles && (
-          <button
-            type="button"
-            onClick={onOpenCheckFiles}
-            className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
-            title="Check my files"
-          >
-            <Icon
-              name="check_circle"
-              size={18}
-              className="shrink-0 text-emerald-500"
-            />
-            <span className="truncate inline md:hidden lg:inline">
-              Check my files
-            </span>
-          </button>
-        )}
-        {onOpenReadyToWipe && (
-          <button
-            type="button"
-            onClick={onOpenReadyToWipe}
-            className="flex items-center gap-3 w-full px-2 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer text-left"
-            title="Ready to wipe?"
-          >
-            <Icon
-              name="security"
-              size={18}
-              className="shrink-0 text-amber-500"
-            />
-            <span className="truncate inline md:hidden lg:inline">
-              Ready to wipe?
-            </span>
-          </button>
         )}
       </div>
 

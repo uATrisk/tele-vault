@@ -1136,8 +1136,6 @@ export const App: React.FC = () => {
         onThemeChange={setTheme}
         onToggleSidebar={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
         onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
-        onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
-        onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
       />
 
       {/* 2. Middle Body: Sidebar + Main Panel + Details Panel */}
@@ -1153,9 +1151,6 @@ export const App: React.FC = () => {
           usedBytes={usedBytes}
           isOpenMobile={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
-          onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
-          onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
-          onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
         />
 
         {/* Main Panel with 16px right/bottom margin (plus mobile bottom padding for nav bar) */}
@@ -1356,6 +1351,9 @@ export const App: React.FC = () => {
             }}
             theme={theme}
             onSetTheme={setTheme}
+            onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
+            onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
+            latestCheckResult={latestCheckResult}
           />
         </React.Suspense>
       )}
@@ -1492,21 +1490,7 @@ export const App: React.FC = () => {
           <UploadCenterModal
             isOpen={isUploadCenterOpen}
             onClose={() => setIsUploadCenterOpen(false)}
-            items={uploadQueue}
-            onRetryItem={(id) => uploadManager.retryItem(id)}
-            onCancelItem={(id) => uploadManager.cancel(id)}
-            onPauseAll={() => uploadManager.pauseAll()}
-            onResumeAll={() => uploadManager.resumeAll()}
-            isPaused={uploadManager.isPaused}
-            onExportCsv={() => uploadManager.exportUploadLogCsv()}
-            onOpenCheckFiles={() => {
-              setIsUploadCenterOpen(false);
-              setIsCheckFilesOpen(true);
-            }}
-            onOpenReadyToWipe={() => {
-              setIsUploadCenterOpen(false);
-              setIsReadyToWipeOpen(true);
-            }}
+            onUploadFiles={() => fileInputRef.current?.click()}
           />
         )}
         {isCheckFilesOpen && (

@@ -123,6 +123,11 @@ export class UploadManager {
     rev?: number,
   ) => void;
   private notifyTimeout: any = null;
+
+  public _setTestQueue(items: UploadQueueItem[]) {
+    this.queue = items;
+    this.notify();
+  }
   private lastNotifyTime = 0;
   private junkFilterEnabled = true;
   private verifyAfterUpload = true; // Section 6.1 (On by default)
@@ -1050,3 +1055,7 @@ export class UploadManager {
 }
 
 export const uploadManager = new UploadManager();
+
+if (typeof window !== "undefined") {
+  (window as any).__uploadManager = uploadManager;
+}

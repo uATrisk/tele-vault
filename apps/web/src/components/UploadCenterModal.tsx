@@ -1,4 +1,4 @@
-// Upload Center Modal & Control Hub (Section 10)
+// Upload Center Modal & Control Hub (Minimal & Calm UI)
 
 import React, { useState, useEffect } from "react";
 import { Icon } from "./ui/Icon";
@@ -23,13 +23,7 @@ import { formatBytes } from "../utils/folderTree";
 interface UploadCenterModalProps {
   isOpen: boolean;
   onClose: () => void;
-  items?: UploadQueueItem[];
-  onRetryItem?: (id: string) => void;
-  onCancelItem?: (id: string) => void;
-  onPauseAll?: () => void;
-  onResumeAll?: () => void;
-  isPaused?: boolean;
-  onExportCsv?: () => void;
+  onUploadFiles?: () => void;
   onOpenCheckFiles?: () => void;
   onOpenReadyToWipe?: () => void;
 }
@@ -37,8 +31,7 @@ interface UploadCenterModalProps {
 export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   isOpen,
   onClose,
-  onOpenCheckFiles,
-  onOpenReadyToWipe,
+  onUploadFiles,
 }) => {
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const [budget, setBudget] = useState<BudgetStatus>(budgetGuard.getStatus());
@@ -135,6 +128,8 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const isQueueEmpty = queue.length === 0;
+
   return (
     <DialogRoot
       open={isOpen}
@@ -142,403 +137,354 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     >
       <DialogPortal>
         <DialogOverlay />
-        <DialogContent className="max-w-4xl max-h-[92vh] flex flex-col p-6 overflow-hidden">
+        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col p-6 overflow-hidden">
+          {/* Header: Clean title, no duplicate migration tool buttons */}
           <DialogHeader className="shrink-0 pb-3 border-b border-divider/20">
-            <DialogTitle className="text-xl font-semibold text-text-primary flex items-center justify-between">
+            <DialogTitle className="text-lg font-semibold text-text-primary flex items-center justify-between">
               <span className="flex items-center gap-2.5">
-                <Icon name="upload" size={24} className="text-accent" />
+                <Icon name="upload" size={22} className="text-accent" />
                 Upload Center
               </span>
-              <div className="flex items-center gap-2 text-xs">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onOpenCheckFiles}
-                  className="h-8"
-                >
-                  <Icon
-                    name="check_circle"
-                    size={15}
-                    className="mr-1.5 text-emerald-500"
-                  />
-                  Check my files
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onOpenReadyToWipe}
-                  className="h-8 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
-                >
-                  <Icon name="verified" size={15} className="mr-1.5" />
-                  Ready to wipe
-                </Button>
-              </div>
             </DialogTitle>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto py-4 space-y-4">
-            {/* Top Counters Hub */}
-            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center select-none">
-              <button
-                type="button"
-                onClick={() => setFilter("verified")}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
-                  filter === "verified"
-                    ? "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-divider/20 bg-surface text-text-secondary"
-                }`}
-              >
-                <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                  {verifiedCount}
+            {isQueueEmpty ? (
+              /* Problem 8: Empty state drop zone / upload button instead of "No items matching current view" */
+              <div className="flex flex-col items-center justify-center py-12 px-6 text-center border-2 border-dashed border-divider/40 rounded-2xl bg-surface-secondary/20 space-y-3">
+                <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent">
+                  <Icon name="upload" size={26} />
                 </div>
-                <div className="text-xs font-medium">Verified</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFilter("uploading")}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
-                  filter === "uploading"
-                    ? "border-blue-500 bg-blue-500/10 text-blue-700 dark:text-blue-300"
-                    : "border-divider/20 bg-surface text-text-secondary"
-                }`}
-              >
-                <div className="text-lg font-bold text-blue-600 dark:text-blue-400">
-                  {uploadingCount}
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-text-primary">
+                    No active uploads
+                  </div>
+                  <div className="text-xs text-text-secondary max-w-xs leading-relaxed">
+                    Drag and drop photos, videos, or folders here, or click
+                    below to select files from your computer.
+                  </div>
                 </div>
-                <div className="text-xs font-medium">Uploading</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFilter("paused")}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
-                  filter === "paused"
-                    ? "border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                    : "border-divider/20 bg-surface text-text-secondary"
-                }`}
-              >
-                <div className="text-lg font-bold text-amber-600 dark:text-amber-400">
-                  {waitingCount}
-                </div>
-                <div className="text-xs font-medium">Waiting</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFilter("failed")}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
-                  filter === "failed"
-                    ? "border-red-500 bg-red-500/10 text-red-700 dark:text-red-300"
-                    : "border-divider/20 bg-surface text-text-secondary"
-                }`}
-              >
-                <div className="text-lg font-bold text-red-600 dark:text-red-400">
-                  {failedCount}
-                </div>
-                <div className="text-xs font-medium">Failed</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFilter("skipped")}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
-                  filter === "skipped"
-                    ? "border-gray-500 bg-gray-500/10 text-text-primary"
-                    : "border-divider/20 bg-surface text-text-secondary"
-                }`}
-              >
-                <div className="text-lg font-bold text-text-primary">
-                  {skippedCount}
-                </div>
-                <div className="text-xs font-medium">Skipped</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFilter("ignored")}
-                className={`p-2.5 rounded-xl border text-left transition-all ${
-                  filter === "ignored"
-                    ? "border-amber-500 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                    : "border-divider/20 bg-surface text-text-secondary"
-                }`}
-              >
-                <div className="text-lg font-bold text-amber-600 dark:text-amber-400">
-                  {ignoredCount}
-                </div>
-                <div className="text-xs font-medium">Ignored</div>
-              </button>
-            </div>
-
-            {/* Stats Bar (Speed, ETA, Free-tier Daily Budget) */}
-            <div className="bg-surface-secondary/50 rounded-xl p-3.5 border border-divider/20 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-4 text-text-secondary font-medium">
-                <span>
-                  Total Size:{" "}
-                  <strong className="text-text-primary">
-                    {formatBytes(totalBytes)}
-                  </strong>
-                </span>
-                {currentSpeed > 0 && (
-                  <span>
-                    Speed:{" "}
-                    <strong className="text-text-primary">
-                      {formatBytes(currentSpeed)}/s
-                    </strong>
-                  </span>
-                )}
-                {activeEta !== undefined && activeEta > 0 && (
-                  <span>
-                    ETA:{" "}
-                    <strong className="text-text-primary">
-                      {Math.floor(activeEta / 60)}m {activeEta % 60}s
-                    </strong>
-                  </span>
-                )}
-              </div>
-
-              {/* Daily Cloudflare Budget Meter */}
-              <div
-                className="flex items-center gap-2.5"
-                title={`${budget.requestsUsed.toLocaleString()} / ${budget.requestLimit.toLocaleString()} requests · ${budget.writesUsed.toLocaleString()} / ${budget.writesLimit.toLocaleString()} D1 writes`}
-              >
-                <span className="text-text-secondary font-medium">
-                  Daily Budget: {budget.writesUsed.toLocaleString()} /{" "}
-                  {budget.writesLimit.toLocaleString()} writes (
-                  {budget.percentageUsed}%)
-                </span>
-                <div className="w-20 h-2 bg-divider/40 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full ${
-                      budget.isPaused ||
-                      budget.percentageUsed >=
-                        (budget.plan === "paid" ? 95 : 85)
-                        ? "bg-red-500"
-                        : budget.percentageUsed > 70
-                          ? "bg-amber-500"
-                          : "bg-emerald-500"
-                    }`}
-                    style={{
-                      width: `${Math.min(100, budget.percentageUsed)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Action Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => uploadManager.pauseAll()}
-                  className="h-8 text-xs"
-                >
-                  <Icon name="pause" size={14} className="mr-1" />
-                  Pause all
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => uploadManager.resumeAll()}
-                  className="h-8 text-xs"
-                >
-                  <Icon name="play_arrow" size={14} className="mr-1" />
-                  Resume
-                </Button>
-                {failedCount > 0 && (
+                {onUploadFiles && (
                   <Button
                     size="sm"
-                    variant="outline"
-                    onClick={() => uploadManager.retryFailed()}
-                    className="h-8 text-xs text-red-500 border-red-500/30"
+                    onClick={() => {
+                      onClose();
+                      onUploadFiles();
+                    }}
+                    className="mt-2 px-5 font-medium rounded-full cursor-pointer shadow-xs"
                   >
-                    <Icon name="refresh" size={14} className="mr-1" />
-                    Retry failed
+                    Upload files
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="text"
-                  onClick={() => uploadManager.clearFinished()}
-                  className="h-8 text-xs text-text-secondary"
-                >
-                  Clear finished
-                </Button>
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFilter("all")}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
-                    filter === "all"
-                      ? "bg-text-primary text-surface"
-                      : "bg-surface-secondary text-text-secondary"
-                  }`}
-                >
-                  All ({queue.length})
-                </button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleExportReport}
-                  className="h-8 text-xs"
-                >
-                  <Icon name="download" size={14} className="mr-1" />
-                  Export report
-                </Button>
-              </div>
-            </div>
-
-            {/* Per-File List */}
-            <div className="border border-divider/20 rounded-xl divide-y divide-divider/15 overflow-hidden text-xs">
-              {filteredQueue.length === 0 ? (
-                <div className="p-8 text-center text-text-secondary">
-                  No items matching current view.
-                </div>
-              ) : (
-                filteredQueue.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3 flex items-center justify-between gap-3 hover:bg-hover/50 transition-colors"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div
-                        className="font-medium text-text-primary truncate"
-                        title={item.name}
-                      >
-                        {item.name}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-text-secondary">
-                        <span>{formatBytes(item.size)}</span>
-                        {item.totalChunks ? (
-                          <span>
-                            {item.uploadedChunks || 0}/{item.totalChunks} chunks
-                          </span>
-                        ) : null}
-                        {item.error && (
-                          <span className="text-red-500 font-medium">
-                            {item.error}
-                          </span>
-                        )}
-                        {item.ignoredReason && (
-                          <span className="text-amber-500 font-medium">
-                            {item.ignoredReason}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Progress & Status Badge */}
-                    <div className="shrink-0 flex items-center gap-2">
-                      {item.status === "uploading" ||
-                      item.status === "committing" ||
-                      item.status === "verifying" ? (
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[11px] text-text-secondary">
-                            {item.progress}%
-                          </span>
-                          <div className="w-16 h-1.5 bg-divider/40 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-accent transition-all duration-150"
-                              style={{ width: `${item.progress}%` }}
-                            />
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {/* Preview Status Badge with Retry */}
-                      {item.previewStatus === "ready" && (
-                        <span
-                          data-testid={`preview-status-${item.id}`}
-                          className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-[11px]"
-                        >
-                          Preview ready
+            ) : (
+              <>
+                {/* Problem 4: Simple progress line instead of 6 big stat cards */}
+                <div className="p-3.5 rounded-xl bg-surface-secondary/40 border border-divider/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-text-primary font-medium">
+                    {uploadingCount > 0 ? (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
+                        <span>
+                          Uploading {verifiedCount + failedCount + 1} of{" "}
+                          {queue.length} • {verifiedCount} verified
                         </span>
-                      )}
-                      {item.previewStatus === "missing" && (
-                        <span
-                          data-testid={`preview-status-${item.id}`}
-                          className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-[11px] flex items-center gap-1"
-                        >
-                          <span>Preview missing</span>
-                          <button
-                            type="button"
-                            data-testid={`retry-preview-${item.id}`}
-                            onClick={() => uploadManager.retryPreview(item.id)}
-                            className="underline font-semibold hover:text-amber-700 dark:hover:text-amber-300 ml-1"
-                          >
-                            Retry
-                          </button>
+                      </>
+                    ) : failedCount > 0 ? (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                        <span>
+                          {verifiedCount} of {queue.length} verified
                         </span>
-                      )}
-                      {item.previewStatus === "failed" && (
-                        <span
-                          data-testid={`preview-status-${item.id}`}
-                          className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-[11px] flex items-center gap-1"
-                        >
-                          <span>Preview failed</span>
-                          <button
-                            type="button"
-                            data-testid={`retry-preview-${item.id}`}
-                            onClick={() => uploadManager.retryPreview(item.id)}
-                            className="underline font-semibold hover:text-red-700 dark:hover:text-red-300 ml-1"
-                          >
-                            Retry
-                          </button>
-                        </span>
-                      )}
-
-                      {item.status === "verified" && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
-                          Verified
-                        </span>
-                      )}
-                      {item.status === "skipped" && (
-                        <span className="px-2 py-0.5 rounded-md bg-gray-500/10 text-text-secondary font-medium">
-                          Skipped
-                        </span>
-                      )}
-                      {item.status === "ignored" && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">
-                          Ignored
-                        </span>
-                      )}
-                      {item.status === "failed" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-[11px] text-red-500 border-red-500/30"
-                          onClick={() => uploadManager.resume(item.id)}
-                        >
-                          Retry
-                        </Button>
-                      )}
-                      {item.status === "paused" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-[11px]"
-                          onClick={() => uploadManager.resume(item.id)}
-                        >
-                          Resume
-                        </Button>
-                      )}
-                    </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                        <span>All {queue.length} files verified</span>
+                      </>
+                    )}
+                    {totalBytes > 0 && uploadingCount > 0 && (
+                      <span className="text-text-secondary font-normal">
+                        ({formatBytes(uploadedBytes)} of{" "}
+                        {formatBytes(totalBytes)})
+                      </span>
+                    )}
+                    {currentSpeed > 0 && (
+                      <span className="text-text-secondary font-normal">
+                        • {formatBytes(currentSpeed)}/s
+                      </span>
+                    )}
+                    {activeEta !== undefined && activeEta > 0 && (
+                      <span className="text-text-secondary font-normal">
+                        • {Math.floor(activeEta / 60)}m {activeEta % 60}s left
+                      </span>
+                    )}
                   </div>
-                ))
-              )}
-            </div>
+
+                  {/* Problem 4: Show Failed only when at least 1 failure, in red, with retry button */}
+                  {failedCount > 0 && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-red-500 font-semibold flex items-center gap-1">
+                        <Icon name="error" size={14} />
+                        {failedCount} failed
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => uploadManager.retryFailed()}
+                        className="h-7 text-xs text-red-500 border-red-500/30 hover:bg-red-500/10 cursor-pointer"
+                      >
+                        Retry failed
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Plain sentence explanations for skipped / ignored if present */}
+                {(skippedCount > 0 || ignoredCount > 0) && (
+                  <div className="space-y-1 px-1 text-[11px] text-text-secondary">
+                    {skippedCount > 0 && (
+                      <div>
+                        Skipped ({skippedCount}): Already safely stored in your
+                        vault.
+                      </div>
+                    )}
+                    {ignoredCount > 0 && (
+                      <div>
+                        Ignored ({ignoredCount}): System temporary or
+                        unsupported file.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Problem 7: Daily Budget - Show only when above 70%, in plain words */}
+                {budget.percentageUsed >= 70 && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
+                    <Icon name="info" size={16} className="shrink-0" />
+                    <span>
+                      {budget.isPaused
+                        ? "Daily limit reached — uploads will continue automatically at 5:30 AM"
+                        : "Daily limit almost reached — uploads will continue automatically at 5:30 AM"}
+                    </span>
+                  </div>
+                )}
+
+                {/* Problem 6: Action toolbar only shown when uploads exist */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => uploadManager.pauseAll()}
+                      className="h-8 text-xs cursor-pointer"
+                    >
+                      <Icon name="pause" size={14} className="mr-1" />
+                      Pause all
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => uploadManager.resumeAll()}
+                      className="h-8 text-xs cursor-pointer"
+                    >
+                      <Icon name="play_arrow" size={14} className="mr-1" />
+                      Resume
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="text"
+                      onClick={() => uploadManager.clearFinished()}
+                      className="h-8 text-xs text-text-secondary cursor-pointer"
+                    >
+                      Clear finished
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {failedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFilter(filter === "failed" ? "all" : "failed")
+                        }
+                        className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                          filter === "failed"
+                            ? "bg-red-500 text-white"
+                            : "bg-surface-secondary text-text-secondary hover:text-text-primary"
+                        }`}
+                      >
+                        Failed ({failedCount})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setFilter("all")}
+                      className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                        filter === "all"
+                          ? "bg-text-primary text-surface"
+                          : "bg-surface-secondary text-text-secondary hover:text-text-primary"
+                      }`}
+                    >
+                      All ({queue.length})
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleExportReport}
+                      className="h-8 text-xs cursor-pointer"
+                    >
+                      <Icon name="download" size={14} className="mr-1" />
+                      Export report
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Per-File List */}
+                <div className="border border-divider/20 rounded-xl divide-y divide-divider/15 overflow-hidden text-xs">
+                  {filteredQueue.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 flex items-center justify-between gap-3 hover:bg-hover/50 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div
+                          className="font-medium text-text-primary truncate"
+                          title={item.name}
+                        >
+                          {item.name}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-text-secondary">
+                          <span>{formatBytes(item.size)}</span>
+                          {item.totalChunks ? (
+                            <span>
+                              {item.uploadedChunks || 0}/{item.totalChunks}{" "}
+                              chunks
+                            </span>
+                          ) : null}
+                          {item.error && (
+                            <span className="text-red-500 font-medium">
+                              {item.error}
+                            </span>
+                          )}
+                          {item.ignoredReason && (
+                            <span className="text-amber-500 font-medium">
+                              {item.ignoredReason}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Progress & Status Badges */}
+                      <div className="shrink-0 flex items-center gap-2">
+                        {item.status === "uploading" ||
+                        item.status === "committing" ||
+                        item.status === "verifying" ? (
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-text-secondary">
+                              {item.progress}%
+                            </span>
+                            <div className="w-16 h-1.5 bg-divider/40 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-accent transition-all duration-150"
+                                style={{ width: `${item.progress}%` }}
+                              />
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {/* Preview Status Badge with Retry */}
+                        {item.previewStatus === "ready" && (
+                          <span
+                            data-testid={`preview-status-${item.id}`}
+                            className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-[11px]"
+                          >
+                            Preview ready
+                          </span>
+                        )}
+                        {item.previewStatus === "missing" && (
+                          <span
+                            data-testid={`preview-status-${item.id}`}
+                            className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-[11px] flex items-center gap-1"
+                          >
+                            <span>Preview missing</span>
+                            <button
+                              type="button"
+                              data-testid={`retry-preview-${item.id}`}
+                              onClick={() =>
+                                uploadManager.retryPreview(item.id)
+                              }
+                              className="underline font-semibold hover:text-amber-700 dark:hover:text-amber-300 ml-1 cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                          </span>
+                        )}
+                        {item.previewStatus === "failed" && (
+                          <span
+                            data-testid={`preview-status-${item.id}`}
+                            className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-[11px] flex items-center gap-1"
+                          >
+                            <span>Preview failed</span>
+                            <button
+                              type="button"
+                              data-testid={`retry-preview-${item.id}`}
+                              onClick={() =>
+                                uploadManager.retryPreview(item.id)
+                              }
+                              className="underline font-semibold hover:text-red-700 dark:hover:text-red-300 ml-1 cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                          </span>
+                        )}
+
+                        {item.status === "verified" && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
+                            Verified
+                          </span>
+                        )}
+                        {item.status === "skipped" && (
+                          <span className="px-2 py-0.5 rounded-md bg-gray-500/10 text-text-secondary font-medium">
+                            Skipped
+                          </span>
+                        )}
+                        {item.status === "ignored" && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">
+                            Ignored
+                          </span>
+                        )}
+                        {item.status === "failed" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[11px] text-red-500 border-red-500/30 cursor-pointer"
+                            onClick={() => uploadManager.resume(item.id)}
+                          >
+                            Retry
+                          </Button>
+                        )}
+                        {item.status === "paused" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[11px] cursor-pointer"
+                            onClick={() => uploadManager.resume(item.id)}
+                          >
+                            Resume
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
-          <DialogFooter className="shrink-0 pt-3 border-t border-divider/20 flex items-center justify-between">
-            <div className="text-xs text-text-secondary font-medium">
-              Invariants I1-I4: Zero silent drops. State persisted in IndexedDB
-              &amp; D1.
-            </div>
-            <Button variant="text" onClick={onClose}>
+          {/* Problem 5: Removed developer footer text */}
+          <DialogFooter className="shrink-0 pt-3 border-t border-divider/20 flex items-center justify-end">
+            <Button variant="text" onClick={onClose} className="cursor-pointer">
               Close
             </Button>
           </DialogFooter>

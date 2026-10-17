@@ -99,7 +99,7 @@ test.describe("Section 11.F: Previews & Lightbox Suite", () => {
     await expect(modal.locator("text=Upload Center")).toBeVisible();
 
     // Check preview filter/indicators in Upload Center
-    await expect(modal.locator("text=Verified").first()).toBeVisible();
+    await expect(modal.locator("text=No active uploads").first()).toBeVisible();
 
     // Close modal
     await page.keyboard.press("Escape");

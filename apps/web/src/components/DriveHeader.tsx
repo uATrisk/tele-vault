@@ -320,22 +320,11 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
           <Tooltip text="Upload Center">
             <IconButton
               aria-label="Upload Center"
+              title="Upload Center"
               onClick={onOpenUploadCenter}
               className="hidden sm:inline-flex text-accent"
             >
               <Icon name="upload" size={20} />
-            </IconButton>
-          </Tooltip>
-        )}
-
-        {onOpenReadyToWipe && (
-          <Tooltip text="Ready to Wipe Checklist">
-            <IconButton
-              aria-label="Ready to Wipe Checklist"
-              onClick={onOpenReadyToWipe}
-              className="hidden sm:inline-flex text-amber-500"
-            >
-              <Icon name="security" size={20} />
             </IconButton>
           </Tooltip>
         )}
@@ -436,40 +425,6 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     <Icon name="upload" size={20} />
                   </span>
                   <span>Upload Center</span>
-                </button>
-              )}
-
-              {onOpenCheckFiles && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsAccountMenuOpen(false);
-                    onOpenCheckFiles();
-                  }}
-                  className="w-full h-11 px-3.5 rounded-xl flex items-center gap-3.5 text-[14px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left"
-                >
-                  <span className="text-emerald-500 shrink-0">
-                    <Icon name="check_circle" size={20} />
-                  </span>
-                  <span>Check my files</span>
-                </button>
-              )}
-
-              {onOpenReadyToWipe && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsAccountMenuOpen(false);
-                    onOpenReadyToWipe();
-                  }}
-                  className="w-full h-11 px-3.5 rounded-xl flex items-center gap-3.5 text-[14px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left"
-                >
-                  <span className="text-amber-500 shrink-0">
-                    <Icon name="security" size={20} />
-                  </span>
-                  <span>Ready to wipe phone?</span>
                 </button>
               )}
 

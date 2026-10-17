@@ -25,6 +25,9 @@ import {
   CryptoSelfTestResult,
 } from "../utils/integrity";
 import { budgetGuard, CloudflarePlan } from "../utils/budgetGuard";
+import { snapshotRehearsalManager } from "../utils/snapshotRehearsal";
+import { recoveryFileManager } from "../utils/recoveryFile";
+import { sampleDownloadTestManager } from "../utils/sampleDownloadTest";
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -39,9 +42,13 @@ interface SettingsModalProps {
   onVaultUpdated: (newHeader: VaultHeader) => void;
   theme?: "light" | "dark" | "system";
   onSetTheme?: (theme: "light" | "dark" | "system") => void;
+  onOpenCheckFiles?: () => void;
+  onOpenReadyToWipe?: () => void;
+  latestCheckResult?: any;
 }
 
-type SettingsTab = "general" | "doctor" | "storage" | "passphrase";
+type SettingsTab =
+  "general" | "wipe_check" | "doctor" | "storage" | "passphrase";
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   header,
@@ -56,6 +63,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onVaultUpdated,
   theme = "system",
   onSetTheme,
+  onOpenCheckFiles,
+  onOpenReadyToWipe,
+  latestCheckResult,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
 
@@ -366,8 +376,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const rehearsal = snapshotRehearsalManager.getLastRehearsal();
+  const sampleTest = sampleDownloadTestManager.getLastTestResult();
+  const lastRecoveryDownload = recoveryFileManager.getLastDownloadTime();
+
+  const lastUploadTime =
+    allItems && allItems.length > 0
+      ? Math.max(
+          ...allItems.map((i) =>
+            i.uploadedAt ? new Date(i.uploadedAt).getTime() : 0,
+          ),
+        )
+      : 0;
+
+  const check1Passed = Boolean(
+    latestCheckResult &&
+    latestCheckResult.items &&
+    latestCheckResult.items.length > 0 &&
+    latestCheckResult.items.every((r: any) => r.status === "verified"),
+  );
+  const check2Passed = Boolean(
+    rehearsal &&
+    rehearsal.passed &&
+    (rehearsal.timestamp
+      ? new Date(rehearsal.timestamp).getTime() >= lastUploadTime
+      : false),
+  );
+  const check3Passed = Boolean(
+    lastRecoveryDownload && lastRecoveryDownload >= lastUploadTime,
+  );
+  const check5Passed = Boolean(
+    sampleTest &&
+    sampleTest.passed &&
+    sampleTest.testedItems &&
+    sampleTest.testedItems.length > 0 &&
+    (sampleTest.timestamp
+      ? new Date(sampleTest.timestamp).getTime() >= lastUploadTime
+      : false),
+  );
+
+  const hasFiles = Boolean(allItems && allItems.length > 0);
+  const isWipeReady =
+    hasFiles && check1Passed && check2Passed && check3Passed && check5Passed;
+
   const navItems: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
     { id: "general", label: "General & Security", icon: "tune" },
+    {
+      id: "wipe_check",
+      label: "Before resetting your phone",
+      icon: "security",
+    },
     { id: "doctor", label: "Telegram Health", icon: "shield" },
     { id: "storage", label: "Storage & Backup", icon: "cloud_done" },
     { id: "passphrase", label: "Change Passphrase", icon: "lock" },
@@ -582,6 +640,134 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
               </>
+            )}
+
+            {/* TAB: BEFORE RESETTING YOUR PHONE */}
+            {activeTab === "wipe_check" && (
+              <div className="pt-0 space-y-6">
+                <div>
+                  <h3 className="text-base font-semibold text-text-primary tracking-tight">
+                    Before resetting your phone
+                  </h3>
+                  <p className="text-xs text-text-secondary mt-1 max-w-xl leading-relaxed">
+                    Verify that all your photos, videos, and files are safely
+                    backed up and verified in your private cloud before wiping
+                    or switching your phone.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 pt-2">
+                  {/* Step 1: Check my files */}
+                  <div className="p-4 rounded-2xl border border-divider/30 bg-surface flex flex-col justify-between space-y-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-full bg-accent/10 text-accent flex items-center justify-center text-xs font-bold shrink-0">
+                          1
+                        </span>
+                        <h4 className="text-sm font-semibold text-text-primary">
+                          Check my files
+                        </h4>
+                      </div>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        Compare your phone's photo library or local folder
+                        against the vault to prove zero files were missed during
+                        migration.
+                      </p>
+                      <div className="text-[11px] font-medium text-text-secondary pt-1">
+                        {latestCheckResult ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            Last check: {latestCheckResult.totalFiles} files
+                            scanned, {latestCheckResult.verifiedCount} verified.
+                          </span>
+                        ) : (
+                          <span>Status: Not run yet</span>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Check my files"
+                        onClick={() => {
+                          onClose();
+                          onOpenCheckFiles?.();
+                        }}
+                        className="w-full text-xs font-medium cursor-pointer"
+                      >
+                        <Icon
+                          name="check_circle"
+                          size={15}
+                          className="mr-1.5 text-emerald-500"
+                        />
+                        Check my files
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Step 2: Ready to wipe? */}
+                  <div className="p-4 rounded-2xl border border-divider/30 bg-surface flex flex-col justify-between space-y-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xs font-bold shrink-0">
+                            2
+                          </span>
+                          <h4 className="text-sm font-semibold text-text-primary">
+                            Ready to wipe?
+                          </h4>
+                        </div>
+                        {isWipeReady ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            Ready to wipe
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                            Not ready yet
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        Strict 5-point checklist verifying folder completeness,
+                        disaster recovery restore rehearsal, offline recovery
+                        keys, and sample file downloads.
+                      </p>
+                      <div className="text-[11px] font-medium text-text-secondary pt-1">
+                        {isWipeReady ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            All 5 safety proofs passed.
+                          </span>
+                        ) : (
+                          <span className="text-amber-600 dark:text-amber-400">
+                            {hasFiles
+                              ? "Checks incomplete: open checklist to run proofs."
+                              : "Vault has 0 files: upload files first."}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Ready to wipe?"
+                        onClick={() => {
+                          onClose();
+                          onOpenReadyToWipe?.();
+                        }}
+                        className="w-full text-xs font-medium cursor-pointer"
+                      >
+                        <Icon
+                          name="security"
+                          size={15}
+                          className="mr-1.5 text-amber-500"
+                        />
+                        Ready to wipe?
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* TAB 2: TELEGRAM HEALTH */}

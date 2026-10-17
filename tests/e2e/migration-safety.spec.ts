@@ -73,7 +73,7 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
   });
 
   test("1. Upload Center Modal: open, verify counters, filter views, and export CSV report", async () => {
-    // Open via sidebar "Upload Center" button (flexible selector for all breakpoints)
+    // Open via header "Upload Center" button (flexible selector for all breakpoints)
     const uploadCenterBtn = page
       .locator('button[title="Upload Center"]')
       .or(page.locator('button:has-text("Upload Center")'))
@@ -86,27 +86,11 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     await expect(modal).toBeVisible();
     await expect(modal.locator("text=Upload Center")).toBeVisible();
 
-    // Verify top counter cards
-    await expect(modal.locator("text=Verified").first()).toBeVisible();
-    await expect(modal.locator("text=Uploading").first()).toBeVisible();
-    await expect(modal.locator("text=Waiting").first()).toBeVisible();
-    await expect(modal.locator("text=Failed").first()).toBeVisible();
-    await expect(modal.locator("text=Skipped").first()).toBeVisible();
-    await expect(modal.locator("text=Ignored").first()).toBeVisible();
-
-    // Verify Invariant reminder footer
+    // Verify minimal calm empty state (Problem 8)
+    await expect(modal.locator("text=No active uploads")).toBeVisible();
     await expect(
-      modal.locator("text=/Invariants I1-I4: Zero silent drops/i"),
+      modal.locator('button:has-text("Upload files")'),
     ).toBeVisible();
-
-    // Test Export Log CSV button
-    const downloadPromise = page.waitForEvent("download");
-    const exportBtn = modal.locator('button:has-text("Export report")');
-    await exportBtn.click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toContain(
-      "televault-upload-session-report",
-    );
 
     // Close modal
     await modal.locator('button:has-text("Close")').click();
@@ -191,15 +175,30 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
   });
 
   test("6. 'Check my files' Completeness Proof Modal: verification and comparison report", async () => {
-    // Open "Check my files" from sidebar
-    const checkFilesBtn = page
+    // Open Settings Modal
+    const settingsBtn = page.locator('button[aria-label="Settings"]').first();
+    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
+    await settingsBtn.click();
+
+    const settingsModal = page.locator('[role="dialog"]').first();
+    await expect(settingsModal).toBeVisible();
+
+    // Navigate to "Before resetting your phone" tab
+    const wipeTabBtn = settingsModal.locator(
+      'button:has-text("Before resetting your phone")',
+    );
+    await expect(wipeTabBtn).toBeVisible();
+    await wipeTabBtn.click();
+
+    // Open "Check my files"
+    const checkFilesBtn = settingsModal
       .locator('button[title="Check my files"]')
-      .or(page.locator('button:has-text("Check my files")'))
+      .or(settingsModal.locator('button:has-text("Check my files")'))
       .first();
     await expect(checkFilesBtn).toBeVisible({ timeout: 10000 });
     await checkFilesBtn.click();
 
-    const modal = page.locator('[role="dialog"]');
+    const modal = page.locator('[role="dialog"]').last();
     await expect(modal).toBeVisible();
     await expect(
       modal.locator("text=Check my files (Completeness Proof)"),
@@ -219,15 +218,33 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
   });
 
   test("7. 'Ready to wipe?' Verification Panel: 5 safety checks and green approval proof", async () => {
-    // Open "Ready to wipe?" from sidebar
-    const readyToWipeBtn = page
+    // Open Settings Modal
+    const settingsBtn = page.locator('button[aria-label="Settings"]').first();
+    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
+    await settingsBtn.click();
+
+    const settingsModal = page.locator('[role="dialog"]').first();
+    await expect(settingsModal).toBeVisible();
+
+    // Navigate to "Before resetting your phone" tab
+    const wipeTabBtn = settingsModal.locator(
+      'button:has-text("Before resetting your phone")',
+    );
+    await expect(wipeTabBtn).toBeVisible();
+    await wipeTabBtn.click();
+
+    // Verify initial badge is "Not ready yet" (Problem 11)
+    await expect(settingsModal.locator("text=Not ready yet")).toBeVisible();
+
+    // Open "Ready to wipe?" checklist
+    const readyToWipeBtn = settingsModal
       .locator('button[title="Ready to wipe?"]')
-      .or(page.locator('button:has-text("Ready to wipe?")'))
+      .or(settingsModal.locator('button:has-text("Ready to wipe?")'))
       .first();
     await expect(readyToWipeBtn).toBeVisible({ timeout: 10000 });
     await readyToWipeBtn.click();
 
-    const modal = page.locator('[role="dialog"]');
+    const modal = page.locator('[role="dialog"]').last();
     await expect(modal).toBeVisible();
     await expect(
       modal.locator("text=/Ready to Wipe.*Checklist/i"),
