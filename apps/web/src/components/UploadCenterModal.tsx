@@ -307,9 +307,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 <div className="w-20 h-2 bg-divider/40 rounded-full overflow-hidden">
                   <div
                     className={`h-full ${
-                      budget.percentageUsed > 85
+                      budget.isPaused ||
+                      budget.percentageUsed >=
+                        (budget.plan === "paid" ? 95 : 85)
                         ? "bg-red-500"
-                        : "bg-emerald-500"
+                        : budget.percentageUsed > 70
+                          ? "bg-amber-500"
+                          : "bg-emerald-500"
                     }`}
                     style={{
                       width: `${Math.min(100, budget.percentageUsed)}%`,

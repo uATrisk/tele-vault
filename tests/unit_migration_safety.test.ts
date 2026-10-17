@@ -72,12 +72,26 @@ describe("Section 11.A: Unit & Property Tests", () => {
 
   describe("Cloudflare Daily Budget Guard (Section 5.5)", () => {
     it("tracks requests and calculates percentage used", () => {
+      budgetGuard.setPlan("free");
       const statusBefore = budgetGuard.getStatus();
-      expect(statusBefore.requestLimit).toBe(100000);
+      expect(statusBefore.plan).toBe("free");
+      expect(statusBefore.requestLimit).toBe(100_000);
 
       budgetGuard.recordRequest(10);
       const statusAfter = budgetGuard.getStatus();
       expect(statusAfter.requestsUsed).toBe(statusBefore.requestsUsed + 10);
+    });
+
+    it("respects free vs paid thresholds and pause ratios", () => {
+      budgetGuard.setPlan("free");
+      expect(budgetGuard.getStatus().requestLimit).toBe(100_000);
+
+      budgetGuard.setPlan("paid");
+      const paidStatus = budgetGuard.getStatus();
+      expect(paidStatus.plan).toBe("paid");
+      expect(paidStatus.requestLimit).toBe(1_000_000);
+
+      budgetGuard.setPlan("free");
     });
   });
 

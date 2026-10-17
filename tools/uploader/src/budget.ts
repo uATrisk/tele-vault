@@ -9,13 +9,13 @@ export interface BudgetConfig {
 export const PLAN_BUDGET_CONFIGS: Record<CloudflarePlan, BudgetConfig> = {
   free: {
     dailyRequestLimit: 100_000,
-    pauseThresholdRequests: 85_000, // 85% safety threshold
+    pauseThresholdRequests: 85_000, // 85% safety threshold (100k hard limit)
     dailyWritesLimit: 100_000,
   },
   paid: {
-    dailyRequestLimit: 1_000_000, // Safe daily pace (30M/mo vs 50M included)
+    dailyRequestLimit: 1_000_000, // Safe daily pace (10M requests & 50M D1 writes / month included)
     pauseThresholdRequests: 950_000,
-    dailyWritesLimit: 1_666_666, // 50M / 30 days
+    dailyWritesLimit: 1_666_666, // 50M D1 writes / 30 days
   },
 };
 

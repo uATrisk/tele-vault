@@ -785,7 +785,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
                       }`}
                     >
-                      Workers Paid (1M daily pace · 50M/mo included)
+                      Workers Paid (1M daily pace · 10M req / 50M writes/mo)
                     </button>
                   </div>
                 </div>

@@ -7,11 +7,11 @@ export const PLAN_CONFIGS: Record<
 > = {
   free: {
     dailyRequestLimit: 100_000,
-    pauseRatio: 0.85, // 85% safety threshold (85,000)
+    pauseRatio: 0.85, // 85% safety threshold (85,000 requests / day hard limit)
   },
   paid: {
-    dailyRequestLimit: 1_000_000, // Safe daily pace (30M/mo vs 50M included)
-    pauseRatio: 0.95,
+    dailyRequestLimit: 1_000_000, // Safe daily pace (10M requests & 50M D1 writes / month included)
+    pauseRatio: 0.95, // 95% safety threshold (950,000 requests / day)
   },
 };
 
