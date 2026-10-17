@@ -65,3 +65,90 @@ describe("SEC-01: verifySession security and strict expiration", () => {
     expect(await verifySession(wrongPrefixToken, SECRET)).toBe(false);
   });
 });
+
+import { checkGeneralRateLimit } from "./auth";
+import { createMockD1Database } from "./test-d1";
+import worker from "./index";
+import { Env } from "./types";
+
+describe("SEC-01 / PERF: General Rate Limiter Production vs Dev Thresholds", () => {
+  it("strictly enforces 300 requests/minute default in checkGeneralRateLimit", async () => {
+    const db = createMockD1Database(":memory:");
+    const ip = "203.0.113.10";
+
+    // 300 requests must all be allowed
+    for (let i = 1; i <= 300; i++) {
+      const res = await checkGeneralRateLimit(db, ip);
+      expect(res.allowed).toBe(true);
+    }
+
+    // 301st request must be rate limited
+    const res301 = await checkGeneralRateLimit(db, ip);
+    expect(res301.allowed).toBe(false);
+    expect(res301.retryAfter).toBeGreaterThan(0);
+  });
+
+  it("proves worker authMiddleware enforces 300 in production and 2000 in dev", async () => {
+    const sessionSecret = "test_session_secret_min_32_characters_hmac";
+    const validSession = await signSession(`uid_${Date.now()}`, sessionSecret);
+
+    const prodEnv: Env = {
+      DB: createMockD1Database(":memory:"),
+      TELEGRAM_BOT_TOKEN: "123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ",
+      TELEGRAM_CHAT_ID: "-1001234567890",
+      ACCESS_TOKEN: "test_access_token_min_32_chars_long_xyz",
+      SESSION_SECRET: sessionSecret,
+      ENVIRONMENT: "production",
+    };
+
+    const ip = "198.51.100.55";
+
+    // Fast-forward D1 count to 300 for this IP
+    const now = Date.now();
+    await prodEnv.DB.prepare(
+      "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 300, ?)",
+    )
+      .bind(`api:${ip}`, now + 60000)
+      .run();
+
+    // In production: the 301st request must receive 429
+    const prodRes = await worker.fetch(
+      new Request("http://localhost/api/items", {
+        headers: {
+          Host: "localhost",
+          Cookie: `televault_session=${validSession}`,
+          "cf-connecting-ip": ip,
+        },
+      }),
+      prodEnv,
+    );
+    expect(prodRes.status).toBe(429);
+    const prodJson = (await prodRes.json()) as any;
+    expect(prodJson.error).toContain("Too many requests");
+
+    // In dev: ENVIRONMENT = 'dev', count 300 is well within 2000 limit -> not 429
+    const devEnv: Env = {
+      ...prodEnv,
+      DB: createMockD1Database(":memory:"),
+      ENVIRONMENT: "dev",
+    };
+    await devEnv.DB.prepare(
+      "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 300, ?)",
+    )
+      .bind(`api:${ip}`, now + 60000)
+      .run();
+
+    const devRes = await worker.fetch(
+      new Request("http://localhost/api/items", {
+        headers: {
+          Host: "localhost",
+          Cookie: `televault_session=${validSession}`,
+          "cf-connecting-ip": ip,
+        },
+      }),
+      devEnv,
+    );
+    expect(devRes.status).not.toBe(429);
+  });
+});
+

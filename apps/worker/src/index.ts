@@ -282,7 +282,15 @@ app.post("/api/chunks", async (c) => {
   const randomFileName = `${crypto.randomUUID()}.bin`;
   const tg = new TelegramClient(c.env);
 
-  const tgResult = await tg.sendDocument(chunkBytes, randomFileName);
+  let tgResult: { messageId: number; fileId: string; size: number };
+  try {
+    tgResult = await tg.sendDocument(chunkBytes, randomFileName);
+  } catch (err: any) {
+    return c.json(
+      { ok: false, error: tg.sanitize(err.message || "Failed to upload chunk to Telegram") },
+      502,
+    );
+  }
 
   // Check if a pending chunk already existed at (uploadId, chunkIndex)
   const existingPending = await c.env.DB.prepare(
@@ -528,54 +536,71 @@ app.post("/api/items", async (c) => {
     return c.json({ ok: true, seq: existingItem.seq, idempotent: true });
   }
 
-  // Atomic seq counter increment
-  const seqRes = await c.env.DB.prepare(
-    "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'seq_counter' RETURNING value",
-  ).first<{ value: string }>();
+  // Atomic seq counter increment with retry on concurrent sequence collision
+  let retries = 0;
+  let newSeq = 0;
+  while (retries < 5) {
+    try {
+      const seqRes = await c.env.DB.prepare(
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'seq_counter' RETURNING value",
+      ).first<{ value: string }>();
 
-  const newSeq = parseInt(seqRes?.value || "1", 10);
-  const now = Date.now();
+      newSeq = parseInt(seqRes?.value || "1", 10);
+      const now = Date.now();
 
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      "INSERT OR REPLACE INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)",
-    ).bind(
-      body.id,
-      newSeq,
-      body.manifest,
-      body.sizeBytes ?? 0,
-      body.chunkCount ?? body.chunks.length,
-      now,
-    ),
-  ];
+      const statements: D1PreparedStatement[] = [
+        c.env.DB.prepare(
+          "INSERT OR REPLACE INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)",
+        ).bind(
+          body.id,
+          newSeq,
+          body.manifest,
+          body.sizeBytes ?? 0,
+          body.chunkCount ?? body.chunks.length,
+          now,
+        ),
+      ];
 
-  if (body.thumb) {
-    statements.push(
-      c.env.DB.prepare(
-        "INSERT OR REPLACE INTO thumbs (item_id, bytes) VALUES (?, ?)",
-      ).bind(body.id, body.thumb),
-    );
+      if (body.thumb) {
+        statements.push(
+          c.env.DB.prepare(
+            "INSERT OR REPLACE INTO thumbs (item_id, bytes) VALUES (?, ?)",
+          ).bind(body.id, body.thumb),
+        );
+      }
+
+      for (const ch of body.chunks) {
+        statements.push(
+          c.env.DB.prepare(
+            "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
+          ).bind(body.id, ch.idx, ch.messageId, ch.fileId, ch.size),
+        );
+      }
+
+      if (body.uploadId) {
+        statements.push(
+          c.env.DB.prepare("DELETE FROM pending_chunks WHERE upload_id = ?").bind(
+            body.uploadId,
+          ),
+        );
+      }
+
+      await c.env.DB.batch(statements);
+      return c.json({ ok: true, seq: newSeq });
+    } catch (err: any) {
+      if (
+        err.message &&
+        (err.message.includes("UNIQUE") || err.message.includes("constraint"))
+      ) {
+        retries++;
+        await new Promise((r) => setTimeout(r, Math.random() * 50 + 20));
+        continue;
+      }
+      return c.json({ ok: false, error: err.message || "Commit failed" }, 500);
+    }
   }
 
-  for (const ch of body.chunks) {
-    statements.push(
-      c.env.DB.prepare(
-        "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
-      ).bind(body.id, ch.idx, ch.messageId, ch.fileId, ch.size),
-    );
-  }
-
-  if (body.uploadId) {
-    statements.push(
-      c.env.DB.prepare("DELETE FROM pending_chunks WHERE upload_id = ?").bind(
-        body.uploadId,
-      ),
-    );
-  }
-
-  await c.env.DB.batch(statements);
-
-  return c.json({ ok: true, seq: newSeq });
+  return c.json({ ok: false, error: "Failed to allocate unique sequence after max retries" }, 500);
 });
 
 app.put("/api/items/:id", async (c) => {

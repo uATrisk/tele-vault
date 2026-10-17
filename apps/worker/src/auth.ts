@@ -246,7 +246,8 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
     c.req.header("cf-connecting-ip") ||
     c.req.header("x-forwarded-for") ||
     "127.0.0.1";
-  const rateLimit = await checkGeneralRateLimit(c.env.DB, ip);
+  const maxReq = c.env.ENVIRONMENT === "dev" ? 2000 : 300;
+  const rateLimit = await checkGeneralRateLimit(c.env.DB, ip, maxReq);
   if (!rateLimit.allowed) {
     return c.json(
       {
