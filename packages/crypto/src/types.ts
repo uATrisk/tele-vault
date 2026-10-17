@@ -23,6 +23,21 @@ export interface ChunkInfo {
   size: number; // ciphertext size
 }
 
+export interface PreviewInfo {
+  kind: "video" | "image";
+  mime: string;
+  width: number;
+  height: number;
+  bitrate?: number;
+  durationMs?: number;
+  size: number;
+  sha256: string;
+  chunks: ChunkInfo[];
+  generator: string;
+  version: number;
+  generatedAt: string;
+}
+
 export type ItemKind = "file" | "folder";
 
 export interface ItemManifest {
@@ -49,6 +64,7 @@ export interface ItemManifest {
   trashed: boolean;
   albumIds: string[];
   thumbHash?: string | null;
+  preview?: PreviewInfo | null;
 }
 
 export interface SnapshotHeadPart {
