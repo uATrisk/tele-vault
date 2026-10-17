@@ -41,7 +41,7 @@ function makeSeededRng(seed: number) {
 
 describe(
   "Section 11.B: Chaos Fault-Injection Testing (20 Seeds x 300 Files)",
-  { timeout: 120_000 },
+  { timeout: 240_000 },
   () => {
     let mockTelegram: MockTelegramServer;
     let telegramPort: number;

@@ -1,5 +1,8 @@
 import http from "node:http";
 import { AddressInfo } from "node:net";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as os from "node:os";
 
 export interface MockTelegramMember {
   status: "creator" | "administrator" | "member";
@@ -24,7 +27,8 @@ export interface StoredFile {
   file_path: string;
   file_size: number;
   mime_type?: string;
-  data: Buffer;
+  data?: Buffer;
+  diskPath?: string;
   caption?: string;
   file_name?: string;
 }
@@ -209,7 +213,7 @@ export class MockTelegramServer {
             file_size: f.file_size,
             caption: f.caption,
             file_name: f.file_name,
-            content_base64: f.data.toString("base64"),
+            content_base64: f.data ? f.data.toString("base64") : "",
           })),
           messages: Array.from(this.messages.values()),
         }),
@@ -252,9 +256,13 @@ export class MockTelegramServer {
 
       res.writeHead(200, {
         "Content-Type": file.mime_type || "application/octet-stream",
-        "Content-Length": file.data.length,
+        "Content-Length": file.file_size,
       });
-      res.end(file.data);
+      if (file.diskPath && fs.existsSync(file.diskPath)) {
+        fs.createReadStream(file.diskPath).pipe(res);
+      } else {
+        res.end(file.data || Buffer.alloc(0));
+      }
       return;
     }
 
@@ -427,12 +435,21 @@ export class MockTelegramServer {
       const fileId = `file_${++this.fileCounter}_${Date.now()}`;
       const filePath = `documents/${fileId}.bin`;
 
+      let diskPath: string | undefined;
+      if (fileData.length >= 1024 * 1024) {
+        const tmpDir = path.join(os.tmpdir(), "televault-mock-storage");
+        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+        diskPath = path.join(tmpDir, `${fileId}.bin`);
+        fs.writeFileSync(diskPath, fileData);
+      }
+
       const stored: StoredFile = {
         file_id: fileId,
         file_path: filePath,
         file_size: fileData.length,
         mime_type: "application/octet-stream",
-        data: fileData,
+        data: diskPath ? undefined : fileData,
+        diskPath,
         caption: params.caption,
         file_name: fileName,
       };
