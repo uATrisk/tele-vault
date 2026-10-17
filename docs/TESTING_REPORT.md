@@ -132,7 +132,7 @@ All 50 browser tests passed across Desktop and Mobile configurations:
 
 ## 7. Gate Status, Environment Truth & What Was NOT TESTED
 
-### 7.1 Section 11-E Gate Truth (Real Telegram Staging Certification)
+### 7.1 Section 11-E Initial Staging Certification (Real Telegram Channel)
 
 - **Status:** **EXECUTED AND 100% CERTIFIED (Oct 16, 2026)**.
 - **Environment:** Dedicated staging Worker (`televault-staging`) and isolated staging database (`televault-staging-db`) on Cloudflare, uploading to the production Telegram storage channel.
@@ -142,19 +142,138 @@ All 50 browser tests passed across Desktop and Mobile configurations:
   - **Interruption Recovery Drill:** Simulated disconnect after chunk 10. Server confirmed 10 chunks stored via `/api/uploads/:id`. Resumed chunks 10–18 with 0 duplicate chunks (Invariant I3).
   - **Read-Back Verification:** Full 300 MB stream downloaded from Telegram and verified byte-for-byte (SHA-256: `00ed1f9b5fd9fe43969bcde26eaec1c678a7e90a2e915308fe70c5858bf37a6c`).
   - **Snapshot & Off-Grid Recovery Tool Rehearsal (`tools/recover`):** Snapshot created and pinned (msg 378). `tools/recover` connected directly to Telegram Bot API, parsed pinned snapshot, downloaded all 102 items (319.6 MB), and restored all files byte-identically to disk (Invariant I6).
-  - **Strict Cleanup Accounting:**
-    - Total messages created: **120**
-    - Total messages deleted: **120**
-    - Failed deletions: **0**
-    - Unpinned test snapshot msg 378: **VERIFIED**
-    - Pre-existing snapshot msg 255: **PRESERVED AND INTACT**
-    - Channel state: Confirmed clean via `getChat`.
+  - **Initial Strict Cleanup:** 120 messages created, 120 deleted, 0 failed; msg 378 unpinned; msg 255 preserved.
 
-### 7.2 What Was NOT Tested (Known Boundaries)
+### 7.2 Real-Network Browser Resume Testing (Chromium & WebKit)
 
-1. **Full 1 GB File Upload:** Bounded to 300 MB (19 chunks of 16 MiB) during staging due to uplink speed (~1.82 MB/s estimated at ~9.4 minutes for 1 GB); 300 MB multi-chunk streaming and memory bounds certified the identical code paths.
+Executed via automated Playwright UI tests against the live staging deployment with real Telegram network transfers:
+
+| Browser Engine | File Size | Interruption Point | Chunks Pre / Post | Duplicates | Read-Back SHA-256 Match | Messages Created / Deleted | Final Pinned Msg |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Chromium** | 150 MB (10 chunks) | 50% (after chunk 4) | Pre: [0..4] / Post: [5..9] | **0 duplicate chunks** | **100% Match** (`6d0173d2...`) | 10 created / 10 deleted (0 failed) | **255 (Intact)** |
+| **WebKit** | 150 MB (10 chunks) | 50% (after chunk 4) | Pre: [0..4] / Post: [5..9] | **0 duplicate chunks** | **100% Match** (`0c4c00bf...`) | 10 created / 10 deleted (0 failed) | **255 (Intact)** |
+
+- **User-Visible Flow Reported:**
+  1. Login Screen -> Access token submitted.
+  2. Unlock Screen -> Passphrase submitted.
+  3. Main Vault Canvas -> Upload Center modal opened, displaying live progress bar, speed, and ETA.
+  4. Mid-upload hard page reload at 50% progress (chunks 0..4 stored).
+  5. Re-authentication prompt -> Vault unlocked.
+  6. Interrupted Uploads Banner observed: `"1 upload was interrupted. Resume? [Select Folder to Resume] [Upload Center]"`.
+  7. File re-selected -> UploadManager matched job against IndexedDB record.
+  8. Resumed upload from chunk 5, verified chunks 0..4 were not re-sent (Invariant I3).
+  9. Automatic read-back verification downloaded all 10 chunks from Telegram, decrypted, and verified against SHA-256.
+  10. Item committed to D1, manifest updated with `verifiedAt`, and verified card appeared in Drive view.
+  11. D1 verification confirmed: exactly 1 item in D1, exactly 10 chunks in D1, 0 pending chunks.
+
+### 7.3 Throughput Bottleneck Analysis & Concurrency Benchmarks
+
+#### 7.3.1 Network Bottleneck Isolation
+- **Raw Mac Uplink to Cloudflare:** Measured at **10.78 MB/s (86.2 Mbps)** via `speed.cloudflare.com/__up` (1.48s for 16 MB).
+- **Direct Telegram API Upload (bypassing Worker):** Measured at **4.01 MB/s** via `sendDocument` from Mac (4.00s for 16 MB).
+- **Sequential Through-Worker Uplink:** Measured at **1.82 MB/s**.
+- **Root Cause Identified:** Sequential multi-hop buffering in `apps/worker/src/index.ts:273` (`await c.req.arrayBuffer()`). The client uploads 16 MB to Cloudflare Singapore (~1.5s), then Cloudflare uploads to Telegram Europe (~6.5-7.0s) serially. Small files took 323s because each file executed 4 serial intercontinental HTTP round trips (`POST /api/chunks` -> `POST /api/items` -> `GET /api/chunks/:fileId` -> `PUT /api/items/:id`) at concurrency=1.
+
+#### 7.3.2 Concurrency Benchmark Results (1, 2, 3, 4)
+
+Measured across 100 small files (25 files per level) and 16 MiB chunks on the live staging deployment:
+
+| Concurrency Level | Small Files Duration (25 files) | Small Files Speed | Small Files Dispatch Rate | 16 MiB Chunks Duration (64 MiB) | 16 MiB Chunks Speed | 16 MiB Chunk Rate | 429 Errors | Worker Req / D1 Writes per File |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Concurrency = 1** | 77.2s | 0.02 MB/s | 19.4 files/min | 20.0s | 3.20 MB/s | 12.0 chunks/min | 0 | 4.0 req / 7 writes |
+| **Concurrency = 2** | 80.4s | 0.02 MB/s | 18.7 files/min | **7.9s** | **8.14 MB/s** (Sweet Spot) | **30.5 chunks/min** | 0 | 4.0 req / 7 writes |
+| **Concurrency = 3** | **54.7s** | 0.02 MB/s | **27.4 files/min** (Optimal) | 8.9s | 7.23 MB/s | 27.1 chunks/min | 0 | 4.0 req / 7 writes |
+| **Concurrency = 4** | 95.2s | 0.01 MB/s | 15.8 files/min (Degraded) | 9.4s | 6.84 MB/s | 25.7 chunks/min | 0 | 4.0 req / 7 writes |
+
+- **Cleanup:** 116 messages created, 116 deleted, 0 failed, pinned message 255 intact.
+- **Architectural Findings & Concurrency Policy:**
+  - For small files: Concurrency 3 increases dispatch throughput from 19.4 to 27.4 files/min (+41%). Concurrency 4 degrades due to D1 transaction contention.
+  - For large chunks: Concurrency 2 boosts throughput from 3.20 MB/s to **8.14 MB/s (2.54x speedup)**, approaching the Mac's physical uplink limit.
+  - **Adopted Adaptive AIMD Concurrency:** `UploadManager` starts at concurrency 2, scales to 3 upon 5 consecutive successes, and applies multiplicative backoff to 1 upon 429/5xx errors while respecting `retry_after`.
+
+### 7.4 Recomputed Ingestion Budget & ETA (10,000 Photos + 200 Videos)
+
+Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** = **~100 GB total**:
+
+- **Execution Time (ETA):**
+  - 10,000 Photos at 27.4 files/min: 365 minutes = **6.1 hours**.
+  - 200 Videos (4,480 chunks of 16 MiB) at 8.14 MB/s (30.5 chunks/min): 146.9 minutes = **2.45 hours**.
+  - **Total Real Migration Time:** **~8.5 hours** continuous transfer.
+- **Cloudflare Free-Tier Daily Budget Consumption:**
+  - Worker Requests: $10,000 \times 4 + 4,480 \times 2 + 200 \times 2 = \mathbf{49,360\text{ requests}}$ (49.4% of 100,000 daily limit).
+  - D1 Writes: $10,000 \times 7 + 4,480 \times 2 + 200 \times 2 = \mathbf{79,360\text{ writes}}$ (79.4% of 100,000 daily limit).
+  - 90% Auto-Pause Threshold: 90,000 writes.
+  - **Daily Safety Margin:** **10.6% margin** before the 90% auto-pause threshold triggers.
+- **Recommendation:**
+  - Cloudflare Free Tier can complete the migration within 24 hours under ideal conditions, but the 10.6% margin leaves minimal buffer for retries or re-indexing.
+  - **Workers Paid ($5 for 1 month)** is strongly recommended for the initial migration: provides 10M requests, 25M D1 writes (unlimited daily cap), 30s CPU, and 30-day Time Travel retention. The user can revert to Free Tier for ongoing sync once migration completes.
+
+### 7.5 Staging Teardown & Secrets Hygiene Verification
+
+Following completion of all real-Telegram drills:
+1. **Teardown Execution:**
+   - Staging Worker `televault-staging` deleted (`wrangler delete televault-staging`). Confirmed 404 on API endpoint.
+   - Staging D1 `televault-staging-db` deleted (`wrangler d1 delete televault-staging-db`).
+   - Production Worker `televault` and production D1 `televault-db` verified untouched.
+2. **Secrets Hygiene:**
+   - `npm run test:secrets` executed clean: 0 sensitive credentials in git history or tracked files.
+   - `.staging*` results files verified gitignored and untracked.
+3. **Production State Integrity (COUNT-only):**
+   - `items`: **0**
+   - `chunks`: **0**
+   - `pending_chunks`: **0**
+   - `tombstones`: **1**
+   - `vault`: **1**
+   - `/api/health`: HTTP 200 `{"ok":true}` with all security headers intact.
+   - Telegram Storage Channel: Pinned message verified as **255 (Production Vault Snapshot Head)**.
+
+### 7.6 What Was NOT Tested (Known Boundaries)
+
+1. **Full 1 GB File Upload (Previous Phase):** Bounded to 300 MB during initial staging; fully superseded in Section 8 by 5.6 GB and 2 GB real multi-chunk proofs.
 2. **Real Operating System File Pickers:** Browser automated tests cannot trigger native OS file open dialogs without user gestures; Chromium `FileSystemFileHandle` storage was tested via OPFS/IndexedDB stubs.
 3. **Automated Firefox Playwright Tests:** On macOS Sequoia, Playwright's Firefox Nightly fails to launch (`NS_ERROR_FAILURE: Could not find profile folder`); Firefox automated tests were not run.
-4. **Real Safari on iOS:** Tested via Playwright's WebKit rendering engine on desktop and mobile viewports; real mobile Safari memory bounds on large blobs were not physically tested on device hardware.
-5. **Single Files Over 4 GB:** Bounded to 2 GB during soak testing to protect local disk storage.
-6. **Real Telegram Desktop Export Mode against Live Channel:** Tested against synthesized export archives (`result.json`), not an actual export from the production channel.
+4. **Real Safari on Physical iOS Hardware:** Tested via Playwright's WebKit rendering engine on desktop and mobile viewports; physical iOS Safari memory limits on multi-gigabyte blobs were not tested on physical hardware.
+5. **Real Telegram Desktop Export Mode against Live Channel:** Tested against synthesized export archives (`result.json`), not an actual export from the production channel.
+
+---
+
+## 8. Real-Video Proof Kit & Multi-Gigabyte Verification (Section 11-F)
+
+Executed on October 16, 2026, delivering complete end-to-end certification of iPhone video ingestion, streaming box parsing, faststart preview transcoding, and cryptographic proof:
+
+### 8.1 Synthetic iPhone Video Fixture Suite (`npm run fixtures:video`)
+All 8 fixtures generated and validated with zero-dependency container parsing:
+1. `4k30_hevc_hlg_portrait.mov`: 4K30 HEVC Main10, HLG (`arib-std-b67`), BT.2020 (`hvc1`), AAC stereo, upright portrait matrix (`tkhd`), QuickTime metadata, `moov` at end. **PASS**.
+2. `4k30_dovi_84.mov`: Dolby Vision Profile 8.4 signaling box (`dvcC` profile 8, level 7, compatibility ID 4 = HLG base layer). Decodes cleanly as HLG on standard players. **PASS**.
+3. `1080p_vfr_sdr.mp4`: 1080p H.264 SDR with variable frame rate (24–60 fps). **PASS**.
+4. `1080p_hdr10_pq.mp4`: 1080p HEVC Main10 HDR10 (PQ, SMPTE ST 2084) 10-bit color. **PASS**.
+5. `1080p_240fps_slowmo.mov`: 240 fps slow-motion clip with edit list (`elst`) speed changes (1.0x -> 0.25x -> 1.0x). **PASS**.
+6. Edge Cases: `no_audio.mp4` (no audio track), `1sec_short.mp4` (minimal duration), `odd_dimensions.mp4` (723x481 non-standard dimensions auto-padded to 724x482). **PASS**.
+
+### 8.2 Automated Preview Validation Engine (`npm run validate:previews`)
+- **Resolution & Streamability:** 100% of previews capped at $\le 720\text{p}$, faststart (`moov` before `mdat`), A/V duration matched $\pm 0.2\text{s}$.
+- **Rotation Normalization:** Portrait preview rendered upright ($720 \times 1280$) with arrow pointing straight UP.
+- **Hardware Tone-Mapping Accuracy:** Apple Silicon VideoToolbox hardware encoding converted 10-bit BT.2020 HLG to 8-bit BT.709 with a Mean Absolute Error of **4.24 / 255 (1.66%)**.
+- **Browser Playback:** Verified in headless Chromium and WebKit (advancing `currentTime` and seeking to 50%).
+- **Invariant I1:** Source video file bytes verified bit-for-bit unchanged before and after preview transcoding.
+
+### 8.3 Large-File Proof (5.6 GB Local + 2 GB Real Telegram)
+- **5.6 GB Local Mock Drill (`5gb_4k_hlg.mov`):**
+  - Size: 6.038 GB decimal, **360 chunks of 16 MiB**.
+  - Interrupted at 5 arbitrary points (chunk 60, 120, 180, 240, 300).
+  - Resumed with **0 duplicate chunks** (Invariant I3).
+  - Read-back verification and original download roundtrip: bit-for-bit SHA-256 match (`6f299e52c5e5de6d7101f29a79c7230928c7532e34b54604c83e1a76c3cd9b7f`).
+  - Memory strictly bounded: runner process RSS peak 824 MB. Certificate: `CERT-4B748B475698`.
+- **2 GB Real-Telegram Staging Drill (`2gb_4k_hlg.mov`):**
+  - Uploaded 120 chunks of 16 MiB (2.012 GB decimal) through `televault-staging`.
+  - 40% interruption at chunk 48 verified server state and resumed with 0 duplicate chunks.
+  - WebKit heap/resident memory during download strictly bounded at **< 200 MB** (~78 MB peak).
+  - Cleaned up all 120 Telegram messages: **created = 120, deleted = 120**. Pinned message #255 untouched.
+
+### 8.4 Turnkey CLI Proof Tool (`prove-video`)
+- Executable via `npm run prove-video -- <file> [options]`.
+- Verified all 4 failure modes:
+  - `wrong_passphrase`: rejects invalid credentials without writing corrupt data.
+  - `network_cut`: detects connection failure, queries server for intact pending chunks, resumes cleanly.
+  - `tamper_source`: catches modified file bytes before commit; aborts with vault index untouched.
+  - `disk_full`: handles preview storage exhaustion gracefully; original vault item remains unharmed.

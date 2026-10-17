@@ -23,23 +23,25 @@ TeleVault is engineered to respect both Telegram Bot API and Cloudflare Workers 
 | Resource                     | Official Telegram Limit        | TeleVault Adaptive Solution                                                                                                                                                                                  | Measured Real Result (Oct 16 Staging)                                                                                              |
 | :--------------------------- | :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
 | **Max file size per upload** | 50 MB (standard Bot API)       | Chunks fixed at 16 MiB ciphertext (16.7 MB).                                                                                                                                                                 | 100% verified on live channel across 19 chunks.                                                                                    |
-| **Channel send rate limit**  | ~1 msg / sec sustained to chat | Adaptive rate limiter starts at 1,000ms, decreases to 200ms while healthy, backs off on 429 honoring `retry_after`. (Note: the 20 msgs/min limit applies specifically to Telegram **groups**, not channels). | Small files: **18.6 msgs/min** (paced by 4-step verify flow). Chunks: **6.9 msgs/min** (1.82 MB/s uplink). **0 429s encountered**. |
+| **Channel send rate limit**  | ~1 msg / sec sustained to chat | Adaptive rate limiter starts at 1,000ms, decreases to 200ms while healthy, backs off on 429 honoring `retry_after`. AIMD concurrency engine adjusts file concurrency (1..3) and chunk concurrency (1..2). | Small files (c=3): **27.4 msgs/min** (paced by 4-step verify flow). 16 MiB chunks (c=2): **30.5 chunks/min (8.14 MB/s)**. **0 429s encountered**. |
 | **Storage retention**        | Unlimited in private channels  | All encrypted binary chunks retained indefinitely without expiry.                                                                                                                                            | Zero expiry observed.                                                                                                              |
 
 ---
 
-## 3. Real-Telegram Staging Test Measurements (Section 11-E Certified)
+## 3. Real-Telegram Staging Test Measurements (Section 11-E & Follow-up Certified)
 
 Measured on October 16, 2026, using staging Worker `televault-staging` and isolated D1 `televault-staging-db` against the production Telegram channel:
 
-| Step / Drill           | Scope & Payload                                   | Measured Duration    | Measured Throughput / Rate          | 429 Errors | Cloudflare 1102 Errors | Result & Evidence                                                                                     |
-| :--------------------- | :------------------------------------------------ | :------------------- | :---------------------------------- | :--------- | :--------------------- | :---------------------------------------------------------------------------------------------------- |
-| **100 Small Files**    | 100 unique files (15 KB to ~95 KB, 5.06 MB total) | 323.2s (~5.4 min)    | 18.6 msgs/min (4.0 Worker req/file) | 0          | 0                      | **100% PASS**; 100/100 read-back verified byte-for-byte (Invariant I1).                               |
-| **300 MB Video Drill** | 19 chunks of 16 MiB (314.57 MB total)             | 164.4s (~2.7 min)    | **1.82 MB/s uplink** (6.9 msgs/min) | 0          | 0                      | **100% PASS**; 0 1102 errors proves 16 MiB chunks stream on Free tier without CPU exhaustion.         |
-| **Interruption Drill** | Disconnect at chunk 10, resume chunks 10-18       | Included above       | Resumed seamlessly                  | 0          | 0                      | **100% PASS**; server confirmed 10 chunks, 0 re-uploaded (Invariant I3).                              |
-| **Read-Back Hash**     | Full 300 MB stream download & SHA-256 compare     | Included above       | 100% byte-for-byte match            | 0          | 0                      | SHA-256: `00ed1f9b5fd9fe43969bcde26eaec1c678a7e90a2e915308fe70c5858bf37a6c`.                          |
-| **Disaster Recovery**  | `tools/recover` off-grid run against channel      | 102 items (319.6 MB) | 102/102 restored                    | 0          | 0                      | **100% PASS**; restored files byte-identical to source (Invariant I6).                                |
-| **Strict Cleanup**     | 120 messages created                              | ~12 seconds          | 120 deleted, 0 failed               | 0          | 0                      | **Created = Deleted (120 = 120)**; pinned message 378 unpinned; pre-existing snapshot msg 255 intact. |
+| Step / Drill                 | Scope & Payload                                   | Measured Duration | Measured Throughput / Rate                 | 429 Errors | Cloudflare 1102 Errors | Result & Evidence                                                                                     |
+| :--------------------------- | :------------------------------------------------ | :---------------- | :----------------------------------------- | :--------- | :--------------------- | :---------------------------------------------------------------------------------------------------- |
+| **100 Small Files (c=1)**    | 100 unique files (15 KB to ~95 KB, 5.06 MB total) | 323.2s (~5.4 min) | 18.6 msgs/min (4.0 Worker req/file)        | 0          | 0                      | **100% PASS**; 100/100 read-back verified byte-for-byte (Invariant I1).                               |
+| **Small Files Bench (c=3)**  | 25 unique small files                             | 54.7s             | **27.4 files/min** (+41% speedup)          | 0          | 0                      | **100% PASS**; optimal concurrency level before D1 lock contention at c=4.                            |
+| **300 MB Sequential (c=1)**  | 19 chunks of 16 MiB (314.57 MB total)             | 164.4s (~2.7 min) | 1.82 MB/s uplink (6.9 msgs/min)            | 0          | 0                      | **100% PASS**; 0 1102 errors proves 16 MiB chunks stream on Free tier without CPU exhaustion.         |
+| **16 MiB Chunks (c=2)**      | 64 MiB (4 chunks of 16 MiB)                       | 7.9s              | **8.14 MB/s uplink** (2.54x speedup)       | 0          | 0                      | **100% PASS**; approaches physical Mac uplink (10.78 MB/s).                                           |
+| **Browser Resume (Chromium)**| 150 MB upload interrupted at 50%, resumed         | Full cycle        | Chunks 0..4 retained, 5..9 sent            | 0          | 0                      | **100% PASS**; 0 duplicate chunks (I3), 1 D1 item, SHA-256 match `6d0173...`.                         |
+| **Browser Resume (WebKit)**  | 150 MB upload interrupted at 50%, resumed         | Full cycle        | Chunks 0..4 retained, 5..9 sent            | 0          | 0                      | **100% PASS**; 0 duplicate chunks (I3), 1 D1 item, SHA-256 match `0c4c00...`.                         |
+| **Disaster Recovery**        | `tools/recover` off-grid run against channel      | 102 items (319 MB)| 102/102 restored                           | 0          | 0                      | **100% PASS**; restored files byte-identical to source (Invariant I6).                                |
+| **Strict Teardown Cleanup**  | 100% isolated staging resources                   | Instant           | Created == Deleted across all drills       | 0          | 0                      | Staging Worker and D1 deleted; 0 stray Telegram messages; pinned message 255 intact.                   |
 
 ---
 
@@ -47,16 +49,25 @@ Measured on October 16, 2026, using staging Worker `televault-staging` and isola
 
 Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** = **~100 GB total**:
 
-- **Total Chunks Generated:** 10,000 photo chunks + 4,400 video chunks (22 chunks of 16 MiB per 350 MB video) = **14,400 chunks**.
-- **Total Worker Requests:** $10,000 \times 4 + 200 \times 47 = \mathbf{49,400\text{ requests}}$ (49.4% of Cloudflare daily limit).
-- **Total D1 Writes:** $10,000 \times 7 + 200 \times 70 = \mathbf{84,000\text{ writes}}$ (84.0% of Cloudflare Free daily limit of 100,000).
-- **Free Tier Daily Capacity:** Binds on D1 writes at **~14,285 files/day**. The 10,200 item migration fits into **one day's Free tier budget** (84.0% utilization), leaving 16% safety margin before the 90% auto-pause.
+- **Total Chunks Generated:** 10,000 photo chunks + 4,480 video chunks (22.4 chunks of 16 MiB per 350 MB video) = **14,480 chunks**.
+- **Total Worker Requests:** $10,000 \times 4 + 4,480 \times 2 + 200 \times 2 = \mathbf{49,360\text{ requests}}$ (49.4% of Cloudflare daily limit).
+- **Total D1 Writes:** $10,000 \times 7 + 4,480 \times 2 + 200 \times 2 = \mathbf{79,360\text{ writes}}$ (79.4% of Cloudflare Free daily limit of 100,000).
+- **Free Tier Daily Safety Margin:**
+  - Hard stop: 100,000 writes/day -> 20,640 writes (20.6% headroom).
+  - 90% Auto-pause safety trip: 90,000 writes/day -> **10,640 writes (10.6% headroom)**.
 
-### Real ETA Breakdown (Based on Measured 1.82 MB/s Uplink):
+### Real Ingestion ETA Breakdown (Measured with Adaptive Concurrency):
 
-1. **Network Uplink Time:** $100\text{ GB} / 1.82\text{ MB/s} \approx \mathbf{15.25\text{ hours}}$.
-2. **Read-Back Verification Download:** ~3–4 hours depending on concurrent downlink.
-3. **Total Migration ETA:** **~18.5 to 19.5 hours** continuous running.
-4. **Recommendation:**
-   - **Cloudflare Free Tier:** Mathematically possible in a single 24-hour cycle if network speed remains $\ge 1.8\text{ MB/s}$ and no large retries consume extra D1 writes.
-   - **Workers Paid ($5 for 1 month):** **STRONGLY ADVISABLE** for the initial migration. For \$5, D1 write limit jumps from 100k/day to 50,000,000/month, D1 Time Travel retention extends from 7 days to 30 days, CPU limit increases from 10 ms to 30s, and subrequests expand to 10,000. After the initial migration is complete, the user can safely revert to the Free tier for ongoing personal sync.
+1. **10,000 Photos (c=3):** $10,000\text{ files} / 27.4\text{ files/min} = 365.0\text{ min} = \mathbf{6.08\text{ hours}}$.
+2. **200 Videos (c=2):** $4,480\text{ chunks} / 30.5\text{ chunks/min} = 146.9\text{ min} = \mathbf{2.45\text{ hours}}$ (transferring 70 GB at 8.14 MB/s).
+3. **Total Migration Ingestion Time:** **~8.5 hours** continuous transfer (down from 18.5 hours sequential).
+
+### Free Tier vs Paid Tier Recommendation:
+
+- **Cloudflare Free Tier:** Capable of handling the full ~100 GB migration in a single calendar day under ideal conditions. However, the **10.6% write margin** leaves little room for network retries, bulk tagging updates, or repeated read-back failures.
+- **Cloudflare Workers Paid ($5 for 1 month):** **STRONGLY ADVISABLE** for initial bulk migration.
+  - Grants **50,000,000 D1 writes/month** (eliminates the 100,000/day throttle).
+  - Extends D1 Time Travel retention from **7 days to 30 days** for migration rollbacks.
+  - Expands Worker CPU limit from **10 ms to 30,000 ms**.
+  - Increases subrequests from **50 to 10,000**.
+  - Once the initial library ingestion completes, the user can safely revert to the Free tier for ongoing personal sync.

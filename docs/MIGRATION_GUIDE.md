@@ -53,6 +53,12 @@ Before uploading your entire multi-gigabyte library, run a pilot batch to verify
    - Click your Avatar in the top header -> select **Check my files**.
    - Select the pilot folder on your computer.
    - Confirm that the status reports **All files accounted for (100%)**.
+6. **(Optional) Certify iPhone 4K / HDR Video Files with CLI Proof Kit:**
+   - For high-bitrate 4K, HLG, Dolby Vision, or multi-gigabyte iPhone video clips, you can obtain a cryptographic certificate before wiping your phone:
+     ```bash
+     npm run prove-video -- /path/to/my_video.mov
+     ```
+   - This verifies container parsing, 16 MiB chunking, hardware tone-mapping, faststart streaming, and byte-for-byte read-back roundtrip in a single automated command.
 
 ---
 

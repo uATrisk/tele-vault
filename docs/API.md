@@ -189,6 +189,7 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
   }
   ```
   _Note:_ For folders, `chunks` is empty `[]`, `thumb` is omitted, and `sizeBytes` / `chunkCount` are 0.
+- **Concurrency & Atomicity:** Handles concurrent uploads safely via an atomic retry loop with jittered backoff on `seq_counter` allocation, preventing `UNIQUE constraint failed: items.seq` errors when multiple clients commit items simultaneously.
 - **Response:** `200 OK` `{ "ok": true, "seq": 3 }`
 
 #### `PUT /api/items/:id`

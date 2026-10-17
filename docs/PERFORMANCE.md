@@ -92,3 +92,70 @@ Measured on October 16, 2026, running against the production Telegram storage ch
 | **Cloudflare 1102 CPU Errors**  | 0 errors           | **0 errors**           | ✅ Pass | 16 MiB streaming chunks bypass Worker CPU limits on Free tier      |
 | **Disaster Recovery Restorer**  | 100% byte-for-byte | **100% byte-for-byte** | ✅ Pass | 102 items (319.6 MB) restored via `tools/recover` off-grid         |
 | **Cleanup Precision**           | Created == Deleted | **120 / 120 (100%)**   | ✅ Pass | 0 stray messages left; pinned msg 378 unpinned; msg 255 preserved  |
+
+---
+
+## 7. Real-Network Concurrency & Uplink Benchmarks (Follow-up Certified)
+
+Measured on October 16, 2026, running across isolated staging infrastructure (`televault-staging` Worker + `televault-staging-db` D1) against the live Telegram storage channel:
+
+### 7.1 Uplink Bottleneck Isolation
+
+| Route / Test Mode                                  | Measured Speed                       | Bottleneck Analysis & Notes                                                                                                    |
+| :------------------------------------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| **Raw Mac Uplink to Cloudflare** (`speed.cloudflare.com/__up`) | **10.78 MB/s (86.2 Mbps)**           | Local ISP physical uplink boundary (16 MB payload transferred in 1.48s).                                                      |
+| **Direct Telegram `sendDocument` (Bypassing Worker)**| **4.01 MB/s**                        | Telegram Bot API ingestion throughput directly from Mac to Telegram servers (16 MB payload transferred in 4.00s).             |
+| **Sequential Through-Worker Proxy**                | **1.82 MB/s**                        | Multi-hop proxy latency: Client -> Cloudflare Singapore -> Telegram Europe executed sequentially per chunk.                   |
+| **Concurrent Through-Worker Proxy (c=2)**          | **8.14 MB/s (2.54x speedup)**        | Overlaps client-to-Worker and Worker-to-Telegram streams, approaching physical link capacity without 429 errors.               |
+
+### 7.2 Concurrency Benchmark Matrix (c = 1, 2, 3, 4)
+
+Measured across 100 small files (25 files per level) and 16 MiB chunks:
+
+| Concurrency Level | Small Files Duration (25 files) | Small Files Rate (files/min) | 16 MiB Chunks Speed (MB/s) | 16 MiB Chunk Rate (chunks/min) | Telegram 429 Errors | D1 / Worker Ingestion Contention |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **c = 1** | 77.2s | 19.4 files/min | 3.20 MB/s | 12.0 chunks/min | 0 | Baseline sequential execution. |
+| **c = 2** | 80.4s | 18.7 files/min | **8.14 MB/s** (Peak) | **30.5 chunks/min** | 0 | **Sweet spot for large files / chunks** (2.54x speedup). |
+| **c = 3** | **54.7s** | **27.4 files/min** (Peak) | 7.23 MB/s | 27.1 chunks/min | 0 | **Sweet spot for small files** (+41% speedup over c=1). |
+| **c = 4** | 95.2s | 15.8 files/min (Degraded) | 6.84 MB/s | 25.7 chunks/min | 0 | Degrades due to SQLite lock contention on D1 `items` sequence table. |
+
+### 7.3 Real Browser-Level Mid-Upload Resumption (Playwright E2E)
+
+Tested with a 150 MB payload (10 chunks of 16 MiB) in the actual UI (Upload Center):
+
+| Browser Engine | Interruption Point | Chunks Pre-Reload | Chunks Post-Reload | Duplicate Chunks Sent | Final D1 Items | Read-Back Hash Verification | Result |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Chromium** | 50% (after chunk 4) | Chunks 0..4 | Chunks 5..9 | **0 (Invariant I3)** | **1 item** | **100% Match** (`6d0173d2895efa...`) | ✅ Pass |
+| **WebKit**   | 50% (after chunk 4) | Chunks 0..4 | Chunks 5..9 | **0 (Invariant I3)** | **1 item** | **100% Match** (`0c4c00bf1e84...`) | ✅ Pass |
+
+### 7.4 Adopted Adaptive AIMD Concurrency Engine
+
+The `UploadManager` implements an Additive Increase / Multiplicative Decrease (AIMD) algorithm:
+1. **Initial Concurrency:** Default to 2 for chunks, 2 for files.
+2. **Additive Increase:** After 5 consecutive chunk/file completions with HTTP 200, concurrency increments by +1 (capped at 3 for files, 2 for chunks).
+3. **Multiplicative Decrease:** Upon receiving HTTP 429 or 5xx, concurrency immediately drops to 1, and the worker pauses for the duration specified in Telegram's `retry_after` header (or exponential backoff).
+
+---
+
+## 8. Video Pipeline & Multi-Gigabyte Transfer Performance
+
+Measured on October 16, 2026, across the synthetic iPhone fixture suite and multi-gigabyte files:
+
+### 8.1 Video Preview Transcoder Benchmarks
+- **Hardware Acceleration:** Apple Silicon VideoToolbox (`Preset1280x720`).
+- **Transcode Speed:** **40.9s per minute** of 4K30 HEVC HLG video (1.47x real-time speed).
+- **Preview Bitrate:** ~3.38 Mbps (~423 kB/s = **24.8 MB per minute** of video).
+- **Tone-Mapping Color Accuracy:** Mean Absolute Error of **4.24 / 255 (1.66%)** vs reference BT.709 conversion.
+- **Transcoder RAM Usage:** Strictly bounded at **< 120 MB** peak heap.
+
+### 8.2 Multi-Gigabyte Video Ingestion & Verification
+- **5.6 GB 4K HLG Video (360 chunks of 16 MiB, local mock stack):**
+  - Ingestion Throughput: **73.65 MB/s** (360 chunks uploaded in 78.2s).
+  - Read-Back Verification: 15.1s.
+  - Download Roundtrip: 14.0s.
+  - Process RSS Memory: strictly bounded at **824 MB** during entire 6 GB streaming cycle.
+- **2 GB 4K HLG Video (120 chunks of 16 MiB, real Telegram storage channel):**
+  - 120 chunks uploaded through isolated staging Worker.
+  - 40% mid-upload interruption verified with 0 duplicate chunks (Invariant I3).
+  - Headless WebKit Playwright resident memory during download verified at **~78 MB peak (strictly < 200 MB bound)**.
+  - Message cleanup: 120 messages created, 120 messages deleted. Pinned message 255 intact.

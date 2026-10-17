@@ -33,15 +33,16 @@ tele-vault/
 
 1. **User Selection:** User drops a photo or video into the Web SPA.
 2. **Client Thumbnail Generation:** Canvas draws a downsampled thumbnail (max 400px) and calculates ThumbHash.
-3. **Client-Side Chunking:** Files are sliced into deterministic 16 MiB chunks (`CHUNK_PLAIN = 16,777,216 bytes`).
+3. **Client-Side Chunking & Resume State:** Files are sliced into deterministic 16 MiB chunks (`CHUNK_PLAIN = 16,777,216 bytes`). Initial upload state is recorded in IndexedDB preserving `jobRecord.fileIdHex` across browser reloads so resumption maintains key derivation continuity without re-uploading stored chunks.
 4. **Encryption (AES-256-GCM):**
    - Each chunk is encrypted with a unique 12-byte random IV and AAD binding to `fileId` and chunk index.
    - The thumbnail is encrypted separately with the Thumbnail Subkey.
    - An encrypted manifest is generated containing file size, MIME type, hashes, and chunk metadata.
-5. **Worker Proxying:** Worker validates `Content-Length` (< 17 MiB), `X-Upload-Id`, and `X-Chunk-Index` before receiving ciphertext.
+5. **Worker Proxying & AIMD Concurrency:** Upload queue applies Additive Increase / Multiplicative Decrease (AIMD) concurrency (1..3 for files, 1..2 for 16 MiB chunks), maximizing network pipe utilization (8.14 MB/s) while protecting against Telegram 429 limits. Worker validates `Content-Length` (< 17 MiB), `X-Upload-Id`, and `X-Chunk-Index` before receiving ciphertext.
 6. **Telegram Dispatch:** Worker sends each chunk as a random `.bin` document (`<uuid>.bin`) to the private Telegram channel using `sendDocument` with zero caption.
-7. **Pending Chunks & Atomic Commit:** D1 records pending chunks. When the client commits the file, pending chunks are moved to the `chunks` table and `seq_counter` is atomically incremented.
-8. **Cancellation:** If an upload is cancelled, `DELETE /api/uploads/:uploadId` purges the orphaned chunk messages from Telegram immediately.
+7. **Pending Chunks & Atomic Commit:** D1 records pending chunks. When the client commits the file (`POST /api/items`), pending chunks are moved to the `chunks` table and `seq_counter` is atomically incremented with an automatic retry backoff loop to resolve concurrent sequence allocation.
+8. **Read-Back Verification:** Client automatically downloads ciphertext, verifies HMAC/AES-GCM integrity, matches SHA-256 against source plaintext, and updates `verifiedAt` in the manifest.
+9. **Cancellation:** If an upload is cancelled, `DELETE /api/uploads/:uploadId` purges the orphaned chunk messages from Telegram immediately.
 
 ### Playback & Lightbox Flow
 
