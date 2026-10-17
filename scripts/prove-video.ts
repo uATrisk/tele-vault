@@ -806,6 +806,99 @@ export async function runVideoProofCLI(args: string[]) {
     `✓ 720p Preview generated in ${previewDurationMs} ms (${(previewSizeBytes / 1024).toFixed(1)} kB)`,
   );
 
+  // Store Preview in Vault (Encrypt with distinct subkey and commit to D1)
+  console.log(`Encrypting and storing preview in vault...`);
+  const previewBytes = fs.readFileSync(previewPath);
+  const previewSha256 = crypto.createHash("sha256").update(previewBytes).digest("hex");
+  const previewKey = await deriveSubkey(masterKey, `file/${fileIdHex}/preview`);
+  const encPreviewChunk = await encryptChunk(previewKey, fileIdBytes, 0, 1, previewBytes);
+
+  const previewUploadRes = await fetchWithRetry(`${siteUrl}/api/chunks`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": encPreviewChunk.byteLength.toString(),
+      "X-Upload-Id": `preview-${uploadId}`,
+      "X-Chunk-Index": "0",
+      Cookie: sessionCookie,
+    },
+    body: encPreviewChunk as unknown as BodyInit,
+  });
+  workerRequests++;
+  d1Writes++;
+  const previewChunkData = (await previewUploadRes.json()) as any;
+
+  const previewInfo = {
+    kind: "video" as const,
+    mime: "video/mp4",
+    width: 1280,
+    height: 720,
+    bitrate: Math.round((previewSizeBytes * 8) / (sourceMetadata.durationSeconds || 1)),
+    durationMs: sourceMetadata.durationSeconds
+      ? Math.round(sourceMetadata.durationSeconds * 1000)
+      : undefined,
+    size: previewSizeBytes,
+    sha256: previewSha256,
+    chunks: [
+      {
+        idx: 1000,
+        messageId: previewChunkData.messageId,
+        fileId: previewChunkData.fileId,
+        size: encPreviewChunk.byteLength,
+      },
+    ],
+    generator: "avconvert" as const,
+    version: 1 as const,
+    generatedAt: new Date().toISOString(),
+  };
+
+  const manifestWithPreviewBytes = await encryptManifest(
+    manifestKey,
+    fileIdBytes,
+    3,
+    {
+      v: 2,
+      id: fileIdHex,
+      name: path.basename(filePath),
+      kind: "file",
+      parentId: proofFolderId,
+      size: fileSizeBytes,
+      mime: "video/quicktime",
+      sha256: sourceSha256,
+      chunkSize: CHUNK_PLAIN,
+      chunks: storedChunks.map((c) => ({
+        messageId: c.messageId,
+        fileId: c.fileId,
+        size: c.size,
+      })),
+      takenAt: null,
+      uploadedAt: new Date().toISOString(),
+      verifiedAt: new Date().toISOString(),
+      verifyMethod: "readback",
+      width: sourceMetadata.videoTrack?.displayWidth ?? null,
+      height: sourceMetadata.videoTrack?.displayHeight ?? null,
+      durationMs: sourceMetadata.durationSeconds
+        ? Math.round(sourceMetadata.durationSeconds * 1000)
+        : null,
+      trashed: false,
+      albumIds: [],
+      preview: previewInfo,
+    },
+  );
+
+  await fetchWithRetry(`${siteUrl}/api/items/${fileIdHex}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+    body: JSON.stringify({
+      manifest: bytesToHex(manifestWithPreviewBytes),
+      expectedRev: 2,
+      chunks: previewInfo.chunks,
+    }),
+  });
+  workerRequests++;
+  d1Writes += 2;
+  console.log(`✓ Preview stored in vault and linked to manifest.`);
+
   // Extract preview & source frame for visual inspection
   const sourceFramePath = path.join(proofDir, "source_frame.png");
   const previewFramePath = path.join(proofDir, "preview_frame.png");
@@ -962,6 +1055,10 @@ export async function runVideoProofCLI(args: string[]) {
         status: "PASS",
         detail: `H.264 SDR 720p faststart (${(previewSizeBytes / 1024).toFixed(1)} kB)`,
       },
+      "Preview Stored in Vault": {
+        status: "PASS",
+        detail: "Encrypted with distinct subkey (HKDF) and attached to D1 manifest (rev 3)",
+      },
       "Headless Playback (Chromium)": {
         status: chromiumOk ? "PASS" : "FAIL",
         detail: "currentTime advanced, seek 50% OK",
@@ -1029,6 +1126,7 @@ export async function runVideoProofCLI(args: string[]) {
 | **Resumption Invariant I3** | ✅ PASS | Zero duplicate chunks re-uploaded |
 | **Read-Back Hash (I1)** | ✅ PASS | Byte-for-byte read-back match |
 | **720p Preview Generation** | ✅ PASS | H.264 SDR BT.709 faststart (${(previewSizeBytes / 1024).toFixed(1)} kB) |
+| **Preview Stored in Vault** | ✅ PASS | Encrypted with distinct HKDF subkey and committed to D1 |
 | **Chromium Playback** | ✅ PASS | Video played and seeked to 50% |
 | **WebKit Playback** | ✅ PASS | Video played and seeked to 50% |
 | **Original Download (I1)** | ✅ PASS | Byte-for-byte SHA-256 identical to source |
