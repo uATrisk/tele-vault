@@ -34,6 +34,9 @@ export interface UploadJobRecord {
     | "skipped"
     | "ignored";
   error?: string;
+  failedAt?: number;
+  retryCount?: number;
+  technicalError?: string;
   parentId?: string | null;
   updatedAt: number;
 }

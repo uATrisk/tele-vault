@@ -1,16 +1,5 @@
-// Upload Center Modal & Control Hub (Minimal & Calm UI)
-
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Icon } from "./ui/Icon";
-import {
-  DialogRoot,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogPortal,
-  DialogOverlay,
-} from "./ui/Dialog";
 import { Button } from "./ui/Button";
 import {
   uploadManager,
@@ -19,13 +8,95 @@ import {
 } from "../upload/uploader";
 import { budgetGuard, BudgetStatus } from "../utils/budgetGuard";
 import { formatBytes } from "../utils/folderTree";
+import { getFileTypeMeta } from "../utils/fileType";
 
 interface UploadCenterModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUploadFiles?: () => void;
-  onOpenCheckFiles?: () => void;
-  onOpenReadyToWipe?: () => void;
+}
+
+type UploadSectionTab =
+  | "all"
+  | "uploading"
+  | "waiting"
+  | "failed"
+  | "verified"
+  | "skipped";
+
+function formatSpeed(bytesPerSec?: number): string {
+  if (!bytesPerSec || bytesPerSec <= 0) return "";
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+
+function formatEta(seconds?: number): string {
+  if (!seconds || seconds <= 0 || !isFinite(seconds)) return "";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  if (mins < 60) return `${mins}m ${secs}s`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${mins % 60}m`;
+}
+
+function formatTimeAgo(timestamp?: number): string {
+  if (!timestamp) return "just now";
+  const diffMs = Date.now() - timestamp;
+  const mins = Math.max(1, Math.floor(diffMs / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+export function getPlainStageText(item: UploadQueueItem): string {
+  if (item.status === "failed" || item.status === "error") return "Failed";
+  if (item.status === "verified" || item.status === "done") return "Verified";
+  if (item.subStatus === "budget_paused")
+    return "Waiting (Daily limit reset at 5:30 AM)";
+  if (item.status === "paused") return "Paused";
+
+  if (item.subStatus === "hashing" || item.status === "hashing")
+    return "Preparing";
+  if (item.subStatus === "encrypting") return "Encrypting";
+  if (item.subStatus === "uploading" || item.status === "uploading") {
+    return `Uploading (${item.progress}%)`;
+  }
+  if (item.subStatus === "committing") return "Saving";
+  if (item.subStatus === "verifying" || item.status === "verifying")
+    return "Checking upload…";
+
+  if (item.status === "queued") return "Waiting";
+  if (item.status === "skipped") return "Skipped";
+  if (item.status === "ignored") return "Ignored";
+  return "Preparing";
+}
+
+export function generateCsvReport(queue: UploadQueueItem[]): string {
+  const headers = [
+    "Upload ID",
+    "File Name",
+    "Size (bytes)",
+    "Status",
+    "Plain Reason / Stage",
+    "Retries",
+    "Failed At",
+    "Verified At",
+    "Technical Error",
+  ];
+  const rows = queue.map((q) => [
+    q.id,
+    `"${q.name.replace(/"/g, '""')}"`,
+    q.size,
+    q.status,
+    `"${(q.error || q.ignoredReason || getPlainStageText(q)).replace(/"/g, '""')}"`,
+    q.retryCount || 0,
+    q.failedAt ? new Date(q.failedAt).toISOString() : "",
+    q.verifiedAt || "",
+    `"${(q.technicalError || "").replace(/"/g, '""')}"`,
+  ]);
+  return [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
 }
 
 export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
@@ -35,14 +106,18 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 }) => {
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const [budget, setBudget] = useState<BudgetStatus>(budgetGuard.getStatus());
-  const [filter, setFilter] = useState<UploadStatus | "all">("all");
+  const [activeTab, setActiveTab] = useState<UploadSectionTab>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
+  const [confirmCancelAll, setConfirmCancelAll] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState(uploadManager.cleanupNotice);
 
   useEffect(() => {
     setQueue(uploadManager.getQueue());
     setCleanupNotice(uploadManager.cleanupNotice);
+
     const unsubsUpload = uploadManager.subscribe((items) => {
-      setQueue(items);
+      setQueue([...items]);
       setCleanupNotice(uploadManager.cleanupNotice);
     });
     const unsubsBudget = budgetGuard.subscribe((b) => {
@@ -55,493 +130,651 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     };
   }, []);
 
-  const verifiedCount = queue.filter(
-    (i) => i.status === "verified" || i.status === "done",
-  ).length;
-  const uploadingCount = queue.filter(
-    (i) =>
-      i.status === "uploading" ||
-      i.status === "committing" ||
-      i.status === "verifying",
-  ).length;
-  const waitingCount = queue.filter(
-    (i) => i.status === "queued" || i.status === "paused",
-  ).length;
-  const failedCount = queue.filter(
-    (i) => i.status === "failed" || i.status === "error",
-  ).length;
-  const skippedCount = queue.filter((i) => i.status === "skipped").length;
-  const ignoredCount = queue.filter((i) => i.status === "ignored").length;
-
-  const totalBytes = queue.reduce((acc, i) => acc + (i.size || 0), 0);
-  const uploadedBytes = queue.reduce(
-    (acc, i) => acc + (i.bytesUploaded || 0),
-    0,
+  // Categorize counts
+  const uploadingItems = useMemo(
+    () =>
+      queue.filter(
+        (i) =>
+          i.status === "uploading" ||
+          i.status === "hashing" ||
+          i.status === "committing" ||
+          i.status === "verifying",
+      ),
+    [queue],
   );
-  const currentSpeed = queue.find((i) => i.status === "uploading")?.speed || 0;
-  const activeEta = queue.find((i) => i.status === "uploading")?.etaSeconds;
 
-  const filteredQueue =
-    filter === "all"
-      ? queue
-      : queue.filter((i) => {
-          if (filter === "verified")
-            return i.status === "verified" || i.status === "done";
-          if (filter === "failed")
-            return i.status === "failed" || i.status === "error";
-          if (filter === "uploading")
-            return (
-              i.status === "uploading" ||
-              i.status === "committing" ||
-              i.status === "verifying"
-            );
-          if (filter === "paused")
-            return i.status === "paused" || i.status === "queued";
-          return i.status === filter;
-        });
+  const waitingItems = useMemo(
+    () =>
+      queue.filter(
+        (i) =>
+          i.status === "queued" ||
+          i.status === "paused" ||
+          i.subStatus === "budget_paused",
+      ),
+    [queue],
+  );
 
-  const handleExportReport = () => {
-    const headers = [
-      "ID",
-      "File Name",
-      "Size (bytes)",
-      "Status",
-      "SubStatus",
-      "Progress %",
-      "Error",
-      "Verified At",
-    ];
-    const rows = queue.map((q) => [
-      q.id,
-      `"${q.name.replace(/"/g, '""')}"`,
-      q.size,
-      q.status,
-      q.subStatus || "",
-      q.progress,
-      `"${(q.error || q.ignoredReason || "").replace(/"/g, '""')}"`,
-      q.verifiedAt || "",
-    ]);
-    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `televault-upload-session-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const failedItems = useMemo(
+    () => queue.filter((i) => i.status === "failed" || i.status === "error"),
+    [queue],
+  );
+
+  const verifiedItems = useMemo(
+    () => queue.filter((i) => i.status === "verified" || i.status === "done"),
+    [queue],
+  );
+
+  const skippedItems = useMemo(
+    () => queue.filter((i) => i.status === "skipped" || i.status === "ignored"),
+    [queue],
+  );
+
+  // Auto-switch away from tab if count drops to 0
+  useEffect(() => {
+    if (activeTab === "uploading" && uploadingItems.length === 0) setActiveTab("all");
+    if (activeTab === "waiting" && waitingItems.length === 0) setActiveTab("all");
+    if (activeTab === "failed" && failedItems.length === 0) setActiveTab("all");
+    if (activeTab === "verified" && verifiedItems.length === 0) setActiveTab("all");
+    if (activeTab === "skipped" && skippedItems.length === 0) setActiveTab("all");
+  }, [activeTab, uploadingItems.length, waitingItems.length, failedItems.length, verifiedItems.length, skippedItems.length]);
+
+  // Overall speed and ETA
+  const currentSpeed = queue.find((i) => i.speed > 0)?.speed || 0;
+  const activeEta = queue.find((i) => i.etaSeconds)?.etaSeconds;
+
+  // Filtered queue based on active tab and search query
+  const filteredQueue = useMemo(() => {
+    let list: UploadQueueItem[] = queue;
+    if (activeTab === "uploading") list = uploadingItems;
+    else if (activeTab === "waiting") list = waitingItems;
+    else if (activeTab === "failed") list = failedItems;
+    else if (activeTab === "verified") list = verifiedItems;
+    else if (activeTab === "skipped") list = skippedItems;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter((item) => item.name.toLowerCase().includes(q));
+    }
+    return list;
+  }, [queue, activeTab, searchQuery, uploadingItems, waitingItems, failedItems, verifiedItems, skippedItems]);
+
+  // Summary line text
+  const summaryLine = useMemo(() => {
+    if (queue.length === 0) return "No uploads in queue";
+
+    const parts: string[] = [];
+    if (uploadingItems.length > 0) {
+      const currentIdx = verifiedItems.length + failedItems.length + 1;
+      parts.push(`Uploading ${currentIdx} of ${queue.length}`);
+    } else if (waitingItems.length > 0) {
+      parts.push(`${waitingItems.length} waiting`);
+    } else {
+      parts.push(`All ${queue.length} completed`);
+    }
+
+    if (verifiedItems.length > 0) {
+      parts.push(`${verifiedItems.length} verified`);
+    }
+    if (failedItems.length > 0) {
+      parts.push(`${failedItems.length} failed`);
+    }
+    if (currentSpeed > 0 && uploadingItems.length > 0) {
+      parts.push(formatSpeed(currentSpeed));
+    }
+    if (activeEta && activeEta > 0 && uploadingItems.length > 0) {
+      parts.push(`about ${formatEta(activeEta)} left`);
+    }
+
+    return parts.join(" • ");
+  }, [queue.length, uploadingItems.length, verifiedItems.length, failedItems.length, waitingItems.length, currentSpeed, activeEta]);
+
+  // Export report as CSV or JSON
+  const handleExportReport = (format: "csv" | "json") => {
+    if (format === "csv") {
+      const csv = generateCsvReport(queue);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `televault-upload-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } else {
+      const report = queue.map((q) => ({
+        id: q.id,
+        name: q.name,
+        size: q.size,
+        status: q.status,
+        stage: getPlainStageText(q),
+        error: q.error || q.ignoredReason || null,
+        technicalError: q.technicalError || null,
+        retryCount: q.retryCount || 0,
+        failedAt: q.failedAt ? new Date(q.failedAt).toISOString() : null,
+        verifiedAt: q.verifiedAt || null,
+        verifiedHash: Boolean(q.verifiedAt),
+      }));
+      const blob = new Blob([JSON.stringify(report, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `televault-upload-report-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
   };
 
-  const isQueueEmpty = queue.length === 0;
+  if (!isOpen) return null;
 
   return (
-    <DialogRoot
-      open={isOpen}
-      onOpenChange={(open: boolean) => !open && onClose()}
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-end sm:pt-16 sm:pr-4 bg-black/40 sm:bg-transparent backdrop-blur-xs sm:backdrop-blur-none animate-in fade-in duration-150"
+      onClick={onClose}
     >
-      <DialogPortal>
-        <DialogOverlay />
-        <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col p-6 overflow-hidden">
-          {/* Header: Clean title, no duplicate migration tool buttons */}
-          <DialogHeader className="shrink-0 pb-3 border-b border-divider/20">
-            <DialogTitle className="text-lg font-semibold text-text-primary flex items-center justify-between">
-              <span className="flex items-center gap-2.5">
-                <Icon name="upload" size={22} className="text-accent" />
+      <div
+        className="w-full sm:w-[540px] max-w-full h-full sm:h-auto sm:max-h-[85vh] bg-surface text-text-primary rounded-t-3xl sm:rounded-3xl shadow-[0_16px_60px_rgba(0,0,0,0.2),0_4px_16px_rgba(0,0,0,0.08)] border border-divider/40 flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150 select-none"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Panel Header */}
+        <div className="px-5 py-4 border-b border-divider/20 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center">
+              <Icon name="upload" size={18} />
+            </span>
+            <div>
+              <div className="text-sm font-semibold tracking-tight text-text-primary">
                 Upload Center
-              </span>
-            </DialogTitle>
-          </DialogHeader>
+              </div>
+              <div className="text-[11px] text-text-secondary truncate max-w-[340px]">
+                {summaryLine}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Upload Center"
+            className="p-1.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-hover active:bg-hover transition-colors cursor-pointer"
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </div>
 
-          <div className="flex-1 overflow-y-auto py-4 space-y-4">
-            {cleanupNotice && (
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs ${
-                  cleanupNotice.type === "success"
-                    ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
-                    : "bg-red-50 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-800 dark:text-red-300"
+        {/* Cleanup Notice Banner */}
+        {cleanupNotice && (
+          <div
+            className={`px-4 py-2 border-b flex items-center justify-between gap-3 text-xs shrink-0 ${
+              cleanupNotice.type === "success"
+                ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
+                : "bg-red-50 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-800 dark:text-red-300"
+            }`}
+          >
+            <div className="flex items-center gap-2 truncate">
+              <Icon
+                name={cleanupNotice.type === "success" ? "check_circle" : "warning"}
+                size={15}
+                className="shrink-0"
+              />
+              <span className="truncate">{cleanupNotice.message}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {cleanupNotice.failedUploadId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    uploadManager.retryCleanup(cleanupNotice.failedUploadId!)
+                  }
+                  className="px-2 py-0.5 rounded bg-red-600 text-white font-medium hover:bg-red-700 text-[11px] cursor-pointer"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  uploadManager.clearCleanupNotice();
+                  setCleanupNotice(null);
+                }}
+                className="p-1 hover:opacity-70 cursor-pointer"
+                aria-label="Dismiss notice"
+              >
+                <Icon name="close" size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Daily limit pause alert banner */}
+        {budget.isPaused && (
+          <div className="px-4 py-2 bg-amber-500/10 border-b border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2 shrink-0">
+            <Icon name="schedule" size={15} className="text-amber-500 shrink-0" />
+            <span>
+              Daily limit reached — uploads will continue automatically at 5:30 AM
+            </span>
+          </div>
+        )}
+
+        {/* Section Tabs (Shown only when counts apply) */}
+        {queue.length > 0 && (
+          <div className="px-4 pt-3 pb-1 border-b border-divider/20 flex items-center gap-1.5 overflow-x-auto shrink-0 scrollbar-none">
+            <button
+              type="button"
+              onClick={() => setActiveTab("all")}
+              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                activeTab === "all"
+                  ? "bg-accent text-white"
+                  : "bg-surface-secondary/70 text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              All ({queue.length})
+            </button>
+
+            {uploadingItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("uploading")}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  activeTab === "uploading"
+                    ? "bg-blue-600 text-white"
+                    : "bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <Icon
-                    name={
-                      cleanupNotice.type === "success"
-                        ? "check_circle"
-                        : "warning"
-                    }
-                    size={16}
-                    className="shrink-0"
-                  />
-                  <span>{cleanupNotice.message}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {cleanupNotice.failedUploadId && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        uploadManager.retryCleanup(
-                          cleanupNotice.failedUploadId!,
-                        )
-                      }
-                      className="px-2.5 py-1 rounded bg-red-600 text-white font-medium hover:bg-red-700 cursor-pointer text-[11px]"
-                    >
-                      Retry
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      uploadManager.clearCleanupNotice();
-                      setCleanupNotice(null);
-                    }}
-                    className="p-1 hover:opacity-70 cursor-pointer"
-                    aria-label="Dismiss notice"
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-              </div>
+                Uploading ({uploadingItems.length})
+              </button>
             )}
 
-            {isQueueEmpty ? (
-              /* Problem 8: Empty state drop zone / upload button instead of "No items matching current view" */
-              <div className="flex flex-col items-center justify-center py-12 px-6 text-center border-2 border-dashed border-divider/40 rounded-2xl bg-surface-secondary/20 space-y-3">
-                <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent">
-                  <Icon name="upload" size={26} />
-                </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-semibold text-text-primary">
-                    No active uploads
-                  </div>
-                  <div className="text-xs text-text-secondary max-w-xs leading-relaxed">
-                    Drag and drop photos, videos, or folders here, or click
-                    below to select files from your computer.
-                  </div>
-                </div>
-                {onUploadFiles && (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      onClose();
-                      onUploadFiles();
-                    }}
-                    className="mt-2 px-5 font-medium rounded-full cursor-pointer shadow-xs"
-                  >
-                    Upload files
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <>
-                {/* Problem 4: Simple progress line instead of 6 big stat cards */}
-                <div className="p-3.5 rounded-xl bg-surface-secondary/40 border border-divider/20 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 text-text-primary font-medium">
-                    {uploadingCount > 0 ? (
-                      <>
-                        <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" />
-                        <span>
-                          Uploading {verifiedCount + failedCount + 1} of{" "}
-                          {queue.length} • {verifiedCount} verified
-                        </span>
-                      </>
-                    ) : failedCount > 0 ? (
-                      <>
-                        <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                        <span>
-                          {verifiedCount} of {queue.length} verified
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                        <span>All {queue.length} files verified</span>
-                      </>
-                    )}
-                    {totalBytes > 0 && uploadingCount > 0 && (
-                      <span className="text-text-secondary font-normal">
-                        ({formatBytes(uploadedBytes)} of{" "}
-                        {formatBytes(totalBytes)})
-                      </span>
-                    )}
-                    {currentSpeed > 0 && (
-                      <span className="text-text-secondary font-normal">
-                        • {formatBytes(currentSpeed)}/s
-                      </span>
-                    )}
-                    {activeEta !== undefined && activeEta > 0 && (
-                      <span className="text-text-secondary font-normal">
-                        • {Math.floor(activeEta / 60)}m {activeEta % 60}s left
-                      </span>
-                    )}
-                  </div>
+            {waitingItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("waiting")}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  activeTab === "waiting"
+                    ? "bg-amber-600 text-white"
+                    : "bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
+                }`}
+              >
+                Waiting ({waitingItems.length})
+              </button>
+            )}
 
-                  {/* Problem 4: Show Failed only when at least 1 failure, in red, with retry button */}
-                  {failedCount > 0 && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-red-500 font-semibold flex items-center gap-1">
-                        <Icon name="error" size={14} />
-                        {failedCount} failed
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => uploadManager.retryFailed()}
-                        className="h-7 text-xs text-red-500 border-red-500/30 hover:bg-red-500/10 cursor-pointer"
-                      >
-                        Retry failed
-                      </Button>
-                    </div>
-                  )}
-                </div>
+            {failedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("failed")}
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center gap-1 ${
+                  activeTab === "failed"
+                    ? "bg-red-600 text-white"
+                    : "bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25"
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                FAILED ({failedItems.length})
+              </button>
+            )}
 
-                {/* Plain sentence explanations for skipped / ignored if present */}
-                {(skippedCount > 0 || ignoredCount > 0) && (
-                  <div className="space-y-1 px-1 text-[11px] text-text-secondary">
-                    {skippedCount > 0 && (
-                      <div>
-                        Skipped ({skippedCount}): Already safely stored in your
-                        vault.
-                      </div>
-                    )}
-                    {ignoredCount > 0 && (
-                      <div>
-                        Ignored ({ignoredCount}): System temporary or
-                        unsupported file.
-                      </div>
-                    )}
-                  </div>
-                )}
+            {verifiedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("verified")}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  activeTab === "verified"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                }`}
+              >
+                Verified ({verifiedItems.length})
+              </button>
+            )}
 
-                {/* Problem 7: Daily Budget - Show only when above 70%, in plain words */}
-                {budget.percentageUsed >= 70 && (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-2">
-                    <Icon name="info" size={16} className="shrink-0" />
-                    <span>
-                      {budget.isPaused
-                        ? "Daily limit reached — uploads will continue automatically at 5:30 AM"
-                        : "Daily limit almost reached — uploads will continue automatically at 5:30 AM"}
-                    </span>
-                  </div>
-                )}
-
-                {/* Problem 6: Action toolbar only shown when uploads exist */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => uploadManager.pauseAll()}
-                      className="h-8 text-xs cursor-pointer"
-                    >
-                      <Icon name="pause" size={14} className="mr-1" />
-                      Pause all
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => uploadManager.resumeAll()}
-                      className="h-8 text-xs cursor-pointer"
-                    >
-                      <Icon name="play_arrow" size={14} className="mr-1" />
-                      Resume
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="text"
-                      onClick={() => uploadManager.clearFinished()}
-                      className="h-8 text-xs text-text-secondary cursor-pointer"
-                    >
-                      Clear finished
-                    </Button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {failedCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFilter(filter === "failed" ? "all" : "failed")
-                        }
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                          filter === "failed"
-                            ? "bg-red-500 text-white"
-                            : "bg-surface-secondary text-text-secondary hover:text-text-primary"
-                        }`}
-                      >
-                        Failed ({failedCount})
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setFilter("all")}
-                      className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                        filter === "all"
-                          ? "bg-text-primary text-surface"
-                          : "bg-surface-secondary text-text-secondary hover:text-text-primary"
-                      }`}
-                    >
-                      All ({queue.length})
-                    </button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={handleExportReport}
-                      className="h-8 text-xs cursor-pointer"
-                    >
-                      <Icon name="download" size={14} className="mr-1" />
-                      Export report
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Per-File List */}
-                <div className="border border-divider/20 rounded-xl divide-y divide-divider/15 overflow-hidden text-xs">
-                  {filteredQueue.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3 flex items-center justify-between gap-3 hover:bg-hover/50 transition-colors"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div
-                          className="font-medium text-text-primary truncate"
-                          title={item.name}
-                        >
-                          {item.name}
-                        </div>
-                        <div className="flex items-center gap-2 text-[11px] text-text-secondary">
-                          <span>{formatBytes(item.size)}</span>
-                          {item.totalChunks ? (
-                            <span>
-                              {item.uploadedChunks || 0}/{item.totalChunks}{" "}
-                              chunks
-                            </span>
-                          ) : null}
-                          {item.error && (
-                            <span className="text-red-500 font-medium">
-                              {item.error}
-                            </span>
-                          )}
-                          {item.ignoredReason && (
-                            <span className="text-amber-500 font-medium">
-                              {item.ignoredReason}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Progress & Status Badges */}
-                      <div className="shrink-0 flex items-center gap-2">
-                        {item.status === "uploading" ||
-                        item.status === "committing" ||
-                        item.status === "verifying" ? (
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[11px] text-text-secondary">
-                              {item.progress}%
-                            </span>
-                            <div className="w-16 h-1.5 bg-divider/40 rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-accent transition-all duration-150"
-                                style={{ width: `${item.progress}%` }}
-                              />
-                            </div>
-                          </div>
-                        ) : null}
-
-                        {/* Preview Status Badge with Retry */}
-                        {item.previewStatus === "ready" && (
-                          <span
-                            data-testid={`preview-status-${item.id}`}
-                            className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-[11px]"
-                          >
-                            Preview ready
-                          </span>
-                        )}
-                        {item.previewStatus === "missing" && (
-                          <span
-                            data-testid={`preview-status-${item.id}`}
-                            className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-[11px] flex items-center gap-1"
-                          >
-                            <span>Preview missing</span>
-                            <button
-                              type="button"
-                              data-testid={`retry-preview-${item.id}`}
-                              onClick={() =>
-                                uploadManager.retryPreview(item.id)
-                              }
-                              className="underline font-semibold hover:text-amber-700 dark:hover:text-amber-300 ml-1 cursor-pointer"
-                            >
-                              Retry
-                            </button>
-                          </span>
-                        )}
-                        {item.previewStatus === "failed" && (
-                          <span
-                            data-testid={`preview-status-${item.id}`}
-                            className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-[11px] flex items-center gap-1"
-                          >
-                            <span>Preview failed</span>
-                            <button
-                              type="button"
-                              data-testid={`retry-preview-${item.id}`}
-                              onClick={() =>
-                                uploadManager.retryPreview(item.id)
-                              }
-                              className="underline font-semibold hover:text-red-700 dark:hover:text-red-300 ml-1 cursor-pointer"
-                            >
-                              Retry
-                            </button>
-                          </span>
-                        )}
-
-                        {item.status === "verified" && (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
-                            Verified
-                          </span>
-                        )}
-                        {item.status === "skipped" && (
-                          <span className="px-2 py-0.5 rounded-md bg-gray-500/10 text-text-secondary font-medium">
-                            Skipped
-                          </span>
-                        )}
-                        {item.status === "ignored" && (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">
-                            Ignored
-                          </span>
-                        )}
-                        {item.status === "failed" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-6 text-[11px] text-red-500 border-red-500/30 cursor-pointer"
-                            onClick={() => uploadManager.resume(item.id)}
-                          >
-                            Retry
-                          </Button>
-                        )}
-                        {item.status === "paused" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-6 text-[11px] cursor-pointer"
-                            onClick={() => uploadManager.resume(item.id)}
-                          >
-                            Resume
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
+            {skippedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("skipped")}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  activeTab === "skipped"
+                    ? "bg-slate-600 text-white"
+                    : "bg-surface-secondary/70 text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Skipped ({skippedItems.length})
+              </button>
             )}
           </div>
+        )}
 
-          {/* Problem 5: Removed developer footer text */}
-          <DialogFooter className="shrink-0 pt-3 border-t border-divider/20 flex items-center justify-end">
-            <Button variant="text" onClick={onClose} className="cursor-pointer">
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </DialogPortal>
-    </DialogRoot>
+        {/* Search & Bulk Actions Toolbar */}
+        {queue.length > 0 && (
+          <div className="px-4 py-2 border-b border-divider/20 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+            {/* Search Filter */}
+            {queue.length > 4 ? (
+              <div className="relative flex-1 min-w-[140px] max-w-xs">
+                <Icon
+                  name="search"
+                  size={14}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary"
+                />
+                <input
+                  type="text"
+                  placeholder="Filter by name..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-2 py-1 text-xs rounded-lg bg-surface-secondary/50 border border-divider/30 text-text-primary placeholder:text-text-secondary focus:outline-none focus:ring-1 focus:ring-accent"
+                />
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {/* Applicable Bulk Actions */}
+            <div className="flex items-center gap-1.5 ml-auto">
+              {failedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => uploadManager.retryFailed()}
+                  className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-medium hover:bg-red-700 cursor-pointer flex items-center gap-1 text-[11px]"
+                >
+                  <Icon name="refresh" size={13} />
+                  <span>Retry all failed</span>
+                </button>
+              )}
+
+              {uploadingItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => uploadManager.pauseAll()}
+                  className="px-2 py-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer text-[11px]"
+                >
+                  Pause all
+                </button>
+              )}
+
+              {waitingItems.some((w) => w.status === "paused") && (
+                <button
+                  type="button"
+                  onClick={() => uploadManager.resumeAll()}
+                  className="px-2 py-1 rounded-lg text-accent font-medium hover:bg-accent/10 cursor-pointer text-[11px]"
+                >
+                  Resume all
+                </button>
+              )}
+
+              {verifiedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => uploadManager.clearFinished()}
+                  className="px-2 py-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer text-[11px]"
+                >
+                  Clear finished
+                </button>
+              )}
+
+              {uploadingItems.length > 0 || waitingItems.length > 0 ? (
+                !confirmCancelAll ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancelAll(true)}
+                    className="px-2 py-1 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer text-[11px]"
+                  >
+                    Cancel all
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1 bg-red-500/10 px-2 py-0.5 rounded-lg border border-red-500/20">
+                    <span className="text-[10px] text-red-600 font-semibold">
+                      Cancel all?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        uploadManager.cancelAll();
+                        setConfirmCancelAll(false);
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold text-[10px] cursor-pointer"
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelAll(false)}
+                      className="px-1 text-text-secondary hover:text-text-primary text-[10px] cursor-pointer"
+                    >
+                      No
+                    </button>
+                  </div>
+                )
+              ) : null}
+
+              {/* Export report */}
+              <div className="relative group">
+                <button
+                  type="button"
+                  onClick={() => handleExportReport("csv")}
+                  title="Export session report"
+                  className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer"
+                >
+                  <Icon name="download" size={15} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Content List / Empty State */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+          {queue.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 px-6 text-center border-2 border-dashed border-divider/30 rounded-2xl bg-surface-secondary/20 space-y-3">
+              <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent">
+                <Icon name="upload" size={24} />
+              </div>
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-text-primary">
+                  No active uploads
+                </div>
+                <div className="text-xs text-text-secondary max-w-xs leading-relaxed">
+                  Drag and drop files or folders here, or click below to upload.
+                </div>
+              </div>
+              {onUploadFiles && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    onUploadFiles();
+                  }}
+                  className="mt-1 px-4 font-medium rounded-full cursor-pointer shadow-xs"
+                >
+                  Upload files
+                </Button>
+              )}
+            </div>
+          ) : filteredQueue.length === 0 ? (
+            <div className="py-8 text-center text-xs text-text-secondary">
+              No files in this section.
+            </div>
+          ) : (
+            filteredQueue.map((item) => {
+              const meta = getFileTypeMeta(item.name);
+              const isFailed = item.status === "failed" || item.status === "error";
+              const isUploading =
+                item.status === "uploading" ||
+                item.status === "hashing" ||
+                item.status === "committing" ||
+                item.status === "verifying";
+              const isPaused = item.status === "paused";
+              const isDetailsOpen = Boolean(expandedDetails[item.id]);
+
+              return (
+                <div
+                  key={item.id}
+                  className={`p-3 rounded-2xl border transition-all text-xs ${
+                    isFailed
+                      ? "bg-red-50/50 dark:bg-red-950/20 border-red-300 dark:border-red-900/60"
+                      : "bg-surface-secondary/30 border-divider/20 hover:border-divider/40"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    {/* Icon */}
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isFailed
+                          ? "bg-red-500/15 text-red-500"
+                          : "bg-accent/10 text-accent"
+                      }`}
+                    >
+                      <Icon
+                        name={isFailed ? "error" : (meta.icon as any)}
+                        size={18}
+                      />
+                    </div>
+
+                    {/* File Details */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-text-primary truncate">
+                          {item.name}
+                        </span>
+                        <span className="text-[11px] text-text-secondary shrink-0">
+                          {formatBytes(item.size)}
+                        </span>
+                      </div>
+
+                      {/* Stage / Plain English Reason */}
+                      <div className="flex items-center justify-between gap-2 mt-0.5 text-[11px]">
+                        <span
+                          className={`font-medium truncate ${
+                            isFailed
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-text-secondary"
+                          }`}
+                        >
+                          {isFailed
+                            ? item.error || "Upload failed"
+                            : getPlainStageText(item)}
+                        </span>
+
+                        {isUploading && (
+                          <span className="text-text-secondary font-normal shrink-0">
+                            {item.speed > 0 ? formatSpeed(item.speed) : ""}{" "}
+                            {item.etaSeconds ? `• ${formatEta(item.etaSeconds)} left` : ""}
+                          </span>
+                        )}
+
+                        {isFailed && item.failedAt && (
+                          <span className="text-text-secondary text-[10px] shrink-0">
+                            {formatTimeAgo(item.failedAt)}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Progress Bar */}
+                      {isUploading && (
+                        <div className="h-1 w-full rounded-full bg-divider/20 mt-2 overflow-hidden">
+                          <div
+                            style={{ width: `${item.progress}%` }}
+                            className="h-full bg-accent transition-all duration-300 ease-out"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Per-file Actions */}
+                    <div className="flex items-center gap-1 shrink-0 ml-1">
+                      {isUploading && (
+                        <button
+                          type="button"
+                          onClick={() => uploadManager.pause(item.id)}
+                          title="Pause upload"
+                          className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer"
+                        >
+                          <Icon name="pause" size={16} />
+                        </button>
+                      )}
+
+                      {isPaused && (
+                        <button
+                          type="button"
+                          onClick={() => uploadManager.resume(item.id)}
+                          title="Resume upload"
+                          className="p-1.5 rounded-lg text-accent hover:bg-accent/10 cursor-pointer"
+                        >
+                          <Icon name="play_arrow" size={16} />
+                        </button>
+                      )}
+
+                      {isFailed && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => uploadManager.resume(item.id)}
+                            title="Retry file"
+                            className="px-2 py-1 rounded-lg bg-red-600 text-white font-medium hover:bg-red-700 cursor-pointer text-[11px] flex items-center gap-1"
+                          >
+                            <Icon name="refresh" size={12} />
+                            <span>Retry</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => uploadManager.dismiss(item.id)}
+                            title="Dismiss failed file"
+                            className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer"
+                          >
+                            <Icon name="close" size={15} />
+                          </button>
+                        </>
+                      )}
+
+                      {!isFailed &&
+                        item.status !== "verified" &&
+                        item.status !== "done" && (
+                          <button
+                            type="button"
+                            onClick={() => uploadManager.cancel(item.id)}
+                            title="Cancel upload"
+                            className="p-1.5 rounded-lg text-text-secondary hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          >
+                            <Icon name="close" size={16} />
+                          </button>
+                        )}
+                    </div>
+                  </div>
+
+                  {/* FAILED section extra details & technical toggle */}
+                  {isFailed && (
+                    <div className="mt-2.5 pt-2 border-t border-red-200 dark:border-red-900/40 text-[11px] space-y-1.5">
+                      <div className="flex items-center justify-between text-text-secondary">
+                        <span>
+                          Retried {item.retryCount || 1} time
+                          {(item.retryCount || 1) === 1 ? "" : "s"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedDetails((prev) => ({
+                              ...prev,
+                              [item.id]: !prev[item.id],
+                            }))
+                          }
+                          className="text-text-secondary hover:text-text-primary underline cursor-pointer text-[10px]"
+                        >
+                          {isDetailsOpen
+                            ? "Hide technical details"
+                            : "Show technical details"}
+                        </button>
+                      </div>
+
+                      {isDetailsOpen && (
+                        <div className="p-2 rounded-lg bg-black/10 dark:bg-black/40 font-mono text-[10px] text-text-primary break-all whitespace-pre-wrap select-text">
+                          {item.technicalError || item.error || "No error details available"}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
   );
 };

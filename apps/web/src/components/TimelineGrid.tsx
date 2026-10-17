@@ -14,7 +14,10 @@ interface TimelineGridProps {
   selectedIds: Set<string>;
   onToggleSelect: (id: string, e?: React.MouseEvent) => void;
   onItemClick: (item: ItemManifest) => void;
-  onDropFiles: (files: FileList | File[]) => void;
+  onDropFiles: (
+    files: FileList | File[],
+    originCoords?: { x: number; y: number },
+  ) => void;
   filterLabel?: string;
   uploadQueue?: UploadQueueItem[];
   onCancelUpload?: (id: string) => void;
@@ -240,7 +243,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        if (e.dataTransfer.files) onDropFiles(e.dataTransfer.files);
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          onDropFiles(e.dataTransfer.files, {
+            x: e.clientX,
+            y: e.clientY,
+          });
+        }
       }}
     >
       {activeMediaUploads.length > 0 && (

@@ -4,6 +4,7 @@ import { Menu, MenuItemProps } from "./ui/Menu";
 import { formatBytes } from "../utils/folderTree";
 import { BrandLogo } from "./ui/BrandLogo";
 import { motion } from "motion/react";
+import { StorageBreakdown } from "../utils/storageBreakdown";
 
 export type NavRoute = "drive" | "photos" | "recent" | "starred" | "trash";
 
@@ -15,6 +16,8 @@ interface DriveSidebarProps {
   onUploadPhotos?: () => void;
   onUploadFolder: () => void;
   usedBytes: number;
+  storageBreakdown?: StorageBreakdown;
+  onOpenStorageDetails?: () => void;
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
   onOpenUploadCenter?: () => void;
@@ -30,6 +33,8 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   onUploadPhotos,
   onUploadFolder,
   usedBytes,
+  storageBreakdown,
+  onOpenStorageDetails,
   isOpenMobile = false,
   onCloseMobile,
   onOpenUploadCenter,
@@ -39,6 +44,24 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
   const [isMobileNewSheetOpen, setIsMobileNewSheetOpen] = useState(false);
   const newButtonRef = useRef<HTMLButtonElement>(null);
+
+  const totalUsed = storageBreakdown?.totalUsed ?? usedBytes;
+  const photoPct =
+    totalUsed > 0 && storageBreakdown
+      ? (storageBreakdown.photos.bytes / totalUsed) * 100
+      : 0;
+  const videoPct =
+    totalUsed > 0 && storageBreakdown
+      ? (storageBreakdown.videos.bytes / totalUsed) * 100
+      : 0;
+  const otherPct =
+    totalUsed > 0 && storageBreakdown
+      ? (storageBreakdown.others.bytes / totalUsed) * 100
+      : 0;
+  const trashPct =
+    totalUsed > 0 && storageBreakdown
+      ? (storageBreakdown.trash.bytes / totalUsed) * 100
+      : 0;
 
   const navItems: Array<{ route: NavRoute; label: string; icon: IconName }> = [
     { route: "drive", label: "My Drive", icon: "folder" },
@@ -80,7 +103,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   ];
 
   const sidebarContent = (
-    <div className="flex flex-col h-full py-4 px-3 select-none">
+    <div className="flex flex-col h-full py-4 px-3 select-none justify-between">
       <div className="space-y-4">
         {/* Google Drive + New Floating Action Button (Desktop / Drawer) */}
         <div className="px-1 py-1">
@@ -152,15 +175,56 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
             );
           })}
         </nav>
+      </div>
 
-        {/* Storage Information: small calm text, no fake bar, hidden when 0 */}
-        {usedBytes > 0 && (
-          <div className="pt-3 border-t border-divider/30 px-3">
-            <div className="text-xs text-text-secondary font-medium">
-              {formatBytes(usedBytes)} stored
-            </div>
+      {/* Storage Information (Part E) */}
+      <div className="block md:hidden lg:block pt-3 border-t border-divider/30 px-1 mt-auto">
+        <button
+          type="button"
+          onClick={onOpenStorageDetails}
+          className="w-full text-left p-2 rounded-xl hover:bg-hover active:bg-hover/80 transition-all cursor-pointer group"
+          title="Click for storage details"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors mb-1.5">
+            <span>
+              {totalUsed === 0
+                ? "0 B used • Unlimited"
+                : `${formatBytes(totalUsed)} used • Unlimited`}
+            </span>
           </div>
-        )}
+          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-zinc-700 flex overflow-hidden">
+            {totalUsed === 0 ? (
+              <div className="h-full w-full bg-slate-200 dark:bg-zinc-700" />
+            ) : (
+              <>
+                {photoPct > 0 && (
+                  <div
+                    style={{ width: `${photoPct}%` }}
+                    className="h-full bg-blue-500"
+                  />
+                )}
+                {videoPct > 0 && (
+                  <div
+                    style={{ width: `${videoPct}%` }}
+                    className="h-full bg-purple-500"
+                  />
+                )}
+                {otherPct > 0 && (
+                  <div
+                    style={{ width: `${otherPct}%` }}
+                    className="h-full bg-amber-500"
+                  />
+                )}
+                {trashPct > 0 && (
+                  <div
+                    style={{ width: `${trashPct}%` }}
+                    className="h-full bg-red-500"
+                  />
+                )}
+              </>
+            )}
+          </div>
+        </button>
       </div>
 
       {/* Desktop / Drawer New Dropdown Menu */}

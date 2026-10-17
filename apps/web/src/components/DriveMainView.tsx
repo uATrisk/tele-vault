@@ -47,7 +47,10 @@ interface DriveMainViewProps {
   onOpenNewFolderDialog: () => void;
   onTriggerFileUpload: () => void;
   onTriggerFolderUpload: () => void;
-  onDropFilesToUpload: (files: FileList | File[]) => void;
+  onDropFilesToUpload: (
+    files: FileList | File[],
+    originCoords?: { x: number; y: number },
+  ) => void;
   onDropMoveToFolder: (sourceFolderId: string, itemIds: string[]) => void;
   categoryFilter: FilterCategory;
   onCategoryFilterChange: (cat: FilterCategory) => void;
@@ -315,7 +318,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         e.preventDefault();
         setIsDragOverOverlay(false);
         if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          onDropFilesToUpload(e.dataTransfer.files);
+          onDropFilesToUpload(e.dataTransfer.files, {
+            x: e.clientX,
+            y: e.clientY,
+          });
         }
       }}
     >

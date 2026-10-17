@@ -5,6 +5,9 @@ import { Tooltip } from "./ui/Tooltip";
 import { BrandLogo } from "./ui/BrandLogo";
 import { ThemeSwitch } from "./ui/ThemeSwitch";
 import { FilterCategory, FilterModified } from "./DriveFilterChips";
+import { uploadManager, UploadQueueItem } from "../upload/uploader";
+
+export type SettingsTabName = "general" | "wipe_check" | "doctor" | "storage" | "passphrase";
 
 interface DriveHeaderProps {
   searchQuery: string;
@@ -13,7 +16,7 @@ interface DriveHeaderProps {
   onCategoryFilterChange?: (cat: FilterCategory) => void;
   modifiedFilter?: FilterModified;
   onModifiedFilterChange?: (mod: FilterModified) => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTabName) => void;
   onLock: () => void;
   onLogout: () => void;
   currentTheme: "light" | "dark" | "system";
@@ -22,6 +25,7 @@ interface DriveHeaderProps {
   onOpenUploadCenter?: () => void;
   onOpenCheckFiles?: () => void;
   onOpenReadyToWipe?: () => void;
+  uploadQueue?: UploadQueueItem[];
 }
 
 export const DriveHeader: React.FC<DriveHeaderProps> = ({
@@ -40,6 +44,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   onOpenUploadCenter,
   onOpenCheckFiles,
   onOpenReadyToWipe,
+  uploadQueue,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -47,6 +52,59 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   const avatarButtonRef = useRef<HTMLButtonElement>(null);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isSearchOptionsOpen, setIsSearchOptionsOpen] = useState(false);
+
+  // Upload progress tracking for header button (Part B)
+  const [queue, setQueue] = useState<UploadQueueItem[]>(uploadQueue || []);
+
+  useEffect(() => {
+    if (uploadQueue) {
+      setQueue(uploadQueue);
+    } else {
+      const unsub = uploadManager.subscribe((q: UploadQueueItem[]) => setQueue(q));
+      return unsub;
+    }
+  }, [uploadQueue]);
+
+  const failedCount = queue.filter(
+    (q) => q.status === "failed" || q.status === "error",
+  ).length;
+
+  const inProgressItems = queue.filter(
+    (q) =>
+      q.status === "uploading" ||
+      q.status === "hashing" ||
+      q.status === "committing" ||
+      q.status === "verifying" ||
+      q.status === "queued",
+  );
+  const isUploading = inProgressItems.length > 0;
+  const remainingCount = inProgressItems.length;
+
+  const totalBytes = inProgressItems.reduce((acc, q) => acc + (q.size || 0), 0);
+  const uploadedBytes = inProgressItems.reduce(
+    (acc, q) => acc + (q.bytesUploaded || 0),
+    0,
+  );
+  const uploadPct =
+    totalBytes > 0
+      ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100))
+      : 0;
+
+  const radius = 15;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (uploadPct / 100) * circumference;
+
+  const [showFinishedCheck, setShowFinishedCheck] = useState(false);
+  const wasUploadingRef = useRef(false);
+
+  useEffect(() => {
+    if (wasUploadingRef.current && !isUploading && failedCount === 0) {
+      setShowFinishedCheck(true);
+      const timer = setTimeout(() => setShowFinishedCheck(false), 3000);
+      return () => clearTimeout(timer);
+    }
+    wasUploadingRef.current = isUploading;
+  }, [isUploading, failedCount]);
 
   // Keyboard shortcut '/' focuses search box
   useEffect(() => {
@@ -314,40 +372,83 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
         )}
       </div>
 
-      {/* Right: Settings, Lock, and Account Avatar */}
+      {/* Right: Upload Center Button & Account Profile */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-end relative">
+        {/* Upload Center Button with Animated Ring / Badges (B2) */}
         {onOpenUploadCenter && (
           <Tooltip text="Upload Center">
-            <IconButton
-              aria-label="Upload Center"
-              title="Upload Center"
+            <button
+              id="header-upload-btn"
+              type="button"
               onClick={onOpenUploadCenter}
-              className="hidden sm:inline-flex text-accent"
+              aria-label="Upload Center"
+              className="relative w-9 h-9 rounded-full flex items-center justify-center text-text-primary hover:bg-hover active:bg-hover transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
             >
-              <Icon name="upload" size={20} />
-            </IconButton>
+              {/* Circular Progress Ring while uploading */}
+              {isUploading && (
+                <svg
+                  className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                  viewBox="0 0 36 36"
+                >
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    className="text-divider/30"
+                  />
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={strokeDashoffset}
+                    strokeLinecap="round"
+                    className="text-accent transition-all duration-300 ease-out"
+                  />
+                </svg>
+              )}
+
+              {/* Main Icon: Green check when briefly finished, else upload icon */}
+              {showFinishedCheck ? (
+                <Icon
+                  name="check"
+                  size={20}
+                  className="text-emerald-500 animate-in zoom-in-75 duration-200"
+                />
+              ) : (
+                <Icon
+                  name="upload"
+                  size={20}
+                  className={
+                    failedCount > 0
+                      ? "text-red-500"
+                      : isUploading
+                      ? "text-accent"
+                      : "text-text-secondary"
+                  }
+                />
+              )}
+
+              {/* Failure Badge (Stays red until resolved / dismissed) */}
+              {failedCount > 0 ? (
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center shadow-xs animate-in zoom-in-75 duration-150">
+                  {failedCount}
+                </span>
+              ) : isUploading && remainingCount > 0 ? (
+                /* Remaining files badge while uploading */
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-accent text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
+                  {remainingCount}
+                </span>
+              ) : null}
+            </button>
           </Tooltip>
         )}
-
-        <Tooltip text="Settings">
-          <IconButton
-            aria-label="Settings"
-            onClick={onOpenSettings}
-            className="hidden sm:inline-flex"
-          >
-            <Icon name="settings" size={20} />
-          </IconButton>
-        </Tooltip>
-
-        <Tooltip text="Lock vault">
-          <IconButton
-            aria-label="Lock vault"
-            onClick={onLock}
-            className="hidden sm:inline-flex"
-          >
-            <Icon name="lock" size={20} />
-          </IconButton>
-        </Tooltip>
 
         {/* Circular Avatar */}
         <button
@@ -361,7 +462,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
           T
         </button>
 
-        {/* Account Profile Popover (Authentic Google Drive Style) */}
+        {/* Account Profile Popover (Authentic Google Drive Style - Part D) */}
         {isAccountMenuOpen && (
           <div
             ref={accountMenuRef}
@@ -433,7 +534,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 role="menuitem"
                 onClick={() => {
                   setIsAccountMenuOpen(false);
-                  onOpenSettings();
+                  onOpenSettings("general");
                 }}
                 className="w-full h-11 px-3.5 rounded-xl flex items-center gap-3.5 text-[14px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left"
               >
@@ -443,6 +544,22 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 <span>Settings</span>
               </button>
 
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsAccountMenuOpen(false);
+                  onOpenSettings("wipe_check");
+                }}
+                className="w-full h-11 px-3.5 rounded-xl flex items-center gap-3.5 text-[14px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left"
+              >
+                <span className="text-amber-500 shrink-0">
+                  <Icon name="checklist" size={20} />
+                </span>
+                <span>Before resetting your phone</span>
+              </button>
+
+              {/* Lock Vault in Menu */}
               <button
                 type="button"
                 role="menuitem"

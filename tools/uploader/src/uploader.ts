@@ -267,6 +267,7 @@ export class BulkUploadEngine {
             uploadId,
             chunkIndex,
             encChunk,
+            path.basename(file.relPath),
           );
           // Chunk upload: 1 request, 2 D1 writes (pending_chunks row + PK index)
           this.budgetGuard.record(1, 2);

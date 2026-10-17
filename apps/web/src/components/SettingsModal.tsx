@@ -45,6 +45,7 @@ interface SettingsModalProps {
   onOpenCheckFiles?: () => void;
   onOpenReadyToWipe?: () => void;
   latestCheckResult?: any;
+  initialTab?: SettingsTab;
 }
 
 type SettingsTab =
@@ -66,8 +67,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenCheckFiles,
   onOpenReadyToWipe,
   latestCheckResult,
+  initialTab = "general",
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
 
   // Stats state
   const [stats, setStats] = useState<ApiStatsResponse["stats"] | null>(null);
@@ -102,6 +104,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [orphanCount, setOrphanCount] = useState(0);
   const [orphanSizeBytes, setOrphanSizeBytes] = useState(0);
   const [over48HoursCount, setOver48HoursCount] = useState(0);
+  const [orphanList, setOrphanList] = useState<Array<{
+    uploadId: string;
+    fileName: string;
+    chunkCount: number;
+    sizeBytes: number;
+    createdAt: number;
+    lastSeenAt: number;
+    isOver48Hours: boolean;
+  }>>([]);
   const [cleanConfirmOpen, setCleanConfirmOpen] = useState(false);
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanResult, setCleanResult] = useState<{
@@ -351,10 +362,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setOrphanLoading(true);
     setCleanResult(null);
     try {
-      const res = await api.getOrphanUploads();
+      const jobs = await idb.getUploadJobs().catch(() => []);
+      const excludeIds = jobs
+        .filter((j) => j.status !== "verified" && j.status !== "ignored")
+        .map((j) => j.id);
+      const res = await api.getOrphanUploads(excludeIds);
       setOrphanCount(res.orphanCount);
       setOrphanSizeBytes(res.orphanSizeBytes);
       setOver48HoursCount(res.over48HoursCount);
+      setOrphanList(res.orphans || []);
       setOrphanScanned(true);
     } catch {
       setOrphanScanned(true);
@@ -366,13 +382,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleExecuteCleanup = async () => {
     setCleaningOrphans(true);
     try {
-      const res = await api.cleanupOrphanUploads();
+      const jobs = await idb.getUploadJobs().catch(() => []);
+      const excludeIds = jobs
+        .filter((j) => j.status !== "verified" && j.status !== "ignored")
+        .map((j) => j.id);
+      const res = await api.cleanupOrphanUploads(excludeIds);
       setCleanResult(res);
       setCleanConfirmOpen(false);
-      const updated = await api.getOrphanUploads();
+      const updated = await api.getOrphanUploads(excludeIds);
       setOrphanCount(updated.orphanCount);
       setOrphanSizeBytes(updated.orphanSizeBytes);
       setOver48HoursCount(updated.over48HoursCount);
+      setOrphanList(updated.orphans || []);
     } catch (err: any) {
       setCleanResult({
         deletedCount: 0,
@@ -889,6 +910,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             </div>
                           )}
 
+                          {/* List what will be deleted: file name, count, size, abandoned age */}
+                          {orphanList.length > 0 && (
+                            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                              {orphanList.map((item) => (
+                                <div
+                                  key={item.uploadId}
+                                  className="p-2.5 rounded-xl bg-surface-secondary/50 border border-divider/20 flex items-center justify-between text-xs"
+                                >
+                                  <div className="min-w-0 pr-2">
+                                    <div className="font-medium text-text-primary truncate">
+                                      {item.fileName}
+                                    </div>
+                                    <div className="text-[11px] text-text-secondary mt-0.5">
+                                      {item.chunkCount} piece{item.chunkCount === 1 ? "" : "s"} • {formatBytes(item.sizeBytes)} • Abandoned {Math.max(1, Math.round((Date.now() - (item.lastSeenAt || item.createdAt)) / 3600000))}h ago
+                                    </div>
+                                  </div>
+                                  {item.isOver48Hours && (
+                                    <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                      &gt;48h
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
                           {!cleanConfirmOpen ? (
                             <Button
                               size="sm"
@@ -901,9 +948,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               Clean up {orphanCount} unfinished pieces ({formatBytes(orphanSizeBytes)})
                             </Button>
                           ) : (
-                            <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 space-y-2">
+                            <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 space-y-2.5">
                               <div className="text-xs font-semibold text-danger">
-                                Confirm: delete {orphanCount} recorded piece(s) from Telegram and D1?
+                                Confirm: delete {orphanCount} recorded piece(s) across {orphanList.length} abandoned upload(s) from Telegram and D1?
                               </div>
                               <div className="flex items-center gap-2">
                                 <Button

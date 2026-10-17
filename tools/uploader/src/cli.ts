@@ -249,11 +249,19 @@ export async function runUpload(folderArg: string, argv: string[]) {
         `⏳ Waiting automatically until 00:00 UTC (05:30 IST) for quota reset (${formatCountdown(remainingMs)} remaining)...`,
       );
 
+      let lastKeepalive = 0;
       await waitForDailyReset({
         onTick: (_ms, countdown) => {
           process.stdout.write(
             `\r⏳ Daily limit paused. Auto-resuming in: ${countdown} (00:00 UTC / 05:30 IST)...   `,
           );
+          if (Date.now() - lastKeepalive > 5 * 60 * 1000) {
+            lastKeepalive = Date.now();
+            const activeIds = Object.values(stateManager.getAllJobs()).map(
+              (j) => j.uploadId,
+            );
+            apiClient.keepaliveUploads(activeIds).catch(() => {});
+          }
         },
       });
 
@@ -301,11 +309,19 @@ export async function runUpload(folderArg: string, argv: string[]) {
         console.log(
           `⏳ Waiting automatically until 00:00 UTC (05:30 IST) for quota reset (${formatCountdown(remainingMs)} remaining)...`,
         );
+        let lastKeepalive = 0;
         await waitForDailyReset({
           onTick: (_ms, countdown) => {
             process.stdout.write(
               `\r⏳ Daily limit paused. Auto-resuming in: ${countdown} (00:00 UTC / 05:30 IST)...   `,
             );
+            if (Date.now() - lastKeepalive > 5 * 60 * 1000) {
+              lastKeepalive = Date.now();
+              const activeIds = Object.values(stateManager.getAllJobs()).map(
+                (j) => j.uploadId,
+              );
+              apiClient.keepaliveUploads(activeIds).catch(() => {});
+            }
           },
         });
         console.log(

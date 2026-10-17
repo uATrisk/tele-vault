@@ -329,10 +329,29 @@ app.post("/api/chunks", async (c) => {
   // Record into pending_chunks
   const now = Date.now();
   const chunkSizeBytes = chunkBytes.byteLength || 0;
+  const fileNameHeader = c.req.header("x-file-name");
+  let fileName: string | null = null;
+  if (fileNameHeader) {
+    try {
+      fileName = decodeURIComponent(fileNameHeader);
+    } catch {
+      fileName = fileNameHeader;
+    }
+  }
+
   await c.env.DB.prepare(
-    "INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at, file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(uploadId, chunkIndex, tgResult.messageId, tgResult.fileId, now, chunkSizeBytes)
+    .bind(
+      uploadId,
+      chunkIndex,
+      tgResult.messageId,
+      tgResult.fileId,
+      now,
+      chunkSizeBytes,
+      now,
+      fileName,
+    )
     .run();
 
   // If a superseded message existed, clean it up from Telegram
@@ -358,17 +377,61 @@ app.post("/api/chunks", async (c) => {
   });
 });
 
+// --- Upload Safety & Keepalive ---
+app.post("/api/uploads/keepalive", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const uploadIds: string[] = Array.isArray(body?.uploadIds) ? body.uploadIds : [];
+  if (uploadIds.length === 0) {
+    return c.json({ ok: true, count: 0 });
+  }
+
+  const validIds = uploadIds.filter(
+    (id) =>
+      typeof id === "string" &&
+      id.length > 0 &&
+      id.length <= 64 &&
+      /^[a-zA-Z0-9_-]+$/.test(id),
+  );
+  if (validIds.length === 0) {
+    return c.json({ ok: true, count: 0 });
+  }
+
+  const now = Date.now();
+  let updatedCount = 0;
+  for (const id of validIds) {
+    const res = await c.env.DB.prepare(
+      "UPDATE pending_chunks SET last_seen_at = ? WHERE upload_id = ? OR upload_id = ?",
+    )
+      .bind(now, id, `${id}_prev`)
+      .run();
+    updatedCount += res.meta?.changes ?? 1;
+  }
+
+  return c.json({ ok: true, count: updatedCount, lastSeenAt: now });
+});
+
 // --- Orphan Uploads Discovery & Cleanup ---
 app.get("/api/uploads/orphans", async (c) => {
-  // Finds pending_chunks belonging to no committed item and older than 1 hour (3600s)
+  const excludeParam = c.req.query("exclude") || "";
+  const excludeSet = new Set(
+    excludeParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
   const oneHourAgo = Date.now() - 3600 * 1000;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
 
+  // Finds pending_chunks belonging to no committed item and older than 1 hour without heartbeat
   const orphanRows = await c.env.DB.prepare(
-    `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, COALESCE(p.size_bytes, 0) as size_bytes
+    `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, 
+            COALESCE(p.size_bytes, 0) as size_bytes,
+            (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) as last_seen_at,
+            p.file_name
      FROM pending_chunks p
      LEFT JOIN chunks c ON p.message_id = c.message_id
-     WHERE c.message_id IS NULL AND p.created_at < ?
+     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
      ORDER BY p.created_at ASC`,
   )
     .bind(oneHourAgo)
@@ -379,37 +442,98 @@ app.get("/api/uploads/orphans", async (c) => {
       file_id: string;
       created_at: number;
       size_bytes: number;
+      last_seen_at: number;
+      file_name: string | null;
     }>();
 
+  const grouped = new Map<
+    string,
+    {
+      uploadId: string;
+      fileName: string;
+      chunkCount: number;
+      sizeBytes: number;
+      createdAt: number;
+      lastSeenAt: number;
+      isOver48Hours: boolean;
+    }
+  >();
+
+  let totalChunks = 0;
   let totalSizeBytes = 0;
   let over48HoursCount = 0;
 
   for (const r of orphanRows.results) {
-    totalSizeBytes += r.size_bytes > 0 ? r.size_bytes : 16777216;
-    if (r.created_at < fortyEightHoursAgo) {
+    if (
+      excludeSet.has(r.upload_id) ||
+      (r.upload_id.endsWith("_prev") &&
+        excludeSet.has(r.upload_id.replace(/_prev$/, "")))
+    ) {
+      continue;
+    }
+
+    const chunkBytes = r.size_bytes > 0 ? r.size_bytes : 16777216;
+    totalChunks++;
+    totalSizeBytes += chunkBytes;
+
+    const isOver48 = r.created_at < fortyEightHoursAgo;
+    if (isOver48) {
       over48HoursCount++;
+    }
+
+    const existing = grouped.get(r.upload_id);
+    if (!existing) {
+      grouped.set(r.upload_id, {
+        uploadId: r.upload_id,
+        fileName:
+          r.file_name ||
+          (r.upload_id.endsWith("_prev")
+            ? "Preview asset"
+            : `Upload ${r.upload_id.slice(0, 10)}...`),
+        chunkCount: 1,
+        sizeBytes: chunkBytes,
+        createdAt: r.created_at,
+        lastSeenAt: r.last_seen_at,
+        isOver48Hours: isOver48,
+      });
+    } else {
+      existing.chunkCount += 1;
+      existing.sizeBytes += chunkBytes;
+      existing.createdAt = Math.min(existing.createdAt, r.created_at);
+      existing.lastSeenAt = Math.max(existing.lastSeenAt, r.last_seen_at);
+      if (isOver48) existing.isOver48Hours = true;
+      if (!existing.fileName && r.file_name) existing.fileName = r.file_name;
     }
   }
 
   return c.json({
     ok: true,
-    orphanCount: orphanRows.results.length,
+    orphanCount: totalChunks,
     orphanSizeBytes: totalSizeBytes,
     over48HoursCount,
     cutoffMs: 3600 * 1000,
+    orphans: Array.from(grouped.values()),
   });
 });
 
 app.post("/api/uploads/orphans/cleanup", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const excludeUploadIds: string[] = Array.isArray(body?.excludeUploadIds)
+    ? body.excludeUploadIds
+    : [];
+  const excludeSet = new Set(excludeUploadIds);
+
   const oneHourAgo = Date.now() - 3600 * 1000;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
   const tg = new TelegramClient(c.env);
 
   const orphanRows = await c.env.DB.prepare(
-    `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, COALESCE(p.size_bytes, 0) as size_bytes
+    `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, 
+            COALESCE(p.size_bytes, 0) as size_bytes,
+            (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) as last_seen_at
      FROM pending_chunks p
      LEFT JOIN chunks c ON p.message_id = c.message_id
-     WHERE c.message_id IS NULL AND p.created_at < ?
+     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
      ORDER BY p.created_at ASC`,
   )
     .bind(oneHourAgo)
@@ -420,6 +544,7 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
       file_id: string;
       created_at: number;
       size_bytes: number;
+      last_seen_at: number;
     }>();
 
   let deletedCount = 0;
@@ -432,6 +557,13 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
 
   for (const row of orphanRows.results) {
     if (row.message_id === 255) continue;
+    if (
+      excludeSet.has(row.upload_id) ||
+      (row.upload_id.endsWith("_prev") &&
+        excludeSet.has(row.upload_id.replace(/_prev$/, "")))
+    ) {
+      continue;
+    }
 
     // Invariant check: verify message does NOT belong to committed items
     const committedCheck = await c.env.DB.prepare(
@@ -1214,16 +1346,21 @@ export default {
       await buildAndPinSnapshot(env.DB, env);
     }
 
-    // 2. Garbage collection: delete pending_chunks older than 24 hours
+    // 2. Garbage collection: delete pending_chunks older than 36 hours without heartbeat
+    // Telegram forbids deleting messages older than 48 hours; 36h ensures safe deletion before hard cutoff
     const tg = new TelegramClient(env);
-    const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const thirtySixHoursAgo = Date.now() - 36 * 60 * 60 * 1000;
     const oldPending = await env.DB.prepare(
-      "SELECT message_id FROM pending_chunks WHERE created_at < ?",
+      `SELECT p.upload_id, p.idx, p.message_id 
+       FROM pending_chunks p
+       LEFT JOIN chunks c ON p.message_id = c.message_id
+       WHERE c.message_id IS NULL AND COALESCE(p.last_seen_at, p.created_at) < ?`,
     )
-      .bind(oneDayAgo)
-      .all<{ message_id: number }>();
+      .bind(thirtySixHoursAgo)
+      .all<{ upload_id: string; idx: number; message_id: number }>();
 
     for (const p of oldPending.results) {
+      if (p.message_id === 255) continue;
       try {
         await tg.deleteMessage(p.message_id);
       } catch {
@@ -1237,8 +1374,12 @@ export default {
       }
     }
 
-    await env.DB.prepare("DELETE FROM pending_chunks WHERE created_at < ?")
-      .bind(oneDayAgo)
+    await env.DB.prepare(
+      `DELETE FROM pending_chunks 
+       WHERE COALESCE(last_seen_at, created_at) < ? 
+         AND message_id NOT IN (SELECT message_id FROM chunks)`,
+    )
+      .bind(thirtySixHoursAgo)
       .run();
 
     // 3. Garbage collection: retry deleting superseded stray messages

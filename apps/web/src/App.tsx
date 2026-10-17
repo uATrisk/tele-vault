@@ -42,7 +42,16 @@ import { DriveSidebar, NavRoute } from "./components/DriveSidebar";
 import { DriveMainView } from "./components/DriveMainView";
 import { TimelineGrid } from "./components/TimelineGrid";
 import { DriveDetailsPanel } from "./components/DriveDetailsPanel";
-import { DriveUploadCard } from "./components/DriveUploadCard";
+import { UploadProgressBanner } from "./components/UploadProgressBanner";
+import {
+  FlyUploadAnimation,
+  FlyAnimationPayload,
+} from "./components/FlyUploadAnimation";
+import {
+  calculateStorageBreakdown,
+  StorageBreakdown,
+} from "./utils/storageBreakdown";
+import { StorageDetailsModal } from "./components/StorageDetailsModal";
 import {
   RenameDialog,
   NewFolderDialog,
@@ -149,6 +158,18 @@ export const App: React.FC = () => {
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [usedBytes, setUsedBytes] = useState(0);
   const [zipProgress, setZipProgress] = useState<string | null>(null);
+
+  // Settings initial tab & Storage Modal & Fly Animation
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    "general" | "wipe_check" | "doctor" | "storage" | "passphrase"
+  >("general");
+  const [isStorageDetailsOpen, setIsStorageDetailsOpen] = useState(false);
+  const [flyPayload, setFlyPayload] = useState<FlyAnimationPayload | null>(null);
+
+  const storageBreakdown: StorageBreakdown = useMemo(
+    () => calculateStorageBreakdown(items),
+    [items],
+  );
 
   // Hidden File Inputs
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -309,6 +330,7 @@ export const App: React.FC = () => {
 
   // 5. Upload Manager subscriptions & callbacks
   useEffect(() => {
+    if (typeof window !== "undefined") (window as any).uploadManager = uploadManager;
     const unsubscribe = uploadManager.subscribe((q) => {
       setUploadQueue(q);
     });
@@ -1016,10 +1038,25 @@ export const App: React.FC = () => {
   };
 
   // 13. Drag & Drop Upload
-  const handleDropFiles = async (droppedFiles: FileList | File[]) => {
+  const handleDropFiles = async (
+    droppedFiles: FileList | File[],
+    originCoords?: { x: number; y: number },
+  ) => {
     if (!manifestKey) return;
 
     const fileArray = Array.from(droppedFiles);
+    if (fileArray.length === 0) return;
+
+    // Trigger snappy Fly Animation to Header Upload Icon (Part C)
+    setFlyPayload({
+      id: "fly-" + Date.now(),
+      count: fileArray.length,
+      firstFileName: fileArray[0].name,
+      mime: fileArray[0].type,
+      originX: originCoords?.x,
+      originY: originCoords?.y,
+    });
+
     // Check if any file has relative path (webkitdirectory or folder drop)
     const hasRelativePaths = fileArray.some(
       (f) => (f as any).webkitRelativePath,
@@ -1129,12 +1166,21 @@ export const App: React.FC = () => {
         onCategoryFilterChange={setCategoryFilter}
         modifiedFilter={modifiedFilter}
         onModifiedFilterChange={setModifiedFilter}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={(tab) => {
+          if (tab) setSettingsInitialTab(tab);
+          setIsSettingsOpen(true);
+        }}
         onLock={handleLock}
         onLogout={handleLogout}
         currentTheme={theme}
         onThemeChange={setTheme}
         onToggleSidebar={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
+        onOpenUploadCenter={() => setIsUploadCenterOpen((prev) => !prev)}
+      />
+
+      {/* Home Upload Indicator Banner (Part B - under header) */}
+      <UploadProgressBanner
+        queue={uploadQueue}
         onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
       />
 
@@ -1149,6 +1195,8 @@ export const App: React.FC = () => {
           onUploadPhotos={() => mediaInputRef.current?.click()}
           onUploadFolder={() => folderInputRef.current?.click()}
           usedBytes={usedBytes}
+          storageBreakdown={storageBreakdown}
+          onOpenStorageDetails={() => setIsStorageDetailsOpen(true)}
           isOpenMobile={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
@@ -1276,15 +1324,23 @@ export const App: React.FC = () => {
         </React.Suspense>
       )}
 
-      {/* 4. Bottom-Right Upload Progress Card */}
-      <DriveUploadCard
-        queue={uploadQueue}
-        onPause={(id) => uploadManager.pause(id)}
-        onResume={(id) => uploadManager.resume(id)}
-        onCancel={(id) => uploadManager.cancel(id)}
-        onClearDone={() => uploadManager.clearFinished()}
-        onClose={() => uploadManager.clearFinished()}
-        onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
+      {/* 4. Storage Details Modal (Part E) */}
+      <StorageDetailsModal
+        isOpen={isStorageDetailsOpen}
+        onClose={() => setIsStorageDetailsOpen(false)}
+        breakdown={storageBreakdown}
+        onEmptyTrash={() => {
+          const trashed = items.filter((i) => i.trashed);
+          if (trashed.length > 0) {
+            setConfirmDeleteTargets({ items: trashed, isEmptyTrash: true });
+          }
+        }}
+      />
+
+      {/* Fly Animation on file selection (Part C) */}
+      <FlyUploadAnimation
+        payload={flyPayload}
+        onComplete={() => setFlyPayload(null)}
       />
 
       {/* 5. Dialogs */}
@@ -1356,6 +1412,7 @@ export const App: React.FC = () => {
             onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
             onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
             latestCheckResult={latestCheckResult}
+            initialTab={settingsInitialTab}
           />
         </React.Suspense>
       )}

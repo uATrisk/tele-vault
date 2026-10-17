@@ -145,6 +145,7 @@ export const api = {
     chunkIndex: number,
     chunkBlob: Blob | Uint8Array,
     onProgress?: (loaded: number, total: number) => void,
+    fileName?: string,
   ): Promise<{ ok: boolean; messageId: number; fileId: string; size: number }> {
     if (typeof XMLHttpRequest !== "undefined") {
       return new Promise((resolve, reject) => {
@@ -152,6 +153,9 @@ export const api = {
         xhr.open("POST", "/api/chunks");
         xhr.setRequestHeader("X-Upload-Id", uploadId);
         xhr.setRequestHeader("X-Chunk-Index", chunkIndex.toString());
+        if (fileName) {
+          xhr.setRequestHeader("X-File-Name", encodeURIComponent(fileName));
+        }
         xhr.setRequestHeader("Content-Type", "application/octet-stream");
 
         if (onProgress && xhr.upload) {
@@ -215,13 +219,18 @@ export const api = {
       });
     }
 
+    const headers: Record<string, string> = {
+      "X-Upload-Id": uploadId,
+      "X-Chunk-Index": chunkIndex.toString(),
+      "Content-Type": "application/octet-stream",
+    };
+    if (fileName) {
+      headers["X-File-Name"] = encodeURIComponent(fileName);
+    }
+
     const res = await fetch("/api/chunks", {
       method: "POST",
-      headers: {
-        "X-Upload-Id": uploadId,
-        "X-Chunk-Index": chunkIndex.toString(),
-        "Content-Type": "application/octet-stream",
-      },
+      headers,
       body: chunkBlob as unknown as BodyInit,
     });
     if (!res.ok) {
@@ -333,15 +342,41 @@ export const api = {
     }
   },
 
-  async getOrphanUploads(): Promise<{
+  async keepaliveUploads(uploadIds: string[]): Promise<{ ok: boolean; count?: number }> {
+    if (!uploadIds || uploadIds.length === 0) return { ok: true, count: 0 };
+    try {
+      const res = await fetch("/api/uploads/keepalive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadIds }),
+      });
+      return await res.json().catch(() => ({ ok: false }));
+    } catch {
+      return { ok: false };
+    }
+  },
+
+  async getOrphanUploads(excludeUploadIds: string[] = []): Promise<{
     ok: boolean;
     orphanCount: number;
     orphanSizeBytes: number;
     over48HoursCount: number;
     cutoffMs: number;
+    orphans: Array<{
+      uploadId: string;
+      fileName: string;
+      chunkCount: number;
+      sizeBytes: number;
+      createdAt: number;
+      lastSeenAt: number;
+      isOver48Hours: boolean;
+    }>;
   }> {
     try {
-      const res = await fetch("/api/uploads/orphans");
+      const query = excludeUploadIds.length > 0
+        ? `?exclude=${encodeURIComponent(excludeUploadIds.join(","))}`
+        : "";
+      const res = await fetch(`/api/uploads/orphans${query}`);
       if (!res.ok) {
         return {
           ok: false,
@@ -349,6 +384,7 @@ export const api = {
           orphanSizeBytes: 0,
           over48HoursCount: 0,
           cutoffMs: 3600000,
+          orphans: [],
         };
       }
       return await res.json();
@@ -359,11 +395,12 @@ export const api = {
         orphanSizeBytes: 0,
         over48HoursCount: 0,
         cutoffMs: 3600000,
+        orphans: [],
       };
     }
   },
 
-  async cleanupOrphanUploads(): Promise<{
+  async cleanupOrphanUploads(excludeUploadIds: string[] = []): Promise<{
     ok: boolean;
     deletedCount: number;
     deletedBytes: number;
@@ -378,6 +415,8 @@ export const api = {
     try {
       const res = await fetch("/api/uploads/orphans/cleanup", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ excludeUploadIds }),
       });
       if (!res.ok) {
         return {

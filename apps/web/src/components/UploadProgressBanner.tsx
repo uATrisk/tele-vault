@@ -1,0 +1,131 @@
+import React from "react";
+import { UploadQueueItem } from "../upload/uploader";
+import { Icon } from "./ui/Icon";
+import { formatBytes } from "../utils/folderTree";
+
+interface UploadProgressBannerProps {
+  queue: UploadQueueItem[];
+  onOpenUploadCenter: () => void;
+}
+
+function formatEta(seconds?: number): string {
+  if (!seconds || seconds <= 0 || !isFinite(seconds)) return "";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  if (mins < 60) return `${mins}m ${secs}s`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${mins % 60}m`;
+}
+
+function formatSpeed(bytesPerSec?: number): string {
+  if (!bytesPerSec || bytesPerSec <= 0) return "";
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+
+export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
+  queue,
+  onOpenUploadCenter,
+}) => {
+  const failedItems = queue.filter(
+    (q) => q.status === "failed" || q.status === "error",
+  );
+  const inProgressItems = queue.filter(
+    (q) =>
+      q.status === "uploading" ||
+      q.status === "hashing" ||
+      q.status === "committing" ||
+      q.status === "verifying" ||
+      q.status === "queued",
+  );
+
+  const failedCount = failedItems.length;
+  const inProgressCount = inProgressItems.length;
+
+  // Hidden when nothing is uploading and nothing has failed
+  if (failedCount === 0 && inProgressCount === 0) {
+    return null;
+  }
+
+  // Case 1: Failure present -> turns red with failure message
+  if (failedCount > 0) {
+    return (
+      <div
+        onClick={onOpenUploadCenter}
+        role="button"
+        tabIndex={0}
+        aria-label="View failed uploads in Upload Center"
+        className="w-full bg-red-500/10 dark:bg-red-950/40 border-b border-red-500/30 px-4 py-1.5 flex items-center justify-between text-xs text-red-700 dark:text-red-400 cursor-pointer select-none hover:bg-red-500/15 transition-colors z-20 shrink-0"
+      >
+        <div className="flex items-center gap-2 font-medium">
+          <Icon name="error" size={15} className="text-red-500 shrink-0" />
+          <span>
+            {failedCount} upload{failedCount === 1 ? "" : "s"} failed
+          </span>
+          <span className="text-red-600/70 dark:text-red-400/70 hidden sm:inline">
+            — Click to review and retry in Upload Center
+          </span>
+        </div>
+        <div className="flex items-center gap-1 font-semibold text-[11px] underline">
+          <span>Review</span>
+          <Icon name="chevron_right" size={14} />
+        </div>
+      </div>
+    );
+  }
+
+  // Case 2: Uploading -> quiet, thin total-upload progress line
+  const totalBytes = inProgressItems.reduce((acc, q) => acc + (q.size || 0), 0);
+  const uploadedBytes = inProgressItems.reduce(
+    (acc, q) => acc + (q.bytesUploaded || 0),
+    0,
+  );
+  const overallPct =
+    totalBytes > 0
+      ? Math.min(99, Math.round((uploadedBytes / totalBytes) * 100))
+      : 0;
+
+  const currentSpeed = inProgressItems.find((q) => q.speed > 0)?.speed || 0;
+  const activeEta = inProgressItems.find((q) => q.etaSeconds)?.etaSeconds;
+
+  return (
+    <div
+      onClick={onOpenUploadCenter}
+      role="button"
+      tabIndex={0}
+      aria-label="View active uploads in Upload Center"
+      className="w-full bg-surface-secondary/40 border-b border-divider/20 relative cursor-pointer select-none hover:bg-surface-secondary/60 transition-colors z-20 shrink-0"
+    >
+      <div className="px-4 py-1.5 flex items-center justify-between text-xs text-text-secondary font-medium">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
+          <span className="text-text-primary">
+            Uploading {inProgressCount} file{inProgressCount === 1 ? "" : "s"} — {overallPct}%
+          </span>
+          {currentSpeed > 0 && (
+            <span className="hidden sm:inline text-text-secondary font-normal">
+              • {formatSpeed(currentSpeed)}
+            </span>
+          )}
+          {activeEta && activeEta > 0 && (
+            <span className="hidden md:inline text-text-secondary font-normal">
+              • about {formatEta(activeEta)} left
+            </span>
+          )}
+        </div>
+        <div className="text-[11px] text-accent font-medium flex items-center gap-1">
+          <span>Upload Center</span>
+          <Icon name="chevron_right" size={14} />
+        </div>
+      </div>
+
+      {/* Thin 2px progress bar */}
+      <div className="h-0.5 w-full bg-divider/20 overflow-hidden">
+        <div
+          style={{ width: `${overallPct}%` }}
+          className="h-full bg-accent transition-all duration-300 ease-out"
+        />
+      </div>
+    </div>
+  );
+};

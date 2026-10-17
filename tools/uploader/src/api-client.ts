@@ -228,18 +228,40 @@ export class WorkerApiClient {
     }
   }
 
+  public async keepaliveUploads(
+    uploadIds: string[],
+  ): Promise<{ ok: boolean; count?: number }> {
+    if (!uploadIds || uploadIds.length === 0) return { ok: true, count: 0 };
+    try {
+      const res = await this.rawFetch("/api/uploads/keepalive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadIds }),
+      });
+      return await res.json().catch(() => ({ ok: false }));
+    } catch {
+      return { ok: false };
+    }
+  }
+
   public async uploadChunk(
     uploadId: string,
     chunkIndex: number,
     chunkBytes: Uint8Array,
+    fileName?: string,
   ): Promise<{ messageId: number; fileId: string; size: number }> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/octet-stream",
+      "X-Upload-Id": uploadId,
+      "X-Chunk-Index": String(chunkIndex),
+    };
+    if (fileName) {
+      headers["X-File-Name"] = encodeURIComponent(fileName);
+    }
+
     const res = await this.rawFetch("/api/chunks", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "X-Upload-Id": uploadId,
-        "X-Chunk-Index": String(chunkIndex),
-      },
+      headers,
       body: chunkBytes as unknown as BodyInit,
     });
 

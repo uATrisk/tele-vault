@@ -78,6 +78,9 @@ export interface UploadQueueItem {
     | "done"
     | "failed";
   error?: string;
+  failedAt?: number;
+  retryCount?: number;
+  technicalError?: string;
   isDuplicate?: boolean;
   ignoredReason?: string;
   verifiedAt?: string;
@@ -85,6 +88,45 @@ export interface UploadQueueItem {
   initialSize?: number;
   initialLastModified?: number;
   fileHandle?: any;
+}
+
+export function formatPlainEnglishError(err: any): string {
+  const msg = (err?.message || String(err || "")).toLowerCase();
+  if (
+    msg.includes("network") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("offline") ||
+    msg.includes("connection")
+  ) {
+    return "Network lost";
+  }
+  if (
+    msg.includes("busy") ||
+    msg.includes("rate limit") ||
+    msg.includes("429") ||
+    msg.includes("flood") ||
+    msg.includes("too many requests")
+  ) {
+    return "Telegram busy, try again";
+  }
+  if (
+    msg.includes("changed") ||
+    msg.includes("modified") ||
+    msg.includes("size mismatch")
+  ) {
+    return "File changed during upload";
+  }
+  if (
+    msg.includes("budget") ||
+    msg.includes("daily limit") ||
+    msg.includes("quota")
+  ) {
+    return "Daily limit reached";
+  }
+  if (msg.includes("aborted") || msg.includes("cancelled")) {
+    return "Cancelled";
+  }
+  return err?.message || "Upload failed, try again";
 }
 
 export type UploadListener = (items: UploadQueueItem[]) => void;
@@ -157,6 +199,11 @@ export class UploadManager {
           this.throttledNotify(true);
         }
       });
+
+      // Periodic heartbeat to protect active, paused, and waiting uploads from orphan cleanup
+      setInterval(() => {
+        this.sendKeepalive();
+      }, 5 * 60 * 1000);
     }
   }
 
@@ -300,13 +347,18 @@ export class UploadManager {
             totalChunks: job.totalChunks,
             uploadedChunks: job.confirmedChunks.length,
             speed: 0,
-            status: "paused",
+            status: job.status === "failed" ? "failed" : "paused",
+            error: job.error,
+            failedAt: job.failedAt,
+            retryCount: job.retryCount,
+            technicalError: job.technicalError,
             fileHandle: handle,
           });
         }
       }
 
       this.notify();
+      this.sendKeepalive();
       return interrupted;
     } catch {
       return [];
@@ -472,6 +524,7 @@ export class UploadManager {
     ) {
       item.status = "paused";
       this.notify();
+      this.sendKeepalive();
     }
   }
 
@@ -486,6 +539,7 @@ export class UploadManager {
       }
     }
     this.notify();
+    this.sendKeepalive();
   }
 
   public resume(id: string) {
@@ -571,6 +625,54 @@ export class UploadManager {
       }
       this.notify();
     }
+  }
+
+  public async dismiss(id: string) {
+    const idx = this.queue.findIndex((q) => q.id === id);
+    if (idx !== -1) {
+      this.queue.splice(idx, 1);
+      await idb.deleteUploadJob(id).catch(() => {});
+      await idb.deleteFileHandle(id).catch(() => {});
+      this.notify();
+    }
+  }
+
+  public async dismissAllFailed() {
+    const failed = this.queue.filter((q) => q.status === "failed");
+    this.queue = this.queue.filter((q) => q.status !== "failed");
+    for (const f of failed) {
+      await idb.deleteUploadJob(f.id).catch(() => {});
+      await idb.deleteFileHandle(f.id).catch(() => {});
+    }
+    this.notify();
+  }
+
+  public async cancelAll() {
+    const active = this.queue.filter(
+      (q) =>
+        q.status !== "verified" &&
+        q.status !== "done" &&
+        q.status !== "skipped" &&
+        q.status !== "ignored",
+    );
+    for (const item of active) {
+      await this.cancel(item.id);
+    }
+  }
+
+  public sendKeepalive() {
+    const activeOrPausedIds = this.queue
+      .filter((q) => q.status !== "verified" && q.status !== "ignored")
+      .map((q) => q.id);
+    if (activeOrPausedIds.length > 0) {
+      api.keepaliveUploads(activeOrPausedIds).catch(() => {});
+    }
+  }
+
+  public getActiveOrPausedUploadIds(): string[] {
+    return this.queue
+      .filter((q) => q.status !== "verified" && q.status !== "ignored")
+      .map((q) => q.id);
   }
 
   public async retryCleanup(id: string) {
@@ -713,8 +815,25 @@ export class UploadManager {
         }, delay);
       } else {
         nextItem.status = "failed";
-        nextItem.error = err.message || "Upload failed";
-        api.cancelUpload(nextItem.id).catch(() => {});
+        nextItem.failedAt = Date.now();
+        nextItem.retryCount = (nextItem.retryCount || 0) + 1;
+        nextItem.technicalError = err.stack || err.message || String(err);
+        nextItem.error = formatPlainEnglishError(err);
+        idb
+          .getUploadJobs()
+          .then((jobs) => {
+            const rec = jobs.find((j) => j.id === nextItem.id);
+            if (rec) {
+              rec.status = "failed";
+              rec.error = nextItem.error;
+              rec.failedAt = nextItem.failedAt;
+              rec.retryCount = nextItem.retryCount;
+              rec.technicalError = nextItem.technicalError;
+              rec.updatedAt = Date.now();
+              idb.saveUploadJob(rec).catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
       this.notify();
     } finally {
@@ -901,6 +1020,7 @@ export class UploadManager {
               }
               this.throttledNotify();
             },
+            file.name,
           );
           budgetGuard.record(1, 2);
         } catch (err: any) {
