@@ -191,3 +191,12 @@ npm run restore -- --remote --yes
 ```
 
 The `--remote` flag is required whenever `WORKER_URL` points to a non-localhost address. Without it the script exits with an error to prevent accidental production overwrites.
+
+---
+
+## 5. Production Deployment History
+
+| Date (UTC) | Commit Hash | Version ID | D1 Time Travel Bookmark | Status | Verified Endpoints |
+|---|---|---|---|---|---|
+| 2026-10-17 09:03:16 | `e7b5a907c7b2db26adbac1aca5b3c0e164e1089b` | `b96b7f3b-13ee-4618-b74b-3c1205a01b66` | `00000051-00000000-00005107-aceeec94b8263348591de167745c7996` | ✅ Verified Live | `/api/health` HTTP 200 `{"ok":true}`, CSP, security headers |
+
