@@ -92,6 +92,28 @@ export class UploadManager {
   private queue: UploadQueueItem[] = [];
   private activeUploads = 0;
   private maxConcurrentFiles = 2;
+  private consecutiveSuccesses = 0;
+  private readonly minConcurrency = 1;
+  private readonly maxConcurrency = 3;
+
+  private recordSuccess() {
+    this.consecutiveSuccesses++;
+    if (
+      this.consecutiveSuccesses >= 5 &&
+      this.maxConcurrentFiles < this.maxConcurrency
+    ) {
+      this.maxConcurrentFiles++;
+      this.consecutiveSuccesses = 0;
+    }
+  }
+
+  private recordBackoff() {
+    this.consecutiveSuccesses = 0;
+    this.maxConcurrentFiles = Math.max(
+      this.minConcurrency,
+      Math.floor(this.maxConcurrentFiles / 2),
+    );
+  }
   private listeners: Set<UploadListener> = new Set();
   private masterKey: CryptoKey | null = null;
   private existingHashes: Set<string> = new Set();
@@ -597,8 +619,10 @@ export class UploadManager {
 
     try {
       await this.uploadFile(nextItem);
+      this.recordSuccess();
     } catch (err: any) {
       if (err instanceof UploadNetworkError && err.isTemporary) {
+        this.recordBackoff();
         nextItem.status = "paused";
         nextItem.subStatus = "waiting_connection";
         nextItem.error = err.message;
@@ -635,25 +659,23 @@ export class UploadManager {
     // 1. Prepare Single-Pass Incremental SHA-256 Hasher (Section 5.3)
     const incrementalHasher = createIncrementalSha256();
 
-    // 2. Derive IDs and subkeys
-    const itemIdBytes = randomBytes(16);
-    const itemIdHex = bytesToHex(itemIdBytes);
-    const fileIdHex = itemIdHex;
-
-    const fileKey = await deriveSubkey(mk, `file/${fileIdHex}`);
-    const manifestKey = await deriveSubkey(mk, "manifest");
-    const thumbKey = await deriveSubkey(mk, "thumb");
-
     const chunkSize = CHUNK_PLAIN;
     const totalChunks = isZeroByte
       ? 0
       : calculateChunkCount(file.size, chunkSize);
 
-    // 3. Load or initialize UploadJobRecord from IDB / Server (Section 5.1)
+    // 2. Load or initialize UploadJobRecord from IDB / Server (Section 5.1)
     let jobRecord: UploadJobRecord | null =
       (await idb.getUploadJobs()).find((j) => j.id === item.id) || null;
 
+    let itemIdHex: string;
+    let fileIdHex: string;
+
     if (!jobRecord) {
+      const itemIdBytes = randomBytes(16);
+      itemIdHex = bytesToHex(itemIdBytes);
+      fileIdHex = itemIdHex;
+
       // Calculate first 1 MiB fingerprint for dedupe/matching
       const firstMibFp = await calculateFirstMibFingerprint(file, (b) =>
         sha256Sync(b),
@@ -678,6 +700,9 @@ export class UploadManager {
       };
       await idb.saveUploadJob(jobRecord);
     } else {
+      itemIdHex = jobRecord.itemId;
+      fileIdHex = jobRecord.fileIdHex;
+
       // Server sync on resume (Section 5.1): sync with pending_chunks
       try {
         const serverStatus = await api.getPendingUpload(jobRecord.id);
@@ -695,6 +720,10 @@ export class UploadManager {
         }
       } catch {}
     }
+
+    const fileKey = await deriveSubkey(mk, `file/${fileIdHex}`);
+    const manifestKey = await deriveSubkey(mk, "manifest");
+    const thumbKey = await deriveSubkey(mk, "thumb");
 
     item.status = "uploading";
     item.subStatus = "uploading";

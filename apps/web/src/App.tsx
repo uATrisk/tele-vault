@@ -1041,11 +1041,16 @@ export const App: React.FC = () => {
         },
       });
     } else {
-      const existingInFolder = getFolderContents(
-        items,
-        currentFolderId,
-      ).files.map((f) => f.name);
-      uploadManager.enqueueFiles(fileArray, currentFolderId, existingInFolder);
+      const hasInterrupted = uploadManager.getQueue().some((q) => !q.file);
+      if (hasInterrupted) {
+        await uploadManager.matchAndResumeFiles(fileArray);
+      } else {
+        const existingInFolder = getFolderContents(
+          items,
+          currentFolderId,
+        ).files.map((f) => f.name);
+        uploadManager.enqueueFiles(fileArray, currentFolderId, existingInFolder);
+      }
     }
   };
 
