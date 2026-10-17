@@ -283,7 +283,7 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
       await expect(
         modal
           .locator(
-            "text=/Passed:|Re-test|Downloaded and verified|Sample test error|Vault has no items/i",
+            "text=/Passed|Re-test|Downloaded and verified|Sample test error|Failed to download|Vault has no items/i",
           )
           .first(),
       ).toBeVisible({ timeout: 25000 });

@@ -510,7 +510,9 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
                           </span>
                         )
                       ) : (
-                        <span className="text-red-500">{sampleTest.error}</span>
+                        <span className="text-red-500">
+                          Sample test error: {sampleTest.error}
+                        </span>
                       )
                     ) : sampleProgress ? (
                       sampleProgress
