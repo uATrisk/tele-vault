@@ -109,10 +109,14 @@ Measured on October 16, 2026, running across isolated staging infrastructure (`t
 | **Concurrent Through-Worker Proxy (c=2)**                      | **8.14 MB/s (2.54x speedup)** | Overlaps client-to-Worker and Worker-to-Telegram streams, approaching physical link capacity without 429 errors.                                                       |
 
 > [!IMPORTANT]
-> **Owner Network vs Staging Benchmark Distinction:**
-> The 8.14 MB/s sustained throughput and 86.2 Mbps burst were measured over high-speed broadband in staging and represented **upload-only** transfer.
-> On the owner's actual network (measured at **20 Mbps / 2.5 MB/s** on Jio with Fast.com), effective sustained upload is $\approx 2.1 - 2.3\text{ MB/s}$.
-> Factoring in 106.9 GB of uplink (10k photos + 200 videos + previews) plus 106.9 GB of downlink read-back verification (214–218 GB total traffic), the **realistic migration ETA on the owner's network is 16 to 20 hours** (with a theoretical upload-only minimum of 12.2 hours).
+> **Owner Networks vs Staging Benchmark Distinction:**
+> The 8.14 MB/s sustained throughput and 86.2 Mbps burst were measured over high-speed Wi-Fi in staging and represented **upload-only** transfer (without read-back download).
+> On the owner's actual networks:
+>
+> 1. **College Wi-Fi (Jio):** Measured at 20 Mbps Up / 210 Mbps Down on Fast.com.
+> 2. **Home Wi-Fi (Airtel):** Owner reported ~4 MB/s maximum throughput.
+> 3. **This Mac Right Now (Airtel, Delhi):** Measured at 29.23 Mbps Up / 22.11 Mbps Down (57 ms latency).
+>    Factoring in 106.8 GB uplink + 106.8 GB downlink read-back verification (214–218 GB total traffic), realistic migration times range from **13 to 22 hours** depending on network and full-duplex pipelining (see detailed analysis in `docs/LIMITS.md`). Note that the owner's Airtel monthly data limit (FUP cap) must be verified against this ~214–218 GB transfer.
 
 ### 7.2 Concurrency Benchmark Matrix (c = 1, 2, 3, 4)
 
