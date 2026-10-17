@@ -1,4 +1,10 @@
-import { VaultHeader, ItemManifest } from "@televault/crypto";
+import {
+  VaultHeader,
+  ItemManifest,
+  deriveSubkey,
+  decryptManifest,
+  hexToBytes,
+} from "@televault/crypto";
 
 export class ApiError extends Error {
   public status: number;
@@ -155,8 +161,8 @@ export class WorkerApiClient {
     return json.header || json;
   }
 
-  public async listAllItems(): Promise<ItemManifest[]> {
-    let all: ItemManifest[] = [];
+  public async listAllItems(masterKey?: CryptoKey): Promise<ItemManifest[]> {
+    let all: any[] = [];
     let since = 0;
     while (true) {
       const res = await this.rawFetch(`/api/items?since=${since}&limit=500`);
@@ -171,12 +177,28 @@ export class WorkerApiClient {
       since = maxSeq;
       if (items.length < 500) break;
     }
-    return all;
+
+    if (!masterKey) return all as ItemManifest[];
+
+    const manifestKey = await deriveSubkey(masterKey, "manifest");
+    const decryptedItems: ItemManifest[] = [];
+    for (const item of all) {
+      try {
+        const manifest = await decryptManifest(
+          manifestKey,
+          hexToBytes(item.id),
+          item.rev ?? 1,
+          hexToBytes(item.manifest),
+        );
+        decryptedItems.push(manifest);
+      } catch {
+        // Corrupt or non-matching item manifest
+      }
+    }
+    return decryptedItems;
   }
 
-  public async getPendingUpload(
-    uploadId: string,
-  ): Promise<{
+  public async getPendingUpload(uploadId: string): Promise<{
     chunks: Array<{ idx: number; messageId: number; fileId: string }>;
   }> {
     const res = await this.rawFetch(`/api/uploads/${uploadId}`);

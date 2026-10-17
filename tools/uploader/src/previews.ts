@@ -246,9 +246,8 @@ export class PreviewGenerator {
           plainChunk,
         );
 
-        // Upload chunk with preview uploadId prefix
-        // D1 chunk index for preview starts at 10000 + cIdx to avoid colliding with original file chunk indices
-        const dbChunkIdx = 10000 + cIdx;
+        // D1 chunk index for preview starts at 1000 + cIdx (worker allows 0..1999)
+        const dbChunkIdx = 1000 + cIdx;
         const upRes = await this.apiClient.uploadChunk(
           `${uploadId}_prev`,
           dbChunkIdx,

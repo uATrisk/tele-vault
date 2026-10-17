@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as crypto from "node:crypto";
 import {
   deriveSubkey,
   encryptChunk,
@@ -59,7 +60,7 @@ export class BulkUploadEngine {
     onProgress?: (msg: string) => void,
   ): Promise<void> {
     onProgress?.("Loading vault catalog for hash deduplication...");
-    const items = await this.apiClient.listAllItems();
+    const items = await this.apiClient.listAllItems(this.masterKey);
     for (const item of items) {
       if (item.sha256) {
         this.existingHashes.set(item.sha256.toLowerCase(), item.id);
@@ -118,7 +119,7 @@ export class BulkUploadEngine {
 
     await this.apiClient.commitItem({
       id: folderIdHex,
-      manifest: Buffer.from(encManifest).toString("base64"),
+      manifest: bytesToHex(encManifest),
       chunks: [],
       sizeBytes: 0,
       chunkCount: 0,
@@ -429,7 +430,7 @@ export class BulkUploadEngine {
 
     await this.apiClient.commitItem({
       id: itemIdHex,
-      manifest: Buffer.from(encManifest).toString("base64"),
+      manifest: bytesToHex(encManifest),
       chunks: allChunksForDb,
       sizeBytes: statBefore.size,
       chunkCount: chunkRecords.length,

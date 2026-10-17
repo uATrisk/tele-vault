@@ -164,10 +164,7 @@ export async function runUpload(folderArg: string, argv: string[]) {
     process.exit(1);
   }
 
-  const { masterKey } = await unlockVaultWithPassphrase(
-    passphrase,
-    vaultHeader,
-  );
+  const masterKey = await unlockVaultWithPassphrase(vaultHeader, passphrase);
   console.log("✅ Vault unlocked successfully.\n");
 
   // Crawl Directory
@@ -375,14 +372,11 @@ export async function runPreviews(argv: string[]) {
     console.error("❌ Vault header not found.");
     process.exit(1);
   }
-  const { masterKey } = await unlockVaultWithPassphrase(
-    passphrase,
-    vaultHeader,
-  );
+  const masterKey = await unlockVaultWithPassphrase(vaultHeader, passphrase);
   console.log("✅ Vault unlocked.");
 
   console.log("Fetching library items...");
-  const items = await apiClient.listAllItems();
+  const items = await apiClient.listAllItems(masterKey);
   const previewGen = new PreviewGenerator(apiClient, masterKey);
 
   // Filter items that need previews
@@ -518,12 +512,21 @@ export async function runCheck(folderArg: string) {
   console.log(`Target Folder:   ${rootDir}`);
   console.log(`Worker Endpoint: ${workerUrl}`);
 
-  const { accessToken } = await getCredentials({});
+  const { accessToken, passphrase } = await getCredentials({});
   const apiClient = new WorkerApiClient(workerUrl, accessToken);
   await apiClient.login();
 
+  console.log("🔑 Unlocking vault...");
+  const vaultHeader = await apiClient.getVaultHeader();
+  if (!vaultHeader) {
+    console.error("❌ Vault header not found on server.");
+    process.exit(1);
+  }
+  const masterKey = await unlockVaultWithPassphrase(vaultHeader, passphrase);
+  console.log("✅ Vault unlocked.");
+
   console.log("Fetching vault item catalog...");
-  const vaultItems = await apiClient.listAllItems();
+  const vaultItems = await apiClient.listAllItems(masterKey);
   const vaultHashMap = new Map<string, ItemManifest>();
   for (const item of vaultItems) {
     if (item.sha256) {
