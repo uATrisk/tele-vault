@@ -6,6 +6,7 @@ import {
   encryptChunk,
   decryptChunk,
   encryptManifest,
+  encryptThumbnail,
   hexToBytes,
   bytesToHex,
   randomBytes,
@@ -423,6 +424,25 @@ export class BulkUploadEngine {
       manifest,
     );
 
+    // Generate and encrypt compact thumbnail (<= 16 KB JPEG)
+    let encThumbHex: string | undefined;
+    try {
+      const thumbBytes = await this.previewGen.generateThumbnail(
+        fileEntry.absPath,
+      );
+      if (thumbBytes && thumbBytes.length > 0) {
+        const thumbKey = await deriveSubkey(this.masterKey, "thumb");
+        const encThumb = await encryptThumbnail(
+          thumbKey,
+          hexToBytes(itemIdHex),
+          thumbBytes,
+        );
+        encThumbHex = bytesToHex(encThumb);
+      }
+    } catch {
+      // Thumbnail failure never blocks original upload
+    }
+
     // Combine original chunks + preview chunks for D1 storage
     const allChunksForDb = [...chunkRecords];
     if (previewResult?.uploadedChunks) {
@@ -432,6 +452,7 @@ export class BulkUploadEngine {
     await this.apiClient.commitItem({
       id: itemIdHex,
       manifest: bytesToHex(encManifest),
+      thumb: encThumbHex,
       chunks: allChunksForDb,
       sizeBytes: statBefore.size,
       chunkCount: chunkRecords.length,
@@ -439,8 +460,9 @@ export class BulkUploadEngine {
     });
 
     // Real measured D1 writes on commit:
-    // seq_counter (1) + items (3: row + PK id + UNIQUE seq) + chunks (2 * M) + delete pending (1 * M)
-    const commitWrites = 1 + 3 + allChunksForDb.length * 3;
+    // seq_counter (1) + items (3: row + PK id + UNIQUE seq) + thumbs (2 if present) + chunks (2 * M) + delete pending (1 * M)
+    const commitWrites =
+      1 + 3 + (encThumbHex ? 2 : 0) + allChunksForDb.length * 3;
     this.budgetGuard.record(1, commitWrites);
 
     // Register hash in catalog

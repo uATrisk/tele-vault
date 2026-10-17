@@ -134,8 +134,10 @@ class ThumbnailQueue {
         hexToBytes(item.id),
         cipherBytes,
       );
+      const isJpeg =
+        decrypted.length >= 2 && decrypted[0] === 0xff && decrypted[1] === 0xd8;
       const blob = new Blob([new Uint8Array(decrypted)], {
-        type: "image/webp",
+        type: isJpeg ? "image/jpeg" : "image/webp",
       });
       const url = URL.createObjectURL(blob);
 

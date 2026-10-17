@@ -164,18 +164,53 @@ async function renderThumbnailCanvas(
     thumbHash = null;
   }
 
-  return new Promise((resolve, reject) => {
-    // Try WebP first with quality 0.75 for tight <= 16 KB budget
-    canvas.toBlob(
-      async (blob) => {
-        if (!blob) return reject(new Error("Canvas toBlob failed"));
-        const buf = await blob.arrayBuffer();
-        resolve({ thumbnailBytes: new Uint8Array(buf), thumbHash });
-      },
-      "image/webp",
-      0.75,
+  // Target <= 10 KB average, hard cap 16 KB (16,356 bytes unencrypted to allow 28-byte AES-GCM IV/tag)
+  const HARD_CAP_BYTES = 16356;
+  const qualitySteps = [0.65, 0.5, 0.35];
+
+  for (const q of qualitySteps) {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", q),
     );
-  });
+    if (blob && blob.size <= HARD_CAP_BYTES) {
+      const buf = await blob.arrayBuffer();
+      return { thumbnailBytes: new Uint8Array(buf), thumbHash };
+    }
+  }
+
+  // If still above hard cap, scale canvas down to 240px and 160px
+  const dimSteps = [240, 160];
+  for (const dim of dimSteps) {
+    let w = srcW || dim;
+    let h = srcH || dim;
+    if (w > h) {
+      h = Math.round((h * dim) / w);
+      w = dim;
+    } else {
+      w = Math.round((w * dim) / h);
+      h = dim;
+    }
+    canvas.width = w;
+    canvas.height = h;
+    const resizeCtx = canvas.getContext("2d");
+    if (resizeCtx) {
+      resizeCtx.drawImage(source, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.5),
+      );
+      if (blob && blob.size <= HARD_CAP_BYTES) {
+        const buf = await blob.arrayBuffer();
+        return { thumbnailBytes: new Uint8Array(buf), thumbHash };
+      }
+    }
+  }
+
+  // Final fallback
+  const finalBlob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.35),
+  );
+  const buf = finalBlob ? await finalBlob.arrayBuffer() : new ArrayBuffer(0);
+  return { thumbnailBytes: new Uint8Array(buf), thumbHash };
 }
 
 function generatePlaceholderThumb(fileName: string): Uint8Array {

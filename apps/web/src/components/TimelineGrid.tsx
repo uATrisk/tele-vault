@@ -155,8 +155,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       for (const id of visibleIds) {
         const cachedBytes = await idb.getCachedThumb(id);
         if (cachedBytes) {
+          const u8 = new Uint8Array(cachedBytes as any);
+          const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
           newUrls[id] = URL.createObjectURL(
-            new Blob([cachedBytes as BlobPart], { type: "image/webp" }),
+            new Blob([cachedBytes as BlobPart], {
+              type: isJpeg ? "image/jpeg" : "image/webp",
+            }),
           );
         } else {
           toFetchFromApi.push(id);
@@ -174,8 +178,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                 hexToBytes(id),
                 cipherBytes,
               );
+              const isJpeg =
+                plainBytes.length >= 2 &&
+                plainBytes[0] === 0xff &&
+                plainBytes[1] === 0xd8;
               const blob = new Blob([plainBytes as BlobPart], {
-                type: "image/webp",
+                type: isJpeg ? "image/jpeg" : "image/webp",
               });
               await idb.setCachedThumb(id, plainBytes);
               newUrls[id] = URL.createObjectURL(blob);

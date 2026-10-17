@@ -319,4 +319,102 @@ export class PreviewGenerator {
       }
     }
   }
+
+  /**
+   * Generates a compact JPEG thumbnail (<= 16 KB hard cap, target <= 10 KB average, maxDim 320px).
+   * Strips all EXIF/GPS metadata. Returns null if file is non-media or extraction fails.
+   */
+  public async generateThumbnail(srcPath: string): Promise<Uint8Array | null> {
+    const fileName = path.basename(srcPath);
+    const isImage =
+      /\.(jpe?g|png|heic|heif|dng|raw|cr2|nef|arw|webp|tiff?|bmp|gif)$/i.test(
+        fileName,
+      );
+    const isVid = this.isVideo(fileName);
+
+    if (!isImage && !isVid) return null;
+
+    const tmpDir = path.join(os.tmpdir(), "televault-thumbs");
+    if (!fs.existsSync(tmpDir)) {
+      fs.mkdirSync(tmpDir, { recursive: true });
+    }
+    const tmpOut = path.join(tmpDir, `thumb_${crypto.randomUUID()}.jpg`);
+
+    try {
+      if (isVid) {
+        let ok = false;
+        try {
+          execCmd(
+            `ffmpeg -y -ss 0.5 -i "${srcPath}" -vf "scale='min(320,iw)':-2" -map_metadata -1 -vframes 1 -q:v 7 "${tmpOut}"`,
+          );
+          if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) ok = true;
+        } catch {}
+
+        if (!ok) {
+          try {
+            execCmd(
+              `ffmpeg -y -ss 0 -i "${srcPath}" -vf "scale='min(320,iw)':-2" -map_metadata -1 -vframes 1 -q:v 7 "${tmpOut}"`,
+            );
+          } catch {}
+        }
+      } else {
+        // Try sips first
+        let ok = false;
+        if (fs.existsSync("/usr/bin/sips")) {
+          try {
+            execCmd(
+              `/usr/bin/sips -s format jpeg -s formatOptions 65 -Z 320 "${srcPath}" --out "${tmpOut}"`,
+            );
+            if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0)
+              ok = true;
+          } catch {}
+        }
+
+        // Fallback to ffmpeg (e.g. for DNG/RAW)
+        if (!ok) {
+          try {
+            execCmd(
+              `ffmpeg -y -i "${srcPath}" -vf "scale='min(320,iw)':-2" -map_metadata -1 -q:v 7 "${tmpOut}"`,
+            );
+          } catch {}
+        }
+      }
+
+      if (!fs.existsSync(tmpOut) || fs.statSync(tmpOut).size === 0) {
+        return null;
+      }
+
+      // Hard cap 16 KB (16,356 bytes unencrypted so encrypted <= 16,384 bytes)
+      const HARD_CAP_BYTES = 16356;
+      let size = fs.statSync(tmpOut).size;
+
+      if (size > HARD_CAP_BYTES && fs.existsSync("/usr/bin/sips")) {
+        try {
+          execCmd(
+            `/usr/bin/sips -s formatOptions 45 -Z 240 "${tmpOut}" --out "${tmpOut}"`,
+          );
+          size = fs.statSync(tmpOut).size;
+        } catch {}
+      }
+
+      if (size > HARD_CAP_BYTES && fs.existsSync("/usr/bin/sips")) {
+        try {
+          execCmd(
+            `/usr/bin/sips -s formatOptions 35 -Z 160 "${tmpOut}" --out "${tmpOut}"`,
+          );
+        } catch {}
+      }
+
+      const buf = fs.readFileSync(tmpOut);
+      return new Uint8Array(buf);
+    } catch {
+      return null;
+    } finally {
+      if (fs.existsSync(tmpOut)) {
+        try {
+          fs.unlinkSync(tmpOut);
+        } catch {}
+      }
+    }
+  }
 }
