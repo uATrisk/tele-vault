@@ -57,7 +57,15 @@ interface DriveMainViewProps {
   onSearchChange?: (q: string) => void;
 }
 
-const DriveUploadingCard: React.FC<{
+export const isMediaUpload = (item: { name: string; file?: File }): boolean => {
+  const type = item.file?.type || "";
+  if (type.startsWith("image/") || type.startsWith("video/")) return true;
+  return /\.(jpe?g|png|gif|webp|heic|heif|dng|mp4|mov|webm|mkv|m4v|avi)$/i.test(
+    item.name,
+  );
+};
+
+export const DriveUploadingCard: React.FC<{
   item: UploadQueueItem;
   onCancel?: () => void;
 }> = ({ item, onCancel }) => {
@@ -263,6 +271,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   const totalItemsCount = folders.length + files.length;
   const activeFolderUploads = (uploadQueue || []).filter(
     (u) =>
+      currentRoute === "drive" &&
       (u.parentId ?? null) === (currentFolder?.id ?? null) &&
       u.status !== "done" &&
       u.status !== "verified" &&

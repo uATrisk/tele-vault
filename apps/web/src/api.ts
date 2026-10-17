@@ -316,7 +316,13 @@ export const api = {
 
   async cancelUpload(
     uploadId: string,
-  ): Promise<{ ok: boolean; deletedCount?: number }> {
+  ): Promise<{
+    ok: boolean;
+    deletedCount?: number;
+    deletedBytes?: number;
+    failedCount?: number;
+    failedMessages?: Array<{ messageId: number; error: string }>;
+  }> {
     try {
       const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`, {
         method: "DELETE",
@@ -324,6 +330,75 @@ export const api = {
       return await res.json().catch(() => ({ ok: false }));
     } catch {
       return { ok: false };
+    }
+  },
+
+  async getOrphanUploads(): Promise<{
+    ok: boolean;
+    orphanCount: number;
+    orphanSizeBytes: number;
+    over48HoursCount: number;
+    cutoffMs: number;
+  }> {
+    try {
+      const res = await fetch("/api/uploads/orphans");
+      if (!res.ok) {
+        return {
+          ok: false,
+          orphanCount: 0,
+          orphanSizeBytes: 0,
+          over48HoursCount: 0,
+          cutoffMs: 3600000,
+        };
+      }
+      return await res.json();
+    } catch {
+      return {
+        ok: false,
+        orphanCount: 0,
+        orphanSizeBytes: 0,
+        over48HoursCount: 0,
+        cutoffMs: 3600000,
+      };
+    }
+  },
+
+  async cleanupOrphanUploads(): Promise<{
+    ok: boolean;
+    deletedCount: number;
+    deletedBytes: number;
+    failedCount: number;
+    failedList: Array<{
+      messageId: number;
+      error: string;
+      over48Hours: boolean;
+    }>;
+    notice: string | null;
+  }> {
+    try {
+      const res = await fetch("/api/uploads/orphans/cleanup", {
+        method: "POST",
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          deletedCount: 0,
+          deletedBytes: 0,
+          failedCount: 0,
+          failedList: [],
+          notice: "Failed to connect to cleanup endpoint",
+        };
+      }
+      return await res.json();
+    } catch (err: any) {
+      return {
+        ok: false,
+        deletedCount: 0,
+        deletedBytes: 0,
+        failedCount: 0,
+        failedList: [],
+        notice: err.message || "Failed to execute cleanup",
+      };
     }
   },
 

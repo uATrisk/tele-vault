@@ -425,7 +425,7 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
                   >
                     4
                   </span>
-                  Owner Confirmations (Safety Invariants)
+                  Owner Confirmations (Safety Checklist)
                 </div>
                 <div className="pl-7 space-y-2.5">
                   <label className="flex items-start gap-2.5 cursor-pointer">

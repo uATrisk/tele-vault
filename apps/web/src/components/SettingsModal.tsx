@@ -96,6 +96,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [passphraseSuccess, setPassphraseSuccess] = useState(false);
   const [plan, setPlanState] = useState<CloudflarePlan>(budgetGuard.getPlan());
 
+  // Orphan cleanup state
+  const [orphanLoading, setOrphanLoading] = useState(false);
+  const [orphanScanned, setOrphanScanned] = useState(false);
+  const [orphanCount, setOrphanCount] = useState(0);
+  const [orphanSizeBytes, setOrphanSizeBytes] = useState(0);
+  const [over48HoursCount, setOver48HoursCount] = useState(0);
+  const [cleanConfirmOpen, setCleanConfirmOpen] = useState(false);
+  const [cleaningOrphans, setCleaningOrphans] = useState(false);
+  const [cleanResult, setCleanResult] = useState<{
+    deletedCount: number;
+    deletedBytes: number;
+    failedCount: number;
+    failedList: Array<{
+      messageId: number;
+      error: string;
+      over48Hours: boolean;
+    }>;
+    notice: string | null;
+  } | null>(null);
+
   // Load stats
   const loadStats = async () => {
     setLoadingStats(true);
@@ -125,6 +145,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (activeTab === "storage") loadStats();
     if (activeTab === "doctor") loadDoctor();
+    if (activeTab === "wipe_check") handleScanOrphans();
   }, [activeTab]);
 
   const handleCreateSnapshot = async () => {
@@ -324,6 +345,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await idb.clearRememberedKey();
     setClearedDeviceFeedback(true);
     setTimeout(() => setClearedDeviceFeedback(false), 3000);
+  };
+
+  const handleScanOrphans = async () => {
+    setOrphanLoading(true);
+    setCleanResult(null);
+    try {
+      const res = await api.getOrphanUploads();
+      setOrphanCount(res.orphanCount);
+      setOrphanSizeBytes(res.orphanSizeBytes);
+      setOver48HoursCount(res.over48HoursCount);
+      setOrphanScanned(true);
+    } catch {
+      setOrphanScanned(true);
+    } finally {
+      setOrphanLoading(false);
+    }
+  };
+
+  const handleExecuteCleanup = async () => {
+    setCleaningOrphans(true);
+    try {
+      const res = await api.cleanupOrphanUploads();
+      setCleanResult(res);
+      setCleanConfirmOpen(false);
+      const updated = await api.getOrphanUploads();
+      setOrphanCount(updated.orphanCount);
+      setOrphanSizeBytes(updated.orphanSizeBytes);
+      setOver48HoursCount(updated.over48HoursCount);
+    } catch (err: any) {
+      setCleanResult({
+        deletedCount: 0,
+        deletedBytes: 0,
+        failedCount: 1,
+        failedList: [{ messageId: 0, error: err.message, over48Hours: false }],
+        notice: "Cleanup failed to complete",
+      });
+      setCleanConfirmOpen(false);
+    } finally {
+      setCleaningOrphans(false);
+    }
   };
 
   const handleChangePassphrase = async (e: React.FormEvent) => {
@@ -766,6 +827,131 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </Button>
                     </div>
                   </div>
+                </div>
+
+                {/* Step 3: Clean up unfinished uploads */}
+                <div className="p-4 rounded-2xl border border-divider/30 bg-surface space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xs font-bold shrink-0">
+                          3
+                        </span>
+                        <h4 className="text-sm font-semibold text-text-primary">
+                          Clean up unfinished uploads
+                        </h4>
+                      </div>
+                      <p className="text-xs text-text-secondary leading-relaxed max-w-xl">
+                        Find and remove leftover pieces from uploads that were interrupted, cancelled, or closed before finishing. Only pieces older than 1 hour are cleaned up — active uploads are never touched.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={orphanLoading || cleaningOrphans}
+                      onClick={handleScanOrphans}
+                      className="text-xs shrink-0 cursor-pointer"
+                    >
+                      {orphanLoading ? (
+                        <>
+                          <Icon name="refresh" size={14} className="animate-spin mr-1.5" />
+                          Scanning...
+                        </>
+                      ) : (
+                        <>
+                          <Icon name="refresh" size={14} className="mr-1.5" />
+                          Scan now
+                        </>
+                      )}
+                    </Button>
+                  </div>
+
+                  {/* Results / Status */}
+                  {orphanScanned && (
+                    <div className="pt-2 border-t border-divider/20 space-y-3">
+                      {orphanCount === 0 ? (
+                        <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                          <Icon name="check_circle" size={16} />
+                          <span>No unfinished upload pieces found. Telegram is clean.</span>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <div className="text-xs text-text-primary font-medium">
+                            Found <span className="text-accent font-bold">{orphanCount}</span> unfinished piece(s) (~{formatBytes(orphanSizeBytes)}) older than 1 hour.
+                          </div>
+
+                          {over48HoursCount > 0 && (
+                            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs leading-relaxed flex items-start gap-2">
+                              <Icon name="warning" size={16} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                              <div>
+                                <strong>Telegram Bot API limitation:</strong> {over48HoursCount} piece(s) were uploaded more than 48 hours ago. Under official Telegram rules, bots cannot delete messages older than 48 hours. Any piece rejected by Telegram will be listed with its message ID.
+                              </div>
+                            </div>
+                          )}
+
+                          {!cleanConfirmOpen ? (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={cleaningOrphans}
+                              onClick={() => setCleanConfirmOpen(true)}
+                              className="text-xs font-medium cursor-pointer"
+                            >
+                              <Icon name="delete_forever" size={15} className="mr-1.5" />
+                              Clean up {orphanCount} unfinished pieces ({formatBytes(orphanSizeBytes)})
+                            </Button>
+                          ) : (
+                            <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 space-y-2">
+                              <div className="text-xs font-semibold text-danger">
+                                Confirm: delete {orphanCount} recorded piece(s) from Telegram and D1?
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  disabled={cleaningOrphans}
+                                  onClick={handleExecuteCleanup}
+                                  className="text-xs font-semibold cursor-pointer"
+                                >
+                                  {cleaningOrphans ? "Deleting from Telegram..." : "Yes, delete them now"}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={cleaningOrphans}
+                                  onClick={() => setCleanConfirmOpen(false)}
+                                  className="text-xs cursor-pointer"
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {cleanResult && (
+                    <div className="p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-1.5">
+                      <div className="font-semibold text-text-primary flex items-center gap-2">
+                        <Icon name="check_circle" size={16} className="text-emerald-500" />
+                        <span>Cleanup complete: {cleanResult.deletedCount} piece(s) ({formatBytes(cleanResult.deletedBytes)}) removed from Telegram.</span>
+                      </div>
+                      {cleanResult.failedCount > 0 && (
+                        <div className="text-danger pt-1 space-y-1">
+                          <div>{cleanResult.failedCount} piece(s) could not be deleted from Telegram:</div>
+                          <div className="font-mono text-[11px] bg-black/10 dark:bg-white/10 p-2 rounded max-h-24 overflow-y-auto">
+                            {cleanResult.failedList.map((f, i) => (
+                              <div key={i}>
+                                Message #{f.messageId}: {f.error} {f.over48Hours ? "(Sent >48h ago)" : ""}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

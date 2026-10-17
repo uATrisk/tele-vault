@@ -1168,6 +1168,8 @@ export const App: React.FC = () => {
               onItemClick={(item) => setPreviewItem(item)}
               onDropFiles={handleDropFiles}
               filterLabel="Photos"
+              uploadQueue={uploadQueue}
+              onCancelUpload={(id) => uploadManager.cancel(id)}
             />
           ) : (
             <DriveMainView

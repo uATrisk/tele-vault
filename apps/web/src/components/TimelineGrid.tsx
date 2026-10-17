@@ -5,6 +5,8 @@ import { Icon } from "./ui/Icon";
 import { api } from "../api";
 import { idb } from "../db";
 import { DriveEmptyState } from "./DriveEmptyState";
+import { DriveUploadingCard, isMediaUpload } from "./DriveMainView";
+import type { UploadQueueItem } from "../upload/uploader";
 
 interface TimelineGridProps {
   items: ItemManifest[];
@@ -14,6 +16,8 @@ interface TimelineGridProps {
   onItemClick: (item: ItemManifest) => void;
   onDropFiles: (files: FileList | File[]) => void;
   filterLabel?: string;
+  uploadQueue?: UploadQueueItem[];
+  onCancelUpload?: (id: string) => void;
 }
 
 const GAP = 8; // px gap between items
@@ -25,6 +29,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   onToggleSelect,
   onItemClick,
   onDropFiles,
+  uploadQueue,
+  onCancelUpload,
 }) => {
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const parentRef = useRef<HTMLDivElement>(null);
@@ -208,7 +214,18 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     };
   }, [virtualRows, rowVirtualizer.getVirtualItems(), thumbKey, thumbUrls]);
 
-  if (items.length === 0) {
+  const activeMediaUploads = useMemo(() => {
+    return (uploadQueue || []).filter(
+      (u) =>
+        isMediaUpload(u) &&
+        u.status !== "done" &&
+        u.status !== "verified" &&
+        u.status !== "skipped" &&
+        u.status !== "ignored",
+    );
+  }, [uploadQueue]);
+
+  if (items.length === 0 && activeMediaUploads.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center bg-surface rounded-panel border border-divider/40">
         <DriveEmptyState type="drive" />
@@ -226,13 +243,40 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
         if (e.dataTransfer.files) onDropFiles(e.dataTransfer.files);
       }}
     >
-      <div
-        style={{
-          height: `${rowVirtualizer.getTotalSize()}px`,
-          width: "100%",
-          position: "relative",
-        }}
-      >
+      {activeMediaUploads.length > 0 && (
+        <div className="mb-6 space-y-3">
+          <h3 className="text-sm font-semibold text-text-primary px-1">
+            Uploading photos & videos ({activeMediaUploads.length})
+          </h3>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              gap: `${GAP}px`,
+            }}
+            className="px-1"
+          >
+            {activeMediaUploads.map((u) => (
+              <DriveUploadingCard
+                key={u.id}
+                item={u}
+                onCancel={
+                  onCancelUpload ? () => onCancelUpload(u.id) : undefined
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div
+          style={{
+            height: `${rowVirtualizer.getTotalSize()}px`,
+            width: "100%",
+            position: "relative",
+          }}
+        >
         {rowVirtualizer.getVirtualItems().map((virtualRow) => {
           const rowData = virtualRows[virtualRow.index];
           if (!rowData) return null;
@@ -367,6 +411,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };

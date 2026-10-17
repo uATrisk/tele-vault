@@ -328,10 +328,11 @@ app.post("/api/chunks", async (c) => {
 
   // Record into pending_chunks
   const now = Date.now();
+  const chunkSizeBytes = chunkBytes.byteLength || 0;
   await c.env.DB.prepare(
-    "INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes) VALUES (?, ?, ?, ?, ?, ?)",
   )
-    .bind(uploadId, chunkIndex, tgResult.messageId, tgResult.fileId, now)
+    .bind(uploadId, chunkIndex, tgResult.messageId, tgResult.fileId, now, chunkSizeBytes)
     .run();
 
   // If a superseded message existed, clean it up from Telegram
@@ -354,6 +355,127 @@ app.post("/api/chunks", async (c) => {
     messageId: tgResult.messageId,
     fileId: tgResult.fileId,
     size: tgResult.size,
+  });
+});
+
+// --- Orphan Uploads Discovery & Cleanup ---
+app.get("/api/uploads/orphans", async (c) => {
+  // Finds pending_chunks belonging to no committed item and older than 1 hour (3600s)
+  const oneHourAgo = Date.now() - 3600 * 1000;
+  const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
+
+  const orphanRows = await c.env.DB.prepare(
+    `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, COALESCE(p.size_bytes, 0) as size_bytes
+     FROM pending_chunks p
+     LEFT JOIN chunks c ON p.message_id = c.message_id
+     WHERE c.message_id IS NULL AND p.created_at < ?
+     ORDER BY p.created_at ASC`,
+  )
+    .bind(oneHourAgo)
+    .all<{
+      upload_id: string;
+      idx: number;
+      message_id: number;
+      file_id: string;
+      created_at: number;
+      size_bytes: number;
+    }>();
+
+  let totalSizeBytes = 0;
+  let over48HoursCount = 0;
+
+  for (const r of orphanRows.results) {
+    totalSizeBytes += r.size_bytes > 0 ? r.size_bytes : 16777216;
+    if (r.created_at < fortyEightHoursAgo) {
+      over48HoursCount++;
+    }
+  }
+
+  return c.json({
+    ok: true,
+    orphanCount: orphanRows.results.length,
+    orphanSizeBytes: totalSizeBytes,
+    over48HoursCount,
+    cutoffMs: 3600 * 1000,
+  });
+});
+
+app.post("/api/uploads/orphans/cleanup", async (c) => {
+  const oneHourAgo = Date.now() - 3600 * 1000;
+  const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
+  const tg = new TelegramClient(c.env);
+
+  const orphanRows = await c.env.DB.prepare(
+    `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, COALESCE(p.size_bytes, 0) as size_bytes
+     FROM pending_chunks p
+     LEFT JOIN chunks c ON p.message_id = c.message_id
+     WHERE c.message_id IS NULL AND p.created_at < ?
+     ORDER BY p.created_at ASC`,
+  )
+    .bind(oneHourAgo)
+    .all<{
+      upload_id: string;
+      idx: number;
+      message_id: number;
+      file_id: string;
+      created_at: number;
+      size_bytes: number;
+    }>();
+
+  let deletedCount = 0;
+  let deletedBytes = 0;
+  const failedList: Array<{
+    messageId: number;
+    error: string;
+    over48Hours: boolean;
+  }> = [];
+
+  for (const row of orphanRows.results) {
+    if (row.message_id === 255) continue;
+
+    // Invariant check: verify message does NOT belong to committed items
+    const committedCheck = await c.env.DB.prepare(
+      "SELECT 1 FROM chunks WHERE message_id = ? LIMIT 1",
+    )
+      .bind(row.message_id)
+      .first();
+    if (committedCheck) {
+      await c.env.DB.prepare(
+        "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+      )
+        .bind(row.upload_id, row.idx)
+        .run();
+      continue;
+    }
+
+    try {
+      await tg.deleteMessage(row.message_id);
+      await c.env.DB.prepare(
+        "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+      )
+        .bind(row.upload_id, row.idx)
+        .run();
+      deletedCount++;
+      deletedBytes += row.size_bytes > 0 ? row.size_bytes : 16777216;
+    } catch (err: any) {
+      failedList.push({
+        messageId: row.message_id,
+        error: err.message || "Failed to delete message",
+        over48Hours: row.created_at < fortyEightHoursAgo,
+      });
+    }
+  }
+
+  return c.json({
+    ok: true,
+    deletedCount,
+    deletedBytes,
+    failedCount: failedList.length,
+    failedList,
+    notice:
+      failedList.length > 0
+        ? "Telegram Bot API prevents deleting messages older than 48 hours or unconfirmed messages."
+        : null,
   });
 });
 
@@ -431,7 +553,7 @@ app.get("/api/chunks/:fileId", async (c) => {
   }
 });
 
-// --- Upload Cancellation (DATA-01) ---
+// --- Upload Cancellation & Cleanup (DATA-01) ---
 app.delete("/api/uploads/:uploadId", async (c) => {
   const uploadId = c.req.param("uploadId");
   if (
@@ -444,29 +566,64 @@ app.delete("/api/uploads/:uploadId", async (c) => {
   }
 
   const tg = new TelegramClient(c.env);
+  const prevUploadId = `${uploadId}_prev`;
 
-  // 1. Fetch pending chunks for this upload
+  // 1. Fetch pending chunks for this upload (including preview chunks)
   const pendingRows = await c.env.DB.prepare(
-    "SELECT message_id FROM pending_chunks WHERE upload_id = ?",
+    "SELECT upload_id, idx, message_id, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? OR upload_id = ?",
   )
-    .bind(uploadId)
-    .all<{ message_id: number }>();
+    .bind(uploadId, prevUploadId)
+    .all<{ upload_id: string; idx: number; message_id: number; size_bytes: number }>();
 
-  // 2. Best-effort delete from Telegram
+  let deletedCount = 0;
+  let deletedBytes = 0;
+  const failedList: Array<{ messageId: number; error: string }> = [];
+
   for (const row of pendingRows.results) {
-    await tg.deleteMessage(row.message_id).catch(() => {});
+    // Invariant protection: never delete pinned setup message 255
+    if (row.message_id === 255) continue;
+
+    // Safety: verify chunk does not belong to a committed item
+    const committedCheck = await c.env.DB.prepare(
+      "SELECT 1 FROM chunks WHERE message_id = ? LIMIT 1",
+    )
+      .bind(row.message_id)
+      .first();
+    if (committedCheck) {
+      await c.env.DB.prepare(
+        "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+      )
+        .bind(row.upload_id, row.idx)
+        .run();
+      continue;
+    }
+
+    try {
+      await tg.deleteMessage(row.message_id);
+      await c.env.DB.prepare(
+        "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+      )
+        .bind(row.upload_id, row.idx)
+        .run();
+      deletedCount++;
+      deletedBytes += row.size_bytes > 0 ? row.size_bytes : 16777216;
+    } catch (err: any) {
+      failedList.push({
+        messageId: row.message_id,
+        error: err.message || "Failed to delete message",
+      });
+    }
   }
 
-  // 3. Delete from pending_chunks
-  await c.env.DB.prepare("DELETE FROM pending_chunks WHERE upload_id = ?")
-    .bind(uploadId)
-    .run();
-
   return c.json({
-    ok: true,
-    deletedCount: pendingRows.results.length,
+    ok: failedList.length === 0,
+    deletedCount,
+    deletedBytes,
+    failedCount: failedList.length,
+    failedMessages: failedList,
   });
 });
+
 
 // --- Items (Encrypted Manifests) ---
 app.get("/api/items", async (c) => {
@@ -555,8 +712,10 @@ app.post("/api/items", async (c) => {
 
   if (existingItem) {
     if (body.uploadId) {
-      await c.env.DB.prepare("DELETE FROM pending_chunks WHERE upload_id = ?")
-        .bind(body.uploadId)
+      await c.env.DB.prepare(
+        "DELETE FROM pending_chunks WHERE upload_id = ? OR upload_id = ?",
+      )
+        .bind(body.uploadId, `${body.uploadId}_prev`)
         .run()
         .catch(() => {});
     }
@@ -611,8 +770,8 @@ app.post("/api/items", async (c) => {
       if (body.uploadId) {
         statements.push(
           c.env.DB.prepare(
-            "DELETE FROM pending_chunks WHERE upload_id = ?",
-          ).bind(body.uploadId),
+            "DELETE FROM pending_chunks WHERE upload_id = ? OR upload_id = ?",
+          ).bind(body.uploadId, `${body.uploadId}_prev`),
         );
       }
 

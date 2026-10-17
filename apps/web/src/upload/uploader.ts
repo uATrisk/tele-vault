@@ -532,16 +532,76 @@ export class UploadManager {
     }
   }
 
-  public cancel(id: string) {
+  public cleanupNotice: {
+    type: "success" | "warning";
+    message: string;
+    failedUploadId?: string;
+  } | null = null;
+
+  public async cancel(id: string) {
     const idx = this.queue.findIndex((q) => q.id === id);
     if (idx !== -1) {
       this.queue.splice(idx, 1);
-      idb.deleteUploadJob(id).catch(() => {});
-      idb.deleteFileHandle(id).catch(() => {});
-      api.cancelUpload(id).catch(() => {});
+      await idb.deleteUploadJob(id).catch(() => {});
+      await idb.deleteFileHandle(id).catch(() => {});
       this.notify();
       this.processQueue();
+
+      try {
+        const res = await api.cancelUpload(id);
+        if (res.ok) {
+          const mb = ((res.deletedBytes || 0) / (1024 * 1024)).toFixed(1);
+          this.cleanupNotice = {
+            type: "success",
+            message: `Cancelled — ${mb} MB removed from Telegram`,
+          };
+        } else {
+          this.cleanupNotice = {
+            type: "warning",
+            message: "Cleanup incomplete — retry",
+            failedUploadId: id,
+          };
+        }
+      } catch {
+        this.cleanupNotice = {
+          type: "warning",
+          message: "Cleanup incomplete — retry",
+          failedUploadId: id,
+        };
+      }
+      this.notify();
     }
+  }
+
+  public async retryCleanup(id: string) {
+    try {
+      const res = await api.cancelUpload(id);
+      if (res.ok) {
+        const mb = ((res.deletedBytes || 0) / (1024 * 1024)).toFixed(1);
+        this.cleanupNotice = {
+          type: "success",
+          message: `Cancelled — ${mb} MB removed from Telegram`,
+        };
+      } else {
+        this.cleanupNotice = {
+          type: "warning",
+          message: "Cleanup incomplete — retry",
+          failedUploadId: id,
+        };
+      }
+    } catch {
+      this.cleanupNotice = {
+        type: "warning",
+        message: "Cleanup incomplete — retry",
+        failedUploadId: id,
+      };
+    }
+    this.notify();
+  }
+
+  public clearCleanupNotice() {
+    this.cleanupNotice = null;
+    this.notify();
   }
 
   public cancelItem(id: string) {

@@ -211,6 +211,23 @@ export class WorkerApiClient {
     return res.json();
   }
 
+  public async cancelUpload(uploadId: string): Promise<{
+    ok: boolean;
+    deletedCount?: number;
+    deletedBytes?: number;
+    failedCount?: number;
+  }> {
+    try {
+      const res = await this.rawFetch(`/api/uploads/${encodeURIComponent(uploadId)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) return { ok: false };
+      return await res.json();
+    } catch {
+      return { ok: false };
+    }
+  }
+
   public async uploadChunk(
     uploadId: string,
     chunkIndex: number,

@@ -36,11 +36,14 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const [budget, setBudget] = useState<BudgetStatus>(budgetGuard.getStatus());
   const [filter, setFilter] = useState<UploadStatus | "all">("all");
+  const [cleanupNotice, setCleanupNotice] = useState(uploadManager.cleanupNotice);
 
   useEffect(() => {
     setQueue(uploadManager.getQueue());
+    setCleanupNotice(uploadManager.cleanupNotice);
     const unsubsUpload = uploadManager.subscribe((items) => {
       setQueue(items);
+      setCleanupNotice(uploadManager.cleanupNotice);
     });
     const unsubsBudget = budgetGuard.subscribe((b) => {
       setBudget(b);
@@ -149,6 +152,55 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto py-4 space-y-4">
+            {cleanupNotice && (
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+                  cleanupNotice.type === "success"
+                    ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300"
+                    : "bg-red-50 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-800 dark:text-red-300"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon
+                    name={
+                      cleanupNotice.type === "success"
+                        ? "check_circle"
+                        : "warning"
+                    }
+                    size={16}
+                    className="shrink-0"
+                  />
+                  <span>{cleanupNotice.message}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {cleanupNotice.failedUploadId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        uploadManager.retryCleanup(
+                          cleanupNotice.failedUploadId!,
+                        )
+                      }
+                      className="px-2.5 py-1 rounded bg-red-600 text-white font-medium hover:bg-red-700 cursor-pointer text-[11px]"
+                    >
+                      Retry
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      uploadManager.clearCleanupNotice();
+                      setCleanupNotice(null);
+                    }}
+                    className="p-1 hover:opacity-70 cursor-pointer"
+                    aria-label="Dismiss notice"
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {isQueueEmpty ? (
               /* Problem 8: Empty state drop zone / upload button instead of "No items matching current view" */
               <div className="flex flex-col items-center justify-center py-12 px-6 text-center border-2 border-dashed border-divider/40 rounded-2xl bg-surface-secondary/20 space-y-3">

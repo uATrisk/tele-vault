@@ -166,7 +166,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search in Drive"
+            placeholder="Search in TeleVault"
             className="w-full bg-transparent text-[15px] text-text-primary placeholder:text-text-secondary/70 focus:outline-none"
           />
 
