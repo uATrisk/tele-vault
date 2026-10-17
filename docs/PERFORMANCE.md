@@ -116,7 +116,7 @@ Measured on October 16, 2026, running across isolated staging infrastructure (`t
 > 1. **College Wi-Fi (Jio):** Measured at 20 Mbps Up / 210 Mbps Down on Fast.com.
 > 2. **Home Wi-Fi (Airtel):** Owner reported ~4 MB/s maximum throughput.
 > 3. **This Mac Right Now (Airtel, Delhi):** Measured at 29.23 Mbps Up / 22.11 Mbps Down (57 ms latency).
->    Factoring in 106.8 GB uplink + 106.8 GB downlink read-back verification (214–218 GB total traffic), realistic migration times range from **13 to 22 hours** depending on network and full-duplex pipelining (see detailed analysis in `docs/LIMITS.md`). Note that the owner's Airtel monthly data limit (FUP cap) must be verified against this ~214–218 GB transfer.
+>    Factoring in 106.8 GB uplink + 106.8 GB downlink read-back verification (214–218 GB total traffic), realistic migration times range from **13 to 22 hours** depending on network and pipelining (see detailed analysis in `docs/LIMITS.md`). Note: While Ethernet has dedicated TX/RX pairs (full duplex), Wi-Fi (802.11 CSMA/CA) shares airtime (half-duplex) so concurrent upload and download contend for radio time. Note that the owner's Airtel monthly data limit (FUP cap) must be verified against this ~214–218 GB transfer.
 
 ### 7.2 Concurrency Benchmark Matrix (c = 1, 2, 3, 4)
 
