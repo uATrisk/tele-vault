@@ -14,6 +14,30 @@ import {
 import { buildAndPinSnapshot } from "./snapshot";
 import { restoreFromTelegram } from "./restore";
 
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function toUint8Array(val: any): Uint8Array {
+  if (!val) return new Uint8Array(0);
+  if (val instanceof Uint8Array) return val;
+  if (val instanceof ArrayBuffer) return new Uint8Array(val);
+  if (Array.isArray(val)) return new Uint8Array(val);
+  return new Uint8Array(0);
+}
+
 const app = new Hono<{ Bindings: Env }>();
 
 // 1. Global Security Headers Middleware (S6)
@@ -565,10 +589,14 @@ app.post("/api/items", async (c) => {
       ];
 
       if (body.thumb) {
+        const rawBytes =
+          typeof body.thumb === "string"
+            ? hexToBytes(body.thumb)
+            : toUint8Array(body.thumb);
         statements.push(
           c.env.DB.prepare(
-            "INSERT OR REPLACE INTO thumbs (item_id, bytes) VALUES (?, ?)",
-          ).bind(body.id, body.thumb),
+            "INSERT OR REPLACE INTO thumbs (item_id, bytes, thumb_blob) VALUES (?, '', ?)",
+          ).bind(body.id, rawBytes),
         );
       }
 
@@ -729,14 +757,23 @@ app.get("/api/thumbs", async (c) => {
 
   const placeholders = ids.map(() => "?").join(",");
   const rows = await c.env.DB.prepare(
-    `SELECT item_id, bytes FROM thumbs WHERE item_id IN (${placeholders})`,
+    `SELECT item_id, bytes, thumb_blob FROM thumbs WHERE item_id IN (${placeholders})`,
   )
     .bind(...ids)
-    .all<{ item_id: string; bytes: string }>();
+    .all<{ item_id: string; bytes: string | null; thumb_blob: any }>();
 
   const thumbMap: Record<string, string> = {};
   for (const row of rows.results) {
-    thumbMap[row.item_id] = row.bytes;
+    if (row.thumb_blob) {
+      const u8 = toUint8Array(row.thumb_blob);
+      if (u8.length > 0) {
+        thumbMap[row.item_id] = bytesToHex(u8);
+        continue;
+      }
+    }
+    if (row.bytes) {
+      thumbMap[row.item_id] = row.bytes;
+    }
   }
 
   return c.json({ ok: true, thumbs: thumbMap });
@@ -801,10 +838,11 @@ const handleThumbUpload = async (c: any) => {
     return c.json({ ok: false, error: "Item not found" }, 404);
   }
 
+  const rawBytes = hexToBytes(body.bytes);
   await c.env.DB.prepare(
-    "INSERT OR REPLACE INTO thumbs (item_id, bytes) VALUES (?, ?)",
+    "INSERT OR REPLACE INTO thumbs (item_id, bytes, thumb_blob) VALUES (?, '', ?)",
   )
-    .bind(body.itemId, body.bytes)
+    .bind(body.itemId, rawBytes)
     .run();
 
   return c.json({ ok: true });

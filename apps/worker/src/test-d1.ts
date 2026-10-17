@@ -9,6 +9,12 @@ export function createMockD1Database(dbPath = ":memory:"): D1Database {
   const db = new DatabaseSync(dbPath);
 
   // Load and apply all migrations in sorted order
+  db.exec(`CREATE TABLE IF NOT EXISTS _cf_migrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );`);
+
   const migrationsDir = path.resolve(__dirname, "../migrations");
   if (fs.existsSync(migrationsDir)) {
     const migrationFiles = fs
@@ -16,8 +22,19 @@ export function createMockD1Database(dbPath = ":memory:"): D1Database {
       .filter((f) => f.endsWith(".sql"))
       .sort();
     for (const file of migrationFiles) {
+      const applied = db
+        .prepare("SELECT 1 FROM _cf_migrations WHERE name = ?")
+        .get(file);
+      if (applied) continue;
       const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
-      db.exec(sql);
+      try {
+        db.exec(sql);
+      } catch (err: any) {
+        if (!err.message?.includes("duplicate column name")) {
+          throw err;
+        }
+      }
+      db.prepare("INSERT INTO _cf_migrations (name) VALUES (?)").run(file);
     }
   }
 
