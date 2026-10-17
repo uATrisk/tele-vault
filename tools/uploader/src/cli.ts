@@ -14,7 +14,12 @@ import {
 import { WorkerApiClient, ApiError } from "./api-client";
 import { crawlDirectory } from "./crawler";
 import { StateManager } from "./state";
-import { CliBudgetGuard } from "./budget";
+import {
+  CliBudgetGuard,
+  formatCountdown,
+  getMsUntilReset,
+  waitForDailyReset,
+} from "./budget";
 import { BulkUploadEngine } from "./uploader";
 import { PreviewGenerator } from "./previews";
 import { CaffeinateGuard } from "./caffeinate";
@@ -239,10 +244,25 @@ export async function runUpload(folderArg: string, argv: string[]) {
       console.warn(
         "\n⚠️ Daily Cloudflare budget safety threshold reached! Auto-pausing upload.",
       );
-      console.warn(
-        "Run again tomorrow or switch to Workers Paid plan to proceed.",
+      const remainingMs = getMsUntilReset();
+      console.log(
+        `⏳ Waiting automatically until 00:00 UTC (05:30 IST) for quota reset (${formatCountdown(remainingMs)} remaining)...`,
       );
-      break;
+
+      await waitForDailyReset({
+        onTick: (_ms, countdown) => {
+          process.stdout.write(
+            `\r⏳ Daily limit paused. Auto-resuming in: ${countdown} (00:00 UTC / 05:30 IST)...   `,
+          );
+        },
+      });
+
+      console.log(
+        "\n🌅 Quota reset at 00:00 UTC! Resetting daily budget and continuing upload...\n",
+      );
+      budgetGuard.resetDailyBudget();
+      i--;
+      continue;
     }
 
     const elapsedSec = (Date.now() - startTime) / 1000;
@@ -267,6 +287,35 @@ export async function runUpload(folderArg: string, argv: string[]) {
       reportRows.push(row);
       totalUploadedBytes += file.size;
     } catch (err: any) {
+      const errMsg = err?.message || String(err);
+      if (
+        errMsg.toLowerCase().includes("daily limit") ||
+        errMsg.toLowerCase().includes("quota exceeded") ||
+        errMsg.toLowerCase().includes("exceeded daily") ||
+        errMsg.toLowerCase().includes("limit exceeded")
+      ) {
+        console.warn(
+          `\n⚠️ Cloudflare D1 daily write limit reached: "${errMsg}". Treating as temporary pause.`,
+        );
+        const remainingMs = getMsUntilReset();
+        console.log(
+          `⏳ Waiting automatically until 00:00 UTC (05:30 IST) for quota reset (${formatCountdown(remainingMs)} remaining)...`,
+        );
+        await waitForDailyReset({
+          onTick: (_ms, countdown) => {
+            process.stdout.write(
+              `\r⏳ Daily limit paused. Auto-resuming in: ${countdown} (00:00 UTC / 05:30 IST)...   `,
+            );
+          },
+        });
+        console.log(
+          "\n🌅 Quota reset at 00:00 UTC! Resetting daily budget and resuming upload...\n",
+        );
+        budgetGuard.resetDailyBudget();
+        i--;
+        continue;
+      }
+
       process.stdout.write(`\r${progressHeader} -> FAILED: ${err.message}\n`);
       reportRows.push({
         name: file.fileName,

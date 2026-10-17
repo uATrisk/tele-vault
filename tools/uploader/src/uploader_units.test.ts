@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { crawlDirectory, isJunkFile } from "./crawler";
 import { StateManager } from "./state";
-import { CliBudgetGuard } from "./budget";
+import { CliBudgetGuard, waitForDailyReset } from "./budget";
 import { deriveSubkey, createVault, encryptChunk } from "@televault/crypto";
 
 describe("Uploader CLI Unit Tests", () => {
@@ -117,6 +117,51 @@ describe("Uploader CLI Unit Tests", () => {
       const budgetPaid = new CliBudgetGuard("paid");
       budgetPaid.record(85_001, 85_001);
       expect(budgetPaid.canProceed()).toBe(true); // Paid limit is 1,000,000 pace
+    });
+
+    it("triggers pause when writes reach threshold even if requests are low", () => {
+      const budget = new CliBudgetGuard("free");
+      // 5,000 requests but 85,000 writes (e.g. bulk video uploads)
+      budget.record(5_000, 85_000);
+      expect(budget.canProceed()).toBe(false);
+      expect(budget.getStatus().isPaused).toBe(true);
+      expect(budget.getStatus().writesUsed).toBe(85_000);
+      expect(budget.getStatus().percentageUsed).toBe(85);
+    });
+
+    it("waits automatically with countdown and resumes on simulated midnight UTC reset", async () => {
+      const budget = new CliBudgetGuard("free");
+      budget.record(85_000, 85_000);
+      expect(budget.canProceed()).toBe(false);
+
+      // Simulated clock: 2026-10-17 23:59:57.000 UTC (3 seconds before reset)
+      let currentTimeMs = Date.UTC(2026, 9, 17, 23, 59, 57, 0);
+      const countdownTicks: string[] = [];
+
+      await waitForDailyReset({
+        getNow: () => new Date(currentTimeMs),
+        sleepMs: async (ms) => {
+          currentTimeMs += ms;
+        },
+        onTick: (_remMs, formatted) => {
+          countdownTicks.push(formatted);
+        },
+        tickIntervalMs: 1000,
+      });
+
+      // Confirm countdown progressed second-by-second down to 00:00:00
+      expect(countdownTicks).toEqual(["00:00:03", "00:00:02", "00:00:01"]);
+      // Confirm simulated clock reached 00:00 UTC
+      expect(new Date(currentTimeMs).toISOString()).toBe(
+        "2026-10-18T00:00:00.000Z",
+      );
+
+      // Reset budget after crossing reset
+      budget.resetDailyBudget();
+      expect(budget.canProceed()).toBe(true);
+      expect(budget.getStatus().requestsUsed).toBe(0);
+      expect(budget.getStatus().writesUsed).toBe(0);
+      expect(budget.getStatus().isPaused).toBe(false);
     });
   });
 
