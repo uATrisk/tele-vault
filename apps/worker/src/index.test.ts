@@ -350,6 +350,23 @@ describe("Cloudflare Worker & Telegram Proxy (Layer B Tests)", () => {
     });
     const staleRes = await worker.fetch(staleReq, env);
     expect(staleRes.status).toBe(409);
+
+    // Update with additional chunks (e.g. preview chunks)
+    const appendChunksReq = makeRequest("/api/items/item_conflict_01", "PUT", {
+      manifest: "manifest_v3_with_preview",
+      expectedRev: 2,
+      chunks: [
+        { idx: 10000, messageId: 9999, fileId: "file_preview_9999", size: 500 },
+      ],
+    });
+    const appendRes = await worker.fetch(appendChunksReq, env);
+    expect(appendRes.status).toBe(200);
+    const chunkRow = await env.DB.prepare(
+      "SELECT * FROM chunks WHERE item_id = ? AND idx = 10000",
+    )
+      .bind("item_conflict_01")
+      .first<{ message_id: number; file_id: string }>();
+    expect(chunkRow?.file_id).toBe("file_preview_9999");
   });
 
   it("deletes item: removes Telegram messages and D1 rows, and records tombstone", async () => {

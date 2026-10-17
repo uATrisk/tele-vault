@@ -621,6 +621,12 @@ app.put("/api/items/:id", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     manifest: string;
     expectedRev: number;
+    chunks?: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }>;
   };
 
   if (
@@ -641,13 +647,24 @@ app.put("/api/items/:id", async (c) => {
   const newSeq = parseInt(seqRes?.value || "1", 10);
   const newRev = body.expectedRev + 1;
 
-  const res = await c.env.DB.prepare(
-    "UPDATE items SET manifest = ?, rev = ?, seq = ? WHERE id = ? AND rev = ?",
-  )
-    .bind(body.manifest, newRev, newSeq, id, body.expectedRev)
-    .run();
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      "UPDATE items SET manifest = ?, rev = ?, seq = ? WHERE id = ? AND rev = ?",
+    ).bind(body.manifest, newRev, newSeq, id, body.expectedRev),
+  ];
 
-  if (res.meta.changes === 0) {
+  if (Array.isArray(body.chunks)) {
+    for (const ch of body.chunks) {
+      statements.push(
+        c.env.DB.prepare(
+          "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
+        ).bind(id, ch.idx, ch.messageId, ch.fileId, ch.size),
+      );
+    }
+  }
+
+  const results = await c.env.DB.batch(statements);
+  if (results[0].meta.changes === 0) {
     return c.json({ ok: false, error: "Conflict: revision mismatch" }, 409);
   }
 
