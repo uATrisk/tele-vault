@@ -195,14 +195,18 @@ All API endpoints except `GET /api/health` and `POST /api/auth/login` require au
 #### `PUT /api/items/:id`
 
 - **Auth:** Required
-- **Purpose:** Updates an existing item manifest (e.g. favorited, renamed, tagged, trashed).
+- **Purpose:** Updates an existing item manifest (e.g. favorited, renamed, tagged, trashed, or attaching a preview) and atomically inserts any new preview chunks into D1 if provided.
 - **Request Body:**
   ```json
   {
     "manifest": "hex-encoded-ciphertext",
-    "expectedRev": 1
+    "expectedRev": 1,
+    "chunks": [
+      { "idx": 1000, "messageId": 5678, "fileId": "BAACAg...", "size": 182390 }
+    ]
   }
   ```
+  _Note:_ `chunks` is optional. When supplied (e.g. attaching video/photo previews), new chunk records are inserted into the `chunks` table within the same atomic D1 transaction, updating `chunk_count` and emitting an updated sequence revision.
 - **Response:**
   - `200 OK` `{ "ok": true, "rev": 2, "seq": 4 }`
   - `409 Conflict` `{ "ok": false, "error": "Conflict: revision mismatch" }`

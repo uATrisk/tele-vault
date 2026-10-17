@@ -73,8 +73,33 @@ export interface ItemManifest {
   starred?: boolean; // v2 field (aliased to favorite)
   trashed: boolean; // Soft-delete flag
   albumIds: string[];
+  preview?: PreviewInfo | null; // Optional fast preview (720p SDR video or JPEG image)
+}
+
+export interface PreviewInfo {
+  kind: "video" | "photo";
+  mime: string;
+  width: number;
+  height: number;
+  bitrate?: number;
+  durationMs?: number;
+  size: number;
+  sha256: string;
+  chunks: ChunkInfo[];
+  generator: "avconvert" | "sips" | "ffmpeg";
+  version: 1;
+  generatedAt: string;
 }
 ```
+
+### Preview Cryptography & Key Derivation:
+- **Distinct Subkey:** Preview chunks are encrypted with their own independent AES-256-GCM key derived via HKDF-Expand with info string:
+  $$\text{Info} = \text{"file/"} \parallel \text{fileId} \parallel \text{"/preview"}$$
+- **Independence & Isolation:**
+  - Original file chunks and preview chunks use separate key streams.
+  - Absence of a preview never impacts decryption or verification of the original file.
+  - Readers gracefully fall back to original playback/display if `preview` is omitted.
+  - Originals are strictly never transcoded, decoded, or altered during preview creation.
 
 ### Zero-Knowledge Guarantee:
 

@@ -47,27 +47,59 @@ Measured on October 16, 2026, using staging Worker `televault-staging` and isola
 
 ## 4. Full Library Migration Ingestion Budget & ETA (10,000 Photos + 200 Videos)
 
-Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** = **~100 GB total**:
+Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** + **Previews (~6.9 GB)** = **~106.9 GB total uplink**:
 
-- **Total Chunks Generated:** 10,000 photo chunks + 4,480 video chunks (22.4 chunks of 16 MiB per 350 MB video) = **14,480 chunks**.
-- **Total Worker Requests:** $10,000 \times 4 + 4,480 \times 2 + 200 \times 2 = \mathbf{49,360\text{ requests}}$ (49.4% of Cloudflare daily limit).
-- **Total D1 Writes:** $10,000 \times 7 + 4,480 \times 2 + 200 \times 2 = \mathbf{79,360\text{ writes}}$ (79.4% of Cloudflare Free daily limit of 100,000).
-- **Free Tier Daily Safety Margin:**
-  - Hard stop: 100,000 writes/day -> 20,640 writes (20.6% headroom).
-  - 90% Auto-pause safety trip: 90,000 writes/day -> **10,640 writes (10.6% headroom)**.
+### Database Writes Breakdown:
+- **Per photo (1 chunk + thumb):** 6 D1 writes (`pending_chunks` insert + `seq_counter` update + `items` insert + `thumbs` insert + `chunks` insert + `pending_chunks` delete).
+- **Per video of $N$ chunks:** $3N + 3$ D1 writes (e.g., avg 350 MB video = 22 chunks = 69 writes).
+- **Per preview chunk attachment:** $3P + 2$ D1 writes (1 chunk preview = 5 writes).
 
-### Real Ingestion ETA Breakdown (Measured with Adaptive Concurrency):
+### Workload Write Total:
+- 10,000 photos $\times$ 6 writes = 60,000 writes.
+- 200 videos $\times$ 69 writes = 13,800 writes.
+- 200 video previews $\times$ 5 writes = 1,000 writes.
+- **Total D1 Writes:** **~74,800 writes** (fits within Cloudflare Free 100,000 daily limit and 85,000 auto-pause threshold, assuming no heavy retries).
 
-1. **10,000 Photos (c=3):** $10,000\text{ files} / 27.4\text{ files/min} = 365.0\text{ min} = \mathbf{6.08\text{ hours}}$.
-2. **200 Videos (c=2):** $4,480\text{ chunks} / 30.5\text{ chunks/min} = 146.9\text{ min} = \mathbf{2.45\text{ hours}}$ (transferring 70 GB at 8.14 MB/s).
-3. **Total Migration Ingestion Time:** **~8.5 hours** continuous transfer (down from 18.5 hours sequential).
+---
 
-### Free Tier vs Paid Tier Recommendation:
+## 5. Daily Capacity: Free vs Paid Plan
 
-- **Cloudflare Free Tier:** Capable of handling the full ~100 GB migration in a single calendar day under ideal conditions. However, the **10.6% write margin** leaves little room for network retries, bulk tagging updates, or repeated read-back failures.
-- **Cloudflare Workers Paid ($5 for 1 month):** **STRONGLY ADVISABLE** for initial bulk migration.
-  - Grants **50,000,000 D1 writes/month** (eliminates the 100,000/day throttle).
-  - Extends D1 Time Travel retention from **7 days to 30 days** for migration rollbacks.
-  - Expands Worker CPU limit from **10 ms to 30,000 ms**.
-  - Increases subrequests from **50 to 10,000**.
-  - Once the initial library ingestion completes, the user can safely revert to the Free tier for ongoing personal sync.
+### Cloudflare Free Tier ($0/mo):
+- **Worker Requests:** 100,000 / day (85,000 auto-pause threshold).
+- **D1 Writes:** 100,000 / day.
+- **D1 Reads:** 5,000,000 / day.
+- **D1 Storage:** 5 GB database index size.
+- **Daily Capacity:**
+  - Photos only: ~14,166 photos/day (at 85k write pause).
+  - Videos only (avg 22 chunks): ~1,231 videos/day.
+  - Full personal library fits in **1 day** if clean, but provides only ~10.2k write headroom against retries or bulk HEIC preview backfills.
+
+### Cloudflare Workers Paid ($5/mo):
+- **Worker Requests:** 10,000,000 / month included ($0.30/M thereafter). Safe daily pacing: 1,000,000 req/day.
+- **D1 Writes:** 50,000,000 / month included ($1.00/M thereafter).
+- **D1 Reads:** 25,000,000,000 / month included ($0.001/M thereafter).
+- **D1 Storage:** 5 GB included ($0.75/GB/mo thereafter).
+- **Daily Capacity:** >150,000 photos/day and >14,000 videos/day.
+- **Recommendation:** Activating Workers Paid for the migration month ($5) completely eliminates the 100,000 daily write bottleneck and extends D1 Time Travel recovery from 7 days to 30 days.
+
+---
+
+## 6. Real-World ETA on Owner's 20 Mbps Uplink (Jio)
+
+Earlier staging tests measured **8.14 MB/s** (~65 Mbps) with momentary bursts up to **86 Mbps** on a high-speed broadband connection in staging. Those figures were **upload-only** on high-speed Wi-Fi and do **not** represent performance on the owner's cellular/broadband connection.
+
+### Owner Network Parameters:
+- **Measured Uplink:** 20 Mbps on Jio with Fast.com ($\approx 2.5\text{ MB/s}$ raw theoretical line speed).
+- **Effective Sustained Upload Speed:** $\approx 2.1 - 2.3\text{ MB/s}$ (~17–18.4 Mbps) after TCP/TLS, MTProto proxying, and cellular packet jitter.
+
+### Total Data & Network Traffic:
+- **Uplink Data:** 30 GB (photos) + 70 GB (videos) + ~6.9 GB (720p previews & downscaled JPEGs) = **106.9 GB**.
+- **Downlink Read-Back Verification:** Every chunk and preview is downloaded back to verify SHA-256 (Invariant I1) = **106.9 GB**.
+- **Total Network Traffic:** $\approx \mathbf{214 - 218\text{ GB}}$ combined transfer.
+
+### Calculated Ingestion ETA:
+1. **Theoretical Minimum (100% continuous uplink saturation at 2.5 MB/s, overlapping read-back on fast downlink):**
+   $$\frac{106.9\text{ GB} \times 1024\text{ MB/GB}}{2.5\text{ MB/s}} = 43,786\text{ seconds} \approx \mathbf{12.2\text{ hours}}$$
+2. **Realistic Range (cellular latency, AIMD rate pacing, chunk commit round-trips, preview transcode, and read-back verification):**
+   $$\mathbf{16\text{ to }20\text{ hours}}$$
+   - *Recommendation:* Run migration via `tools/uploader` (`npm run upload`) in two overnight sessions or let it run continuously with its automated `caffeinate` power assertion.

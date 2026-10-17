@@ -131,3 +131,20 @@ This document records platform verification results, architectural choices, alte
 
 - **Choice:** Wrap upstream Telegram `sendDocument` and Worker chunk ingestion in progressive backoff retry loops, and implement server-side chunk existence pre-checks on retry.
 - **Reason:** When streaming multi-gigabyte video files (>100 chunks of 16 MiB) continuously over public networks, upstream gateway hiccups (HTTP 502/503/504) can occur due to transient network congestion or Telegram media server load. Progressive backoff and checking `GET /api/uploads/:uploadId` before retrying ensures that already-stored chunks are never duplicated and uploads recover automatically without aborting the session.
+
+### Decision 17: Native Mac Bulk Uploader CLI (`tools/uploader`) & Native Preview Transcoding
+
+- **Choice:** Build a standalone, robust Mac bulk uploader CLI (`tools/uploader`) using TypeScript and native macOS tooling (`avconvert`, `sips`), reusing `packages/crypto` and Worker REST endpoints.
+- **Reason:** Web browsers impose process memory limits, background tab throttling, and lack native HEIC/DNG image rendering or 4K HDR hardware video transcoding. The native CLI provides:
+  - Interactive hidden prompts for credentials (zero disk persistence of passwords).
+  - Lazy folder walking with comprehensive junk file filtering (`.DS_Store`, `Thumbs.db`, `._*`).
+  - Single read pass computing SHA-256 and AES-256-GCM ciphertext chunks.
+  - Native `avconvert` hardware video downscaling (720p SDR H.264/AAC faststart, ~2 Mbps) and `sips` JPEG generation for HEIC/DNG.
+  - Resumable state machine (`0600` permissions state file) supporting `kill -9` recovery without duplicate chunks.
+  - Automatic `caffeinate -i` power assertion to prevent Mac sleep during multi-hour uploads.
+  - Native macOS notifications and timestamped CSV summary reports upon completion.
+
+### Decision 18: Dual Cloudflare Plan Architecture (Free & Workers Paid)
+
+- **Choice:** Support both Cloudflare Free Tier ($0/mo) and Workers Paid Tier ($5/mo) via a user-configurable plan toggle, defaulting to Free.
+- **Reason:** The owner's initial migration library (10,000 photos + 200 videos + previews = ~106.9 GB uplink) requires ~74,800 D1 writes. While this fits inside Cloudflare Free's 100,000 daily write limit under ideal conditions, network retries or bulk preview backfills can approach the quota. Supporting Workers Paid raises the limit to 50,000,000 writes/month, expands Worker CPU from 10ms to 30s, and extends D1 Time Travel retention from 7 days to 30 days. D1 write schemas were intentionally preserved without risky micro-optimizations to prevent regressions.

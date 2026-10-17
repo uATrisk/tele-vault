@@ -103,10 +103,16 @@ Measured on October 16, 2026, running across isolated staging infrastructure (`t
 
 | Route / Test Mode                                              | Measured Speed                | Bottleneck Analysis & Notes                                                                                       |
 | :------------------------------------------------------------- | :---------------------------- | :---------------------------------------------------------------------------------------------------------------- |
-| **Raw Mac Uplink to Cloudflare** (`speed.cloudflare.com/__up`) | **10.78 MB/s (86.2 Mbps)**    | Local ISP physical uplink boundary (16 MB payload transferred in 1.48s).                                          |
+| **Raw Mac Uplink to Cloudflare** (`speed.cloudflare.com/__up`) | **10.78 MB/s (86.2 Mbps)**    | Local ISP physical uplink boundary on staging Wi-Fi (16 MB payload transferred in 1.48s). Note: This was a burst measurement on high-speed staging Wi-Fi, upload-only. |
 | **Direct Telegram `sendDocument` (Bypassing Worker)**          | **4.01 MB/s**                 | Telegram Bot API ingestion throughput directly from Mac to Telegram servers (16 MB payload transferred in 4.00s). |
 | **Sequential Through-Worker Proxy**                            | **1.82 MB/s**                 | Multi-hop proxy latency: Client -> Cloudflare Singapore -> Telegram Europe executed sequentially per chunk.       |
 | **Concurrent Through-Worker Proxy (c=2)**                      | **8.14 MB/s (2.54x speedup)** | Overlaps client-to-Worker and Worker-to-Telegram streams, approaching physical link capacity without 429 errors.  |
+
+> [!IMPORTANT]
+> **Owner Network vs Staging Benchmark Distinction:**
+> The 8.14 MB/s sustained throughput and 86.2 Mbps burst were measured over high-speed broadband in staging and represented **upload-only** transfer.
+> On the owner's actual network (measured at **20 Mbps / 2.5 MB/s** on Jio with Fast.com), effective sustained upload is $\approx 2.1 - 2.3\text{ MB/s}$.
+> Factoring in 106.9 GB of uplink (10k photos + 200 videos + previews) plus 106.9 GB of downlink read-back verification (214–218 GB total traffic), the **realistic migration ETA on the owner's network is 16 to 20 hours** (with a theoretical upload-only minimum of 12.2 hours).
 
 ### 7.2 Concurrency Benchmark Matrix (c = 1, 2, 3, 4)
 

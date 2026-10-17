@@ -32,54 +32,59 @@ To prevent metadata degradation, image recompression, or timestamp stripping:
 
 ---
 
-## Step 2: The Pilot Verification
+## Step 2: The Pilot Verification (Web or Mac CLI)
 
-Before uploading your entire multi-gigabyte library, run a pilot batch to verify network and encryption end-to-end:
+Before uploading your entire multi-gigabyte library, run a pilot batch (~50 photos and 1 large video) to verify network, chunking, and preview generation end-to-end.
 
-1. **Select 10–20 mixed sample files:**
-   - 5 photos (`.jpg`, `.png`, `.heic`)
-   - 3 videos (`.mp4`, `.mov`)
-   - 2 documents (`.pdf`, `.docx`)
-   - 1 large file (> 20 MB to verify multi-chunk splitting)
-2. **Open TeleVault** in Chrome, Edge, or Safari. Unlock your vault with your master passphrase.
-3. **Upload the pilot batch:**
-   - Click **Create or upload > Upload files** (or drag the files into the window).
-   - In the bottom-right Upload card, watch each item progress through `Hashing` -> `Encrypting` -> `Uploading chunks` -> `Verifying (I1)`.
-4. **Inspect in Lightbox:**
-   - Click a photo/video in the grid to open the lightbox.
-   - Click the **Download** icon in the lightbox top bar.
-   - Compare the downloaded file against your local original: verify byte-for-byte identity.
-5. **Open "Check my files":**
-   - Click your Avatar in the top header -> select **Check my files**.
-   - Select the pilot folder on your computer.
-   - Confirm that the status reports **All files accounted for (100%)**.
-6. **(Optional) Certify iPhone 4K / HDR Video Files with CLI Proof Kit:**
-   - For high-bitrate 4K, HLG, Dolby Vision, or multi-gigabyte iPhone video clips, you can obtain a cryptographic certificate before wiping your phone:
-     ```bash
-     npm run prove-video -- /path/to/my_video.mov
-     ```
-   - This verifies container parsing, 16 MiB chunking, hardware tone-mapping, faststart streaming, and byte-for-byte read-back roundtrip in a single automated command.
+### Option A: Using the Mac Bulk Uploader CLI (`tools/uploader`)
+For large libraries (e.g. 10,000 photos and 200 videos), the native Mac CLI uploader is recommended:
+
+1. **Prepare your pilot folder:**
+   Create a folder with ~50 photos (`.jpg`, `.png`, `.heic`, `.dng`) and 1 large video (>100 MB `.mov` or `.mp4`).
+   ```bash
+   mkdir -p ~/Desktop/televault-pilot
+   # copy 50 photos and 1 large video into ~/Desktop/televault-pilot
+   ```
+
+2. **Run the upload command:**
+   ```bash
+   npm run upload -- ~/Desktop/televault-pilot
+   ```
+   - Prompts securely (hidden input) for your Worker Access Token and Master Passphrase (never stored on disk or logged).
+   - Automatically activates `caffeinate -i` to prevent system sleep.
+   - Filters OS junk files (`.DS_Store`, `Thumbs.db`, `._*`).
+   - Automatically generates fast 720p SDR video previews (`avconvert`) and JPEG previews for HEIC/DNG (`sips`).
+   - Performs immediate read-back verification (Invariant I1).
+   - State is preserved in `.televault-uploader-state.json` (chmod 600). If interrupted (`Ctrl+C` or `kill -9`), re-running resumes from the last server-confirmed chunk with 0 duplicates.
+
+3. **Verify with the CLI Checker:**
+   ```bash
+   npm run check -- ~/Desktop/televault-pilot
+   ```
+   Computes local SHA-256 hashes and compares against the vault index. (Note: the web app's "Check my files" remains the final authority for Ready-to-wipe).
+
+4. **Backfill or refresh previews anytime:**
+   ```bash
+   npm run previews -- --missing
+   ```
 
 ---
 
 ## Step 3: Full Library Ingestion
 
-Once the pilot succeeds, initiate full library migration:
+Once the pilot succeeds, ingest your full library:
 
-1. **Folder Upload:**
-   - Click **Create or upload > Folder upload**.
-   - Select your main exported folder (e.g., `Phone_Backup_2026`).
-2. **Upload Center & Screen Wake Lock:**
-   - TeleVault automatically requests a **Screen Wake Lock** (`navigator.wakeLock`) to prevent your computer from sleeping while uploads are active.
-   - A `beforeunload` warning protects against accidental tab closing.
-   - Open the **Upload Center** (via the icon on the floating progress card or the Account menu) to monitor:
-     - Real-time throughput (MB/s) and estimated time remaining.
-     - Individual file progress bars and chunk counts.
-     - Filter tabs: **All**, **Active**, **Verified**, **Skipped (Duplicates)**, **Ignored (Junk)**, **Failed**.
-3. **Handling Interruption:**
-   - If your Wi-Fi disconnects or laptop sleeps, TeleVault safely pauses.
-   - Upon reconnection, TeleVault resumes from IndexedDB state without duplicating chunks or items.
-   - Multi-tab safety is governed by Web Locks (`navigator.locks`): opening a second tab will safely display passive monitoring without conflicting upload jobs.
+### Using the Mac Bulk Uploader CLI:
+```bash
+npm run upload -- /Volumes/ExternalDrive/Phone_Backup_2026
+```
+- Features adaptive AIMD concurrency (capped at 2 chunks, 3 files).
+- Respects Cloudflare 429 `Retry-After` headers and daily budget meters (Free: 100k req / Paid: 1M daily pace).
+- Generates a timestamped CSV report (`televault-upload-report-<timestamp>.csv`) and sends a native macOS notification upon completion.
+
+### Or Using the Web App:
+1. Click **Create or upload > Folder upload** and select your folder.
+2. Monitor real-time status in the **Upload Center**, which displays preview generation status (`ready`, `missing`, `failed`) and retry buttons.
 
 ---
 
@@ -99,7 +104,7 @@ After all files show as **Verified** in the Upload Center:
 
 ---
 
-## Step 5: "Ready to Wipe Phone?" Panel
+## Step 5: "Ready to Wipe Phone?" Panel & Mandatory Acknowledgements
 
 Before you touch the "Erase All Content and Settings" button on your phone:
 
@@ -110,7 +115,11 @@ Before you touch the "Erase All Content and Settings" button on your phone:
    - [x] **Recent Encrypted Snapshot Pinned:** D1 snapshot committed and pinned to Telegram.
    - [x] **Snapshot Rehearsal Passed:** Test decrypts snapshot part into memory without touching D1.
    - [x] **Sample Download Test Passed:** Random sampling of encrypted files downloaded and verified against original hashes.
-3. **Download `.tvbackup`:**
+3. **Mandatory Risk Acknowledgements:**
+   The "Confirm Ready to Wipe" button remains disabled until you explicitly check:
+   - [x] **"My Telegram account auto-delete is set to 12 months or longer"** (Settings → Privacy & Security → If away for)
+   - [x] **"My passphrase and recovery key are stored in two separate places"** (e.g., password manager + offline safe)
+4. **Download `.tvbackup`:**
    - Click **Download .tvbackup**. This creates an encrypted, standalone local archive containing all chunk references, manifests, and vault header.
    - Save this `.tvbackup` file onto a USB thumb drive, external SSD, or computer backup folder.
 
