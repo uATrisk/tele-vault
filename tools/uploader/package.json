@@ -1,0 +1,14 @@
+{
+  "name": "@televault/uploader",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TeleVault Mac bulk uploader CLI",
+  "main": "./src/cli.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@televault/crypto": "*"
+  }
+}

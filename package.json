@@ -32,7 +32,10 @@
     "deploy": "npx tsx scripts/deploy.ts",
     "purge": "npx tsx scripts/purge.ts",
     "fixtures:video": "npx tsx scripts/generate_fixtures.ts",
-    "prove-video": "npx tsx scripts/prove-video.ts"
+    "prove-video": "npx tsx scripts/prove-video.ts",
+    "upload": "npx tsx tools/uploader/src/cli.ts upload",
+    "previews": "npx tsx tools/uploader/src/cli.ts previews",
+    "check": "npx tsx tools/uploader/src/cli.ts check"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

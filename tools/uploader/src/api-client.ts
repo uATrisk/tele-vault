@@ -1,0 +1,237 @@
+import { VaultHeader, ItemManifest } from "@televault/crypto";
+
+export class ApiError extends Error {
+  public status: number;
+  public isCloudflareHtml: boolean;
+  public retryAfter?: number;
+
+  constructor(message: string, status: number, isCloudflareHtml = false, retryAfter?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.isCloudflareHtml = isCloudflareHtml;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export class WorkerApiClient {
+  private baseUrl: string;
+  private accessToken?: string;
+  private sessionCookie: string | null = null;
+
+  constructor(baseUrl = "http://127.0.0.1:8787", accessToken?: string) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.accessToken = accessToken;
+  }
+
+  public setAccessToken(token: string) {
+    this.accessToken = token;
+  }
+
+  public async login(): Promise<void> {
+    if (!this.accessToken) {
+      throw new Error("Access token is required for authentication.");
+    }
+
+    const res = await this.rawFetch("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Host: new URL(this.baseUrl).host,
+      },
+      body: JSON.stringify({ token: this.accessToken }),
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      let errMsg = `Login failed (${res.status})`;
+      try {
+        const j = JSON.parse(text);
+        if (j.error) errMsg = j.error;
+      } catch {}
+      throw new ApiError(errMsg, res.status);
+    }
+
+    const setCookie = res.headers.get("set-cookie");
+    if (setCookie) {
+      const match = setCookie.match(/(?:tv_session|televault_session)=([^;]+)/);
+      if (match) {
+        this.sessionCookie = match[1];
+      }
+    }
+  }
+
+  private async rawFetch(path: string, init?: RequestInit, retries = 5): Promise<Response> {
+    const url = `${this.baseUrl}${path}`;
+    const headers = new Headers(init?.headers);
+
+    if (this.sessionCookie && !headers.has("Cookie")) {
+      headers.set("Cookie", `tv_session=${this.sessionCookie}`);
+    }
+
+    let attempt = 0;
+    while (attempt < retries) {
+      attempt++;
+      try {
+        const res = await fetch(url, {
+          ...init,
+          headers,
+        });
+
+        // Check for 429 Too Many Requests
+        if (res.status === 429) {
+          let retryAfter = 5;
+          const retryHdr = res.headers.get("retry-after");
+          if (retryHdr) {
+            const sec = parseInt(retryHdr, 10);
+            if (!isNaN(sec)) retryAfter = sec;
+          } else {
+            const bodyText = await res.text().catch(() => "");
+            const match = bodyText.match(/retry in (\d+)s/i);
+            if (match) retryAfter = parseInt(match[1], 10);
+          }
+
+          console.warn(`[API] 429 Rate limited on ${path}. Waiting ${retryAfter}s (attempt ${attempt}/${retries})...`);
+          await new Promise((r) => setTimeout(r, (retryAfter + 1) * 1000));
+          continue;
+        }
+
+        // Check for Cloudflare Limit / Error HTML pages
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (res.status >= 500 || (!res.ok && contentType.includes("text/html"))) {
+          const bodyText = await res.text().catch(() => "");
+          if (bodyText.includes("<html") || bodyText.includes("Cloudflare")) {
+            const backoffMs = Math.min(30000, 1000 * Math.pow(2, attempt) + Math.random() * 500);
+            console.warn(`[API] Cloudflare error page / HTTP ${res.status} on ${path}. Backing off ${Math.round(backoffMs)}ms...`);
+            await new Promise((r) => setTimeout(r, backoffMs));
+            continue;
+          }
+        }
+
+        return res;
+      } catch (networkErr: any) {
+        if (attempt >= retries) throw networkErr;
+        const backoffMs = 1000 * Math.pow(2, attempt);
+        console.warn(`[API] Network failure on ${path}: ${networkErr.message}. Retrying in ${backoffMs / 1000}s...`);
+        await new Promise((r) => setTimeout(r, backoffMs));
+      }
+    }
+
+    throw new ApiError(`Request failed after ${retries} attempts: ${path}`, 500);
+  }
+
+  public async getVaultHeader(): Promise<VaultHeader | null> {
+    const res = await this.rawFetch("/api/vault");
+    if (res.status === 404) return null;
+    if (!res.ok) throw new ApiError(`Failed to fetch vault: ${res.status}`, res.status);
+    const json = await res.json();
+    return json.header || json;
+  }
+
+  public async listAllItems(): Promise<ItemManifest[]> {
+    let all: ItemManifest[] = [];
+    let since = 0;
+    while (true) {
+      const res = await this.rawFetch(`/api/items?since=${since}&limit=500`);
+      if (!res.ok) throw new ApiError(`Failed to list items: ${res.status}`, res.status);
+      const json = await res.json();
+      const items = json.items || [];
+      if (items.length === 0) break;
+      all.push(...items);
+      const maxSeq = Math.max(...items.map((i: any) => i.seq || 0));
+      if (maxSeq <= since) break;
+      since = maxSeq;
+      if (items.length < 500) break;
+    }
+    return all;
+  }
+
+  public async getPendingUpload(uploadId: string): Promise<{ chunks: Array<{ idx: number; messageId: number; fileId: string }> }> {
+    const res = await this.rawFetch(`/api/uploads/${uploadId}`);
+    if (res.status === 404) return { chunks: [] };
+    if (!res.ok) throw new ApiError(`Failed to fetch pending upload: ${res.status}`, res.status);
+    return res.json();
+  }
+
+  public async uploadChunk(
+    uploadId: string,
+    chunkIndex: number,
+    chunkBytes: Uint8Array,
+  ): Promise<{ messageId: number; fileId: string; size: number }> {
+    const res = await this.rawFetch("/api/chunks", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Upload-Id": uploadId,
+        "X-Chunk-Index": String(chunkIndex),
+      },
+      body: chunkBytes as unknown as BodyInit,
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new ApiError(`Chunk upload failed (${res.status}): ${errText}`, res.status);
+    }
+
+    const data = await res.json();
+    return {
+      messageId: data.messageId,
+      fileId: data.fileId,
+      size: data.size,
+    };
+  }
+
+  public async downloadChunk(fileId: string): Promise<Uint8Array> {
+    const res = await this.rawFetch(`/api/chunks/${fileId}`);
+    if (!res.ok) {
+      throw new ApiError(`Chunk download failed (${res.status})`, res.status);
+    }
+    const arrayBuf = await res.arrayBuffer();
+    return new Uint8Array(arrayBuf);
+  }
+
+  public async commitItem(payload: {
+    id: string;
+    manifest: string;
+    thumb?: string;
+    chunks: Array<{ idx: number; messageId: number; fileId: string; size: number }>;
+    sizeBytes: number;
+    chunkCount: number;
+    uploadId?: string;
+  }): Promise<{ ok: boolean; seq: number }> {
+    const res = await this.rawFetch("/api/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new ApiError(`Item commit failed (${res.status}): ${errText}`, res.status);
+    }
+
+    return res.json();
+  }
+
+  public async updateItem(
+    id: string,
+    payload: {
+      manifest: string;
+      expectedRev: number;
+      chunks?: Array<{ idx: number; messageId: number; fileId: string; size: number }>;
+    },
+  ): Promise<{ ok: boolean; rev: number; seq: number }> {
+    const res = await this.rawFetch(`/api/items/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new ApiError(`Item update failed (${res.status}): ${errText}`, res.status);
+    }
+
+    return res.json();
+  }
+}
