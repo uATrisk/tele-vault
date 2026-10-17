@@ -203,4 +203,5 @@ The `--remote` flag is required whenever `WORKER_URL` points to a non-localhost 
 | 2026-10-17 13:40:30 | `374bd52b8baedc07be33fec6fbc55f284e3a89e8` | `f66ae59e-185f-4ed0-b05e-b263bfc4f10d` | `00000055-00000002-00005107-cd3d925d9a451a8017991cfd1f111e1a` | ✅ Verified Live | `/api/health` HTTP 200 `{"ok":true}`, CSP, security headers |
 | 2026-10-17 14:55:00 | `798d879cdd47eea2eef67401f96ff55ea5662e02` | `6f210811-dc5d-44df-96ea-e3fe2368175f` | `00000057-00000000-00005107-eb128df5ec817fa3cf657318bc660af4` | ✅ Verified Live | `/api/health` HTTP 200 `{"ok":true}`, CSP, security headers |
 | 2026-10-17 16:02:25 | `cc3301f787161b9a9aa8dfbc674116035f6063bb` | `3bc9e26b-a970-4d63-87f2-9d14e3dc6e9b` | `0000005c-00000002-00005107-54e0ac49dc5f878a9d54d215d451b552` | ✅ Verified Live | `/api/health` HTTP 200 `{"ok":true}`, `/` HTTP 200, PNG icon suite, CSP & security headers |
+| 2026-10-17 16:28:20 | `c3205786b8b090bf35f053aa48e589886bc74041` | `de85323f-302d-43c4-a084-8462d16a4acb` | `0000005c-00000002-00005107-54e0ac49dc5f878a9d54d215d451b552` | ✅ Verified Live | `/favicon.ico` HTTP 200 `image/x-icon`, address bar icon replaced |
 
