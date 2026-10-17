@@ -1,10 +1,24 @@
-// Cloudflare Free-Tier Daily Budget Guard (Section 5.5)
+export type CloudflarePlan = "free" | "paid";
+const PLAN_STORAGE_KEY = "televault_cf_plan";
 
-const DAILY_REQUEST_LIMIT = 100000;
-const PAUSE_THRESHOLD_RATIO = 0.9; // 90% threshold (90,000 requests)
+export const PLAN_CONFIGS: Record<
+  CloudflarePlan,
+  { dailyRequestLimit: number; pauseRatio: number }
+> = {
+  free: {
+    dailyRequestLimit: 100_000,
+    pauseRatio: 0.85, // 85% safety threshold (85,000)
+  },
+  paid: {
+    dailyRequestLimit: 1_000_000, // Safe daily pace (30M/mo vs 50M included)
+    pauseRatio: 0.95,
+  },
+};
+
 const STORAGE_KEY_PREFIX = "televault_daily_budget_";
 
 export interface BudgetStatus {
+  plan: CloudflarePlan;
   requestsUsed: number;
   requestLimit: number;
   percentageUsed: number;
@@ -35,9 +49,32 @@ export function getNextResetDate(): Date {
 }
 
 let inMemoryRequests = 0;
+let inMemoryPlan: CloudflarePlan = "free";
 
 export class BudgetGuard {
   private listeners: Set<(status: BudgetStatus) => void> = new Set();
+
+  public getPlan(): CloudflarePlan {
+    try {
+      if (typeof localStorage !== "undefined") {
+        const p = localStorage.getItem(PLAN_STORAGE_KEY);
+        if (p === "paid" || p === "free") return p;
+      }
+      return inMemoryPlan;
+    } catch {
+      return inMemoryPlan;
+    }
+  }
+
+  public setPlan(plan: CloudflarePlan): void {
+    inMemoryPlan = plan;
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(PLAN_STORAGE_KEY, plan);
+      }
+    } catch {}
+    this.notify(this.getStatus());
+  }
 
   public getUsedRequests(): number {
     try {
@@ -68,14 +105,17 @@ export class BudgetGuard {
   }
 
   public getStatus(): BudgetStatus {
+    const plan = this.getPlan();
+    const config = PLAN_CONFIGS[plan];
     const used = this.getUsedRequests();
-    const pct = Math.min(100, Math.round((used / DAILY_REQUEST_LIMIT) * 100));
-    const isPaused = used >= DAILY_REQUEST_LIMIT * PAUSE_THRESHOLD_RATIO;
+    const pct = Math.min(100, Math.round((used / config.dailyRequestLimit) * 100));
+    const isPaused = used >= config.dailyRequestLimit * config.pauseRatio;
     const nextReset = getNextResetDate();
 
     return {
+      plan,
       requestsUsed: used,
-      requestLimit: DAILY_REQUEST_LIMIT,
+      requestLimit: config.dailyRequestLimit,
       percentageUsed: pct,
       isPaused,
       nextResetIso: nextReset.toISOString(),

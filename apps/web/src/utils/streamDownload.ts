@@ -54,7 +54,8 @@ export async function downloadItemFile({
   // 1. Check if showSaveFilePicker is available
   const picker =
     saveFilePicker ||
-    (typeof window !== "undefined" && "showSaveFilePicker" in window
+    (typeof window !== "undefined" &&
+    typeof (window as any).showSaveFilePicker === "function"
       ? (window as any).showSaveFilePicker.bind(window)
       : null);
 

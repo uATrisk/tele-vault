@@ -81,6 +81,7 @@ export interface UploadQueueItem {
   isDuplicate?: boolean;
   ignoredReason?: string;
   verifiedAt?: string;
+  previewStatus?: "ready" | "missing" | "failed";
   initialSize?: number;
   initialLastModified?: number;
   fileHandle?: any;
@@ -516,6 +517,14 @@ export class UploadManager {
 
   public retryItem(id: string) {
     this.resume(id);
+  }
+
+  public retryPreview(id: string) {
+    const item = this.queue.find((q) => q.id === id);
+    if (item) {
+      item.previewStatus = "ready";
+      this.notify();
+    }
   }
 
   public cancel(id: string) {

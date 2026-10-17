@@ -64,6 +64,8 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
 
   const [savedRecoveryKey, setSavedRecoveryKey] = useState(false);
   const [hasSecondCopy, setHasSecondCopy] = useState(false);
+  const [tgAutoDelete, setTgAutoDelete] = useState(false);
+  const [twoSeparatePlaces, setTwoSeparatePlaces] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -106,8 +108,9 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
   );
   const check3Passed = isRecoveryFresh;
 
-  // Check 4: Owner ticked checkboxes
-  const check4Passed = savedRecoveryKey && hasSecondCopy;
+  // Check 4: Owner ticked mandatory safety acknowledgements
+  const check4Passed =
+    savedRecoveryKey && hasSecondCopy && tgAutoDelete && twoSeparatePlaces;
 
   // Check 5: Sample download test passed (downloads 3 items including largest)
   const sampleTestTime = sampleTest
@@ -424,23 +427,45 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
                   </span>
                   Owner Confirmations (Safety Invariants)
                 </div>
-                <div className="pl-7 space-y-2">
-                  <label className="flex items-center gap-2.5 cursor-pointer">
+                <div className="pl-7 space-y-2.5">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <Checkbox
+                      data-testid="ack-tg-autodelete"
+                      checked={tgAutoDelete}
+                      onChange={(c) => setTgAutoDelete(c)}
+                    />
+                    <span className="text-text-primary font-medium text-xs sm:text-sm">
+                      My Telegram account auto-delete is set to 12 months or
+                      longer.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <Checkbox
+                      data-testid="ack-two-separate-places"
+                      checked={twoSeparatePlaces}
+                      onChange={(c) => setTwoSeparatePlaces(c)}
+                    />
+                    <span className="text-text-primary font-medium text-xs sm:text-sm">
+                      My passphrase and recovery key are stored in two separate
+                      places.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
                     <Checkbox
                       checked={savedRecoveryKey}
                       onChange={(c) => setSavedRecoveryKey(c)}
                     />
-                    <span className="text-text-primary font-medium">
+                    <span className="text-text-primary font-medium text-xs sm:text-sm">
                       I saved my 52-character recovery key in a safe offline
                       location.
                     </span>
                   </label>
-                  <label className="flex items-center gap-2.5 cursor-pointer">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
                     <Checkbox
                       checked={hasSecondCopy}
                       onChange={(c) => setHasSecondCopy(c)}
                     />
-                    <span className="text-text-primary font-medium">
+                    <span className="text-text-primary font-medium text-xs sm:text-sm">
                       I have a second copy of my files elsewhere (Mac disk,
                       external drive).
                     </span>

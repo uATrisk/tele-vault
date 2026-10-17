@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   ItemManifest,
   deriveSubkey,
@@ -7,6 +7,7 @@ import {
 } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
+import { Button } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
 import { getFileTypeMeta } from "../utils/fileType";
 import { formatBytes } from "../utils/folderTree";
@@ -57,27 +58,24 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
-  const isLargeVideo =
-    (item.mime.startsWith("video/") || meta.category === "video") &&
-    item.size > 200 * 1024 * 1024;
-  const [playLargeAnyway, setPlayLargeAnyway] = useState(false);
 
-  useEffect(() => {
-    setPlayLargeAnyway(false);
-  }, [item.id]);
+  const previewLabel = useMemo(() => {
+    if (!item.preview) return null;
+    const p = item.preview;
+    const pTag = p.kind === "video" ? `${p.height || 720}p` : "JPEG";
+    const origSize = formatBytes(item.size);
+    const ext = (item.name.split(".").pop() || "").toUpperCase();
+    const codecOrHdr = item.mime.includes("hevc") || ext === "MOV" ? "HEVC HDR" : ext;
+    return `Preview ${pTag} · Original ${origSize} ${codecOrHdr}`;
+  }, [item]);
 
-  // Decrypt media chunks into blob
+  // Decrypt media chunks into blob (plays preview if available, otherwise original)
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
     setIsLoading(true);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-
-    if (isLargeVideo && !playLargeAnyway) {
-      setIsLoading(false);
-      return;
-    }
 
     async function loadFullMedia() {
       if (!meta.previewable) {
@@ -86,16 +84,33 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       try {
-        const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+        const isPreviewAvailable = Boolean(
+          item.preview && item.preview.chunks && item.preview.chunks.length > 0,
+        );
+
+        const chunksToLoad = isPreviewAvailable
+          ? item.preview!.chunks
+          : item.chunks;
+        const totalChunks = chunksToLoad.length;
+        const subkeyLabel = isPreviewAvailable
+          ? `file/${item.id}/preview`
+          : `file/${item.id}`;
+        const targetMime = isPreviewAvailable
+          ? item.preview!.mime
+          : item.mime;
+
+        const fileKey = await deriveSubkey(masterKey, subkeyLabel);
         const fileIdBytes = hexToBytes(item.id);
-        const totalChunks = item.chunks.length;
         const decryptedChunks: Uint8Array[] = [];
         let totalBytes = 0;
 
         for (let idx = 0; idx < totalChunks; idx++) {
           if (!active) return;
-          setLoadProgress(`Decrypting part ${idx + 1}/${totalChunks}...`);
-          const c = item.chunks[idx];
+          const labelPrefix = isPreviewAvailable
+            ? "Decrypting preview part"
+            : "Decrypting part";
+          setLoadProgress(`${labelPrefix} ${idx + 1}/${totalChunks}...`);
+          const c = chunksToLoad[idx];
           const cipherBytes = await api.downloadChunk(c.fileId);
           const plainBytes = await decryptChunk(
             fileKey,
@@ -115,8 +130,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           offset += chunk.byteLength;
         }
 
-        const blob = new Blob([fullBuffer], { type: item.mime });
-        mediaBlobRef.current = blob;
+        const blob = new Blob([fullBuffer], { type: targetMime });
+        // Only set mediaBlobRef if this is the original file, so Download original never downloads the preview
+        mediaBlobRef.current = isPreviewAvailable ? null : blob;
         objectUrl = URL.createObjectURL(blob);
         if (active) {
           setMediaUrl(objectUrl);
@@ -140,7 +156,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       mediaBlobRef.current = null;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [item.id, masterKey, meta.previewable, isLargeVideo, playLargeAnyway]);
+  }, [item.id, item.preview, masterKey, meta.previewable]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
@@ -163,7 +179,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       if (!masterKey) return;
       const { downloadItemFile } = await import("../utils/streamDownload");
       let existingBlob = mediaBlobRef.current;
-      if (!existingBlob && mediaUrl) {
+      if (!existingBlob && mediaUrl && !item.preview) {
         try {
           const res = await fetch(mediaUrl);
           existingBlob = await res.blob();
@@ -226,23 +242,44 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           </IconButton>
           <div className="flex items-center gap-2.5 overflow-hidden">
             <Icon name={meta.icon} size={20} className={meta.color} />
-            <span className="font-medium text-sm truncate max-w-md">
+            <span className="font-medium text-sm truncate max-w-xs sm:max-w-md">
               {item.name}
             </span>
+            {previewLabel && (
+              <span
+                data-testid="preview-label"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-white/90 text-xs font-mono font-medium border border-white/15 shrink-0"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                {previewLabel}
+              </span>
+            )}
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <Tooltip text="Download">
-            <IconButton
-              size="md"
-              aria-label="Download"
-              onClick={handleDownload}
-              className="text-white hover:bg-white/10"
+          {previewLabel && (
+            <span
+              data-testid="preview-label-mobile"
+              className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15"
             >
-              <Icon name="download" size={20} />
-            </IconButton>
-          </Tooltip>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              {item.preview?.kind === "video" ? `${item.preview.height || 720}p` : "JPEG"}
+            </span>
+          )}
+
+          <Button
+            size="sm"
+            variant="primary"
+            aria-label="Download"
+            data-testid="download-original-btn"
+            onClick={handleDownload}
+            className="bg-blue-600 hover:bg-blue-500 text-white font-medium flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs shadow-md shrink-0"
+          >
+            <Icon name="download" size={15} />
+            <span>Download original</span>
+            <span className="hidden sm:inline opacity-80 font-mono">({formatBytes(item.size)})</span>
+          </Button>
 
           {onOpenDetails && (
             <Tooltip text="Details">
@@ -349,42 +386,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         )}
 
         {/* Content */}
-        {isLargeVideo && !playLargeAnyway ? (
-          <div
-            data-testid="large-video-warning"
-            className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white/10 backdrop-blur-md border border-amber-500/30 text-center max-w-md shadow-2xl"
-          >
-            <div className="w-14 h-14 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center">
-              <Icon name="warning" size={32} />
-            </div>
-            <div className="space-y-2">
-              <h3 className="font-semibold text-lg text-white">
-                Large Video Warning
-              </h3>
-              <p className="text-sm text-white/80 leading-relaxed">
-                This video is over 200 MB. Playing it in-browser may exhaust
-                device memory. Would you like to download it directly instead?
-              </p>
-              <p className="text-xs text-white/50">{formatBytes(item.size)}</p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
-              <button
-                type="button"
-                onClick={handleDownload}
-                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md"
-              >
-                Download original
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlayLargeAnyway(true)}
-                className="px-5 py-2.5 rounded-full bg-white/10 text-white font-medium text-sm hover:bg-white/20 transition-colors border border-white/20"
-              >
-                Play anyway
-              </button>
-            </div>
-          </div>
-        ) : isLoading ? (
+        {isLoading ? (
           <div className="flex flex-col items-center gap-4 text-white/80">
             <div className="relative w-12 h-12 flex items-center justify-center">
               <svg
@@ -415,11 +417,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             <p className="text-xs font-mono tracking-tight">{loadProgress}</p>
           </div>
         ) : meta.previewable && mediaUrl ? (
-          meta.category === "video" ? (
+          meta.category === "video" || item.preview?.kind === "video" ? (
             <video
               src={mediaUrl}
               controls
               autoPlay
+              playsInline
               className="max-h-[80vh] max-w-[90vw] rounded-lg shadow-2xl"
             />
           ) : (

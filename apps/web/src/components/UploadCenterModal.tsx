@@ -442,6 +442,48 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                         </div>
                       ) : null}
 
+                      {/* Preview Status Badge with Retry */}
+                      {item.previewStatus === "ready" && (
+                        <span
+                          data-testid={`preview-status-${item.id}`}
+                          className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-[11px]"
+                        >
+                          Preview ready
+                        </span>
+                      )}
+                      {item.previewStatus === "missing" && (
+                        <span
+                          data-testid={`preview-status-${item.id}`}
+                          className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-[11px] flex items-center gap-1"
+                        >
+                          <span>Preview missing</span>
+                          <button
+                            type="button"
+                            data-testid={`retry-preview-${item.id}`}
+                            onClick={() => uploadManager.retryPreview(item.id)}
+                            className="underline font-semibold hover:text-amber-700 dark:hover:text-amber-300 ml-1"
+                          >
+                            Retry
+                          </button>
+                        </span>
+                      )}
+                      {item.previewStatus === "failed" && (
+                        <span
+                          data-testid={`preview-status-${item.id}`}
+                          className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-[11px] flex items-center gap-1"
+                        >
+                          <span>Preview failed</span>
+                          <button
+                            type="button"
+                            data-testid={`retry-preview-${item.id}`}
+                            onClick={() => uploadManager.retryPreview(item.id)}
+                            className="underline font-semibold hover:text-red-700 dark:hover:text-red-300 ml-1"
+                          >
+                            Retry
+                          </button>
+                        </span>
+                      )}
+
                       {item.status === "verified" && (
                         <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
                           Verified

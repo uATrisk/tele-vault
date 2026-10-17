@@ -33,6 +33,8 @@ describe("Section 6.3: Ready-to-Wipe 5-Point Strict Checklist Verification", () 
     lastRecoveryDownload: number | null;
     savedRecoveryKey: boolean;
     hasSecondCopy: boolean;
+    tgAutoDelete: boolean;
+    twoSeparatePlaces: boolean;
     sampleTest: SampleDownloadResult | null;
   }) {
     const lastUploadTime =
@@ -62,8 +64,12 @@ describe("Section 6.3: Ready-to-Wipe 5-Point Strict Checklist Verification", () 
     );
     const check3Passed = isRecoveryFresh;
 
-    // Check 4: Owner ticked checkboxes
-    const check4Passed = params.savedRecoveryKey && params.hasSecondCopy;
+    // Check 4: Owner ticked mandatory safety acknowledgements
+    const check4Passed =
+      params.savedRecoveryKey &&
+      params.hasSecondCopy &&
+      params.tgAutoDelete &&
+      params.twoSeparatePlaces;
 
     // Check 5: Sample download test passed (newer than latest upload)
     const sampleTestTime = params.sampleTest
@@ -109,6 +115,8 @@ describe("Section 6.3: Ready-to-Wipe 5-Point Strict Checklist Verification", () 
     lastRecoveryDownload: 2500,
     savedRecoveryKey: true,
     hasSecondCopy: true,
+    tgAutoDelete: true,
+    twoSeparatePlaces: true,
     sampleTest: {
       passed: true,
       timestamp: new Date(3000).toISOString(),
@@ -208,8 +216,22 @@ describe("Section 6.3: Ready-to-Wipe 5-Point Strict Checklist Verification", () 
     expect(res.allChecksPass).toBe(false);
   });
 
-  it("Check 4 turns RED if either recovery key or second copy checkbox is unticked", () => {
+  it("Check 4 turns RED if any of the mandatory safety checkboxes are unticked", () => {
     let res = evaluateReadyToWipe({
+      ...baseHealthyParams,
+      tgAutoDelete: false,
+    });
+    expect(res.check4Passed).toBe(false);
+    expect(res.allChecksPass).toBe(false);
+
+    res = evaluateReadyToWipe({
+      ...baseHealthyParams,
+      twoSeparatePlaces: false,
+    });
+    expect(res.check4Passed).toBe(false);
+    expect(res.allChecksPass).toBe(false);
+
+    res = evaluateReadyToWipe({
       ...baseHealthyParams,
       savedRecoveryKey: false,
     });

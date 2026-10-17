@@ -36,9 +36,10 @@ export function getFileTypeMeta(
   const lowerMime = (mime || "").toLowerCase();
   const lowerName = (name || "").toLowerCase();
 
-  const isImageExt = /\.(png|jpe?g|gif|webp|bmp|svg|heic|ico|tiff)$/i.test(
-    lowerName,
-  );
+  const isImageExt =
+    /\.(png|jpe?g|gif|webp|bmp|svg|heic|ico|tiff|dng|raw|cr2|nef|arw)$/i.test(
+      lowerName,
+    );
   if (lowerMime.startsWith("image/") || isImageExt) {
     return {
       category: "image",

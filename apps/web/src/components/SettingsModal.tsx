@@ -24,6 +24,7 @@ import {
   runCryptoSelfTests,
   CryptoSelfTestResult,
 } from "../utils/integrity";
+import { budgetGuard, CloudflarePlan } from "../utils/budgetGuard";
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -83,6 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [passphraseLoading, setPassphraseLoading] = useState(false);
   const [passphraseError, setPassphraseError] = useState<string | null>(null);
   const [passphraseSuccess, setPassphraseSuccess] = useState(false);
+  const [plan, setPlanState] = useState<CloudflarePlan>(budgetGuard.getPlan());
 
   // Load stats
   const loadStats = async () => {
@@ -745,8 +747,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
 
+                {/* Cloudflare Worker & D1 Plan */}
+                <div className="pt-5 border-t border-divider/30 space-y-3">
+                  <div>
+                    <h3 className="text-[14px] font-medium text-text-primary">
+                      Cloudflare Plan & Budget Meter
+                    </h3>
+                    <p className="text-[12px] text-text-secondary mt-0.5 leading-relaxed">
+                      Select your Cloudflare account tier to adjust the daily budget limit and upload pause threshold.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        budgetGuard.setPlan("free");
+                        setPlanState("free");
+                      }}
+                      className={`h-9 px-4 rounded-full border text-[13px] font-medium transition-all cursor-pointer ${
+                        plan === "free"
+                          ? "border-accent bg-[#C2E7FF] text-[#001D35] dark:bg-[#004A77] dark:text-[#C2E7FF] font-semibold shadow-xs"
+                          : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
+                      }`}
+                    >
+                      Free tier (100k req/day · 85k pause)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        budgetGuard.setPlan("paid");
+                        setPlanState("paid");
+                      }}
+                      className={`h-9 px-4 rounded-full border text-[13px] font-medium transition-all cursor-pointer ${
+                        plan === "paid"
+                          ? "border-accent bg-[#C2E7FF] text-[#001D35] dark:bg-[#004A77] dark:text-[#C2E7FF] font-semibold shadow-xs"
+                          : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
+                      }`}
+                    >
+                      Workers Paid (1M daily pace · 50M/mo included)
+                    </button>
+                  </div>
+                </div>
+
                 {/* 2. Disaster Recovery Snapshot */}
-                <div className="pt-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                <div className="pt-5 border-t border-divider/30 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                   <div className="max-w-md">
                     <h3 className="text-[14px] font-medium text-text-primary">
                       Disaster recovery snapshot
