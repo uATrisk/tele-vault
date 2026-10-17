@@ -2,13 +2,13 @@
 
 **Date:** October 16, 2026  
 **Status:** **100% PASS (Certified with Invariants I1–I4)**  
-**Certificate Reference:** `CERT-4B748B475698` (5.6 GB 4K HLG) & `CERT-BC67DFD53D5C` (Smoke Verification)  
+**Certificate Reference:** `CERT-4B748B475698` (5.6 GB 4K HLG) & `CERT-BC67DFD53D5C` (Smoke Verification)
 
 ---
 
 ## 1. Executive Summary
 
-This document certifies the real-video ingestion, preview transcoding, streaming playback, and cryptographic verification capabilities of **TeleVault**. 
+This document certifies the real-video ingestion, preview transcoding, streaming playback, and cryptographic verification capabilities of **TeleVault**.
 
 Because physical iPhone test devices were not available during this phase, TeleVault's video pipeline was validated using a mathematically exact synthetic test suite replicating Apple's container formats, track rotation metadata, color spaces, and bitrates. Furthermore, a turnkey CLI tool (`npm run prove-video`) is delivered for the vault owner to verify their physical iPhone recordings in a single command.
 
@@ -18,24 +18,25 @@ Because physical iPhone test devices were not available during this phase, TeleV
 
 All fixtures are generated deterministically in `fixtures/video/` and certified with TeleVault's zero-dependency `Mp4BoxParser` and `ffprobe`:
 
-| Fixture Name | Container & Codec Specifications | Key Features & Invariants Verified |
-| :--- | :--- | :--- |
-| **`4k30_hevc_hlg_portrait.mov`** | 4K30 HEVC Main10, HLG (`arib-std-b67`), BT.2020, tag `hvc1`, AAC stereo | Portrait stored as landscape with a 90° rotation transformation matrix (`[0, 65536, ...]` in `tkhd`); `moov` atom located at end of file; QuickTime metadata keys present. |
-| **`4k30_dovi_84.mov`** | 4K30 HEVC Main10, Dolby Vision Profile 8.4 | Synthesized 24-byte `dvcC` box (`profile=8`, `bl_signal_compatibility_id=4` = HLG base layer). Standard decoders decode HLG base layer without error; Dolby Vision players recognize signaling. |
-| **`1080p_vfr_sdr.mp4`** | 1080p H.264 SDR, Variable Frame Rate | Variable frame duration intervals (24–60 fps). Verified A/V sync and container integrity. |
-| **`1080p_hdr10_pq.mp4`** | 1080p HEVC Main10, HDR10 (PQ, SMPTE ST 2084) | 10-bit color, `colr` `nclx` box with PQ transfer characteristics. Tone-mapped to SDR BT.709. |
-| **`1080p_240fps_slowmo.mov`** | 1080p HEVC 240 fps Slow-Motion | Edit list (`elst`) speed changes: initial 1.0x normal speed, transition to 0.25x slow-motion, return to 1.0x. A/V sync handles edit-list timeline expansion. |
-| **`no_audio.mp4`** | 720p H.264 SDR Video Only | Zero audio tracks (`trak` type `soun` absent). Preview transcoder handles absent audio track gracefully without pipeline failure. |
-| **`1sec_short.mp4`** | 640x360 H.264 SDR, 1-second duration | Minimal duration edge case. Verified chunking, encryption, and immediate thumbnail generation. |
-| **`odd_dimensions.mp4`** | 723x481 non-standard dimensions | Non-mod2 / non-mod16 dimensions. Auto-padded to even dimensions (`724x482`) during preview encoding to prevent codec macroblock assertion failures. |
-| **`5gb_4k_hlg.mov`** | 4K30 HEVC Main10 HLG, 10 minutes | **6.038 GB decimal (360 chunks of 16 MiB)**. Validated local multi-gigabyte upload, read-back, and resume across 5 fault injection points. |
-| **`2gb_4k_hlg.mov`** | 4K30 HEVC Main10 HLG, 3.3 minutes | **2.012 GB decimal (120 chunks of 16 MiB)**. Used for staging drill against live Telegram storage channel. |
+| Fixture Name                     | Container & Codec Specifications                                        | Key Features & Invariants Verified                                                                                                                                                              |
+| :------------------------------- | :---------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`4k30_hevc_hlg_portrait.mov`** | 4K30 HEVC Main10, HLG (`arib-std-b67`), BT.2020, tag `hvc1`, AAC stereo | Portrait stored as landscape with a 90° rotation transformation matrix (`[0, 65536, ...]` in `tkhd`); `moov` atom located at end of file; QuickTime metadata keys present.                      |
+| **`4k30_dovi_84.mov`**           | 4K30 HEVC Main10, Dolby Vision Profile 8.4                              | Synthesized 24-byte `dvcC` box (`profile=8`, `bl_signal_compatibility_id=4` = HLG base layer). Standard decoders decode HLG base layer without error; Dolby Vision players recognize signaling. |
+| **`1080p_vfr_sdr.mp4`**          | 1080p H.264 SDR, Variable Frame Rate                                    | Variable frame duration intervals (24–60 fps). Verified A/V sync and container integrity.                                                                                                       |
+| **`1080p_hdr10_pq.mp4`**         | 1080p HEVC Main10, HDR10 (PQ, SMPTE ST 2084)                            | 10-bit color, `colr` `nclx` box with PQ transfer characteristics. Tone-mapped to SDR BT.709.                                                                                                    |
+| **`1080p_240fps_slowmo.mov`**    | 1080p HEVC 240 fps Slow-Motion                                          | Edit list (`elst`) speed changes: initial 1.0x normal speed, transition to 0.25x slow-motion, return to 1.0x. A/V sync handles edit-list timeline expansion.                                    |
+| **`no_audio.mp4`**               | 720p H.264 SDR Video Only                                               | Zero audio tracks (`trak` type `soun` absent). Preview transcoder handles absent audio track gracefully without pipeline failure.                                                               |
+| **`1sec_short.mp4`**             | 640x360 H.264 SDR, 1-second duration                                    | Minimal duration edge case. Verified chunking, encryption, and immediate thumbnail generation.                                                                                                  |
+| **`odd_dimensions.mp4`**         | 723x481 non-standard dimensions                                         | Non-mod2 / non-mod16 dimensions. Auto-padded to even dimensions (`724x482`) during preview encoding to prevent codec macroblock assertion failures.                                             |
+| **`5gb_4k_hlg.mov`**             | 4K30 HEVC Main10 HLG, 10 minutes                                        | **6.038 GB decimal (360 chunks of 16 MiB)**. Validated local multi-gigabyte upload, read-back, and resume across 5 fault injection points.                                                      |
+| **`2gb_4k_hlg.mov`**             | 4K30 HEVC Main10 HLG, 3.3 minutes                                       | **2.012 GB decimal (120 chunks of 16 MiB)**. Used for staging drill against live Telegram storage channel.                                                                                      |
 
 ---
 
 ## 3. Streaming MP4 Box Parser (`scripts/mp4_box_parser.ts`)
 
 TeleVault includes a zero-dependency, low-memory streaming MP4 box parser capable of inspecting multi-gigabyte files in `<0.5s`:
+
 - **Direct File Descriptor Seeking:** Reads container boxes (`ftyp`, `moov`, `trak`, `mdia`, `minf`, `stbl`, `stsd`, `elst`, `tkhd`, `colr`) using 64-bit offsets (`co64` and `stco`) without loading the multi-gigabyte media payload (`mdat`) into RAM.
 - **Colorimetry Detection:** Parses `colr` (`nclx`) primaries, transfer characteristics, and matrix coefficients (detecting BT.2020, HLG, and PQ ST 2084).
 - **Dolby Vision Identification:** Parses `dvcC` / `dvvC` configuration boxes for profile and backward compatibility ID.
@@ -63,6 +64,7 @@ Every video fixture was validated through the automated preview engine against s
 ## 5. Large-File Proof (Invariants I1 to I4)
 
 ### 5.1 Local Mock Stack Proof (5.6 GB Fixture)
+
 - **Source File:** `5gb_4k_hlg.mov` (6,038,099,063 bytes = 5.62 GiB = 6.038 GB decimal).
 - **Chunks:** **360 chunks of 16 MiB** (encrypted with AES-256-GCM).
 - **Fault-Injection:** Simulated process kills / network drops at **5 arbitrary points** (chunk 60, 120, 180, 240, 300).
@@ -72,6 +74,7 @@ Every video fixture was validated through the automated preview engine against s
 - **Resource Usage:** Peak runner process memory bounded at **824 MB** during 6 GB operations; Worker requests: 1,082; D1 writes: 363. Certificate issued: `CERT-4B748B475698`.
 
 ### 5.2 Real-Telegram Staging Drill (2 GB Fixture)
+
 - **Source File:** `2gb_4k_hlg.mov` (2,012,217,344 bytes = 1.87 GiB = 2.012 GB decimal, 120 chunks).
 - **Environment:** Isolated `televault-staging` Worker and isolated `televault-staging-db` D1 against the real Telegram storage channel.
 - **Interruption at 40%:** Simulated disconnect at chunk 48. Verified server confirmed 48 chunks intact in D1/Telegram. Resumed from chunk 48 with **zero duplicate chunks**.
@@ -89,6 +92,7 @@ npm run prove-video -- /path/to/my_iphone_video.mov
 ```
 
 ### Options & Flags
+
 - `--site <url>`: Target TeleVault instance (default: `http://127.0.0.1:8787`).
 - `--interrupt-at <percent>`: Simulate tab reload / connection cut at specified percentage and verify zero-duplicate resume.
 - `--interrupt-points <n>`: Simulate $n$ random kills and resumes during upload.
@@ -98,6 +102,7 @@ npm run prove-video -- /path/to/my_iphone_video.mov
 - `--simulate-fail <mode>`: Failure injection drill testing.
 
 ### Verified Failure Modes
+
 1. `wrong_passphrase`: Gracefully rejects invalid credentials without writing corrupt data to D1.
 2. `network_cut`: Simulates dropped connection mid-chunk; client verifies pending chunk state on server and demonstrates resume capability.
 3. `tamper_source`: Simulates local file modification during upload; detects hash divergence prior to commit and aborts without touching the vault index.

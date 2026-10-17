@@ -148,10 +148,10 @@ All 50 browser tests passed across Desktop and Mobile configurations:
 
 Executed via automated Playwright UI tests against the live staging deployment with real Telegram network transfers:
 
-| Browser Engine | File Size | Interruption Point | Chunks Pre / Post | Duplicates | Read-Back SHA-256 Match | Messages Created / Deleted | Final Pinned Msg |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Chromium** | 150 MB (10 chunks) | 50% (after chunk 4) | Pre: [0..4] / Post: [5..9] | **0 duplicate chunks** | **100% Match** (`6d0173d2...`) | 10 created / 10 deleted (0 failed) | **255 (Intact)** |
-| **WebKit** | 150 MB (10 chunks) | 50% (after chunk 4) | Pre: [0..4] / Post: [5..9] | **0 duplicate chunks** | **100% Match** (`0c4c00bf...`) | 10 created / 10 deleted (0 failed) | **255 (Intact)** |
+| Browser Engine | File Size          | Interruption Point  | Chunks Pre / Post          | Duplicates             | Read-Back SHA-256 Match        | Messages Created / Deleted         | Final Pinned Msg |
+| :------------- | :----------------- | :------------------ | :------------------------- | :--------------------- | :----------------------------- | :--------------------------------- | :--------------- |
+| **Chromium**   | 150 MB (10 chunks) | 50% (after chunk 4) | Pre: [0..4] / Post: [5..9] | **0 duplicate chunks** | **100% Match** (`6d0173d2...`) | 10 created / 10 deleted (0 failed) | **255 (Intact)** |
+| **WebKit**     | 150 MB (10 chunks) | 50% (after chunk 4) | Pre: [0..4] / Post: [5..9] | **0 duplicate chunks** | **100% Match** (`0c4c00bf...`) | 10 created / 10 deleted (0 failed) | **255 (Intact)** |
 
 - **User-Visible Flow Reported:**
   1. Login Screen -> Access token submitted.
@@ -169,6 +169,7 @@ Executed via automated Playwright UI tests against the live staging deployment w
 ### 7.3 Throughput Bottleneck Analysis & Concurrency Benchmarks
 
 #### 7.3.1 Network Bottleneck Isolation
+
 - **Raw Mac Uplink to Cloudflare:** Measured at **10.78 MB/s (86.2 Mbps)** via `speed.cloudflare.com/__up` (1.48s for 16 MB).
 - **Direct Telegram API Upload (bypassing Worker):** Measured at **4.01 MB/s** via `sendDocument` from Mac (4.00s for 16 MB).
 - **Sequential Through-Worker Uplink:** Measured at **1.82 MB/s**.
@@ -178,12 +179,12 @@ Executed via automated Playwright UI tests against the live staging deployment w
 
 Measured across 100 small files (25 files per level) and 16 MiB chunks on the live staging deployment:
 
-| Concurrency Level | Small Files Duration (25 files) | Small Files Speed | Small Files Dispatch Rate | 16 MiB Chunks Duration (64 MiB) | 16 MiB Chunks Speed | 16 MiB Chunk Rate | 429 Errors | Worker Req / D1 Writes per File |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Concurrency = 1** | 77.2s | 0.02 MB/s | 19.4 files/min | 20.0s | 3.20 MB/s | 12.0 chunks/min | 0 | 4.0 req / 7 writes |
-| **Concurrency = 2** | 80.4s | 0.02 MB/s | 18.7 files/min | **7.9s** | **8.14 MB/s** (Sweet Spot) | **30.5 chunks/min** | 0 | 4.0 req / 7 writes |
-| **Concurrency = 3** | **54.7s** | 0.02 MB/s | **27.4 files/min** (Optimal) | 8.9s | 7.23 MB/s | 27.1 chunks/min | 0 | 4.0 req / 7 writes |
-| **Concurrency = 4** | 95.2s | 0.01 MB/s | 15.8 files/min (Degraded) | 9.4s | 6.84 MB/s | 25.7 chunks/min | 0 | 4.0 req / 7 writes |
+| Concurrency Level   | Small Files Duration (25 files) | Small Files Speed | Small Files Dispatch Rate    | 16 MiB Chunks Duration (64 MiB) | 16 MiB Chunks Speed        | 16 MiB Chunk Rate   | 429 Errors | Worker Req / D1 Writes per File |
+| :------------------ | :------------------------------ | :---------------- | :--------------------------- | :------------------------------ | :------------------------- | :------------------ | :--------- | :------------------------------ |
+| **Concurrency = 1** | 77.2s                           | 0.02 MB/s         | 19.4 files/min               | 20.0s                           | 3.20 MB/s                  | 12.0 chunks/min     | 0          | 4.0 req / 7 writes              |
+| **Concurrency = 2** | 80.4s                           | 0.02 MB/s         | 18.7 files/min               | **7.9s**                        | **8.14 MB/s** (Sweet Spot) | **30.5 chunks/min** | 0          | 4.0 req / 7 writes              |
+| **Concurrency = 3** | **54.7s**                       | 0.02 MB/s         | **27.4 files/min** (Optimal) | 8.9s                            | 7.23 MB/s                  | 27.1 chunks/min     | 0          | 4.0 req / 7 writes              |
+| **Concurrency = 4** | 95.2s                           | 0.01 MB/s         | 15.8 files/min (Degraded)    | 9.4s                            | 6.84 MB/s                  | 25.7 chunks/min     | 0          | 4.0 req / 7 writes              |
 
 - **Cleanup:** 116 messages created, 116 deleted, 0 failed, pinned message 255 intact.
 - **Architectural Findings & Concurrency Policy:**
@@ -211,6 +212,7 @@ Workload: **10,000 Photos (~30 GB)** + **200 Videos (~70 GB)** = **~100 GB total
 ### 7.5 Staging Teardown & Secrets Hygiene Verification
 
 Following completion of all real-Telegram drills:
+
 1. **Teardown Execution:**
    - Staging Worker `televault-staging` deleted (`wrangler delete televault-staging`). Confirmed 404 on API endpoint.
    - Staging D1 `televault-staging-db` deleted (`wrangler d1 delete televault-staging-db`).
@@ -242,7 +244,9 @@ Following completion of all real-Telegram drills:
 Executed on October 16, 2026, delivering complete end-to-end certification of iPhone video ingestion, streaming box parsing, faststart preview transcoding, and cryptographic proof:
 
 ### 8.1 Synthetic iPhone Video Fixture Suite (`npm run fixtures:video`)
+
 All 8 fixtures generated and validated with zero-dependency container parsing:
+
 1. `4k30_hevc_hlg_portrait.mov`: 4K30 HEVC Main10, HLG (`arib-std-b67`), BT.2020 (`hvc1`), AAC stereo, upright portrait matrix (`tkhd`), QuickTime metadata, `moov` at end. **PASS**.
 2. `4k30_dovi_84.mov`: Dolby Vision Profile 8.4 signaling box (`dvcC` profile 8, level 7, compatibility ID 4 = HLG base layer). Decodes cleanly as HLG on standard players. **PASS**.
 3. `1080p_vfr_sdr.mp4`: 1080p H.264 SDR with variable frame rate (24–60 fps). **PASS**.
@@ -251,6 +255,7 @@ All 8 fixtures generated and validated with zero-dependency container parsing:
 6. Edge Cases: `no_audio.mp4` (no audio track), `1sec_short.mp4` (minimal duration), `odd_dimensions.mp4` (723x481 non-standard dimensions auto-padded to 724x482). **PASS**.
 
 ### 8.2 Automated Preview Validation Engine (`npm run validate:previews`)
+
 - **Resolution & Streamability:** 100% of previews capped at $\le 720\text{p}$, faststart (`moov` before `mdat`), A/V duration matched $\pm 0.2\text{s}$.
 - **Rotation Normalization:** Portrait preview rendered upright ($720 \times 1280$) with arrow pointing straight UP.
 - **Hardware Tone-Mapping Accuracy:** Apple Silicon VideoToolbox hardware encoding converted 10-bit BT.2020 HLG to 8-bit BT.709 with a Mean Absolute Error of **4.24 / 255 (1.66%)**.
@@ -258,6 +263,7 @@ All 8 fixtures generated and validated with zero-dependency container parsing:
 - **Invariant I1:** Source video file bytes verified bit-for-bit unchanged before and after preview transcoding.
 
 ### 8.3 Large-File Proof (5.6 GB Local + 2 GB Real Telegram)
+
 - **5.6 GB Local Mock Drill (`5gb_4k_hlg.mov`):**
   - Size: 6.038 GB decimal, **360 chunks of 16 MiB**.
   - Interrupted at 5 arbitrary points (chunk 60, 120, 180, 240, 300).
@@ -271,6 +277,7 @@ All 8 fixtures generated and validated with zero-dependency container parsing:
   - Cleaned up all 120 Telegram messages: **created = 120, deleted = 120**. Pinned message #255 untouched.
 
 ### 8.4 Turnkey CLI Proof Tool (`prove-video`)
+
 - Executable via `npm run prove-video -- <file> [options]`.
 - Verified all 4 failure modes:
   - `wrong_passphrase`: rejects invalid credentials without writing corrupt data.

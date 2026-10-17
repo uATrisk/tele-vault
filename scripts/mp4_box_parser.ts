@@ -10,7 +10,7 @@
  * by seeking over large media data (mdat) payloads.
  */
 
-import * as fs from 'node:fs';
+import * as fs from "node:fs";
 
 export interface Mp4BoxHeader {
   offset: number;
@@ -28,11 +28,11 @@ export interface ColorInfo {
   colorSpaceName: string;
   transferName: string;
   isHdr: boolean;
-  hdrType: 'HLG' | 'HDR10 (PQ)' | 'Dolby Vision' | 'SDR';
+  hdrType: "HLG" | "HDR10 (PQ)" | "Dolby Vision" | "SDR";
 }
 
 export interface DolbyVisionInfo {
-  boxType: 'dvcC' | 'dvvC';
+  boxType: "dvcC" | "dvvC";
   profile: number;
   level: number;
   rpuPresent: boolean;
@@ -123,10 +123,14 @@ function parseRotationFromMatrix(buf: Buffer, offset: number): number {
   // 90 deg:  a=0,  b=1,  c=-1, d=0
   // 180 deg: a=-1, b=0,  c=0,  d=-1
   // 270 deg: a=0,  b=-1, c=1,  d=0
-  if (Math.abs(a - 1) < 0.1 && Math.abs(d - 1) < 0.1 && Math.abs(b) < 0.1) return 0;
-  if (Math.abs(b - 1) < 0.1 && Math.abs(c + 1) < 0.1 && Math.abs(a) < 0.1) return 90;
-  if (Math.abs(a + 1) < 0.1 && Math.abs(d + 1) < 0.1 && Math.abs(b) < 0.1) return 180;
-  if (Math.abs(b + 1) < 0.1 && Math.abs(c - 1) < 0.1 && Math.abs(a) < 0.1) return 270;
+  if (Math.abs(a - 1) < 0.1 && Math.abs(d - 1) < 0.1 && Math.abs(b) < 0.1)
+    return 0;
+  if (Math.abs(b - 1) < 0.1 && Math.abs(c + 1) < 0.1 && Math.abs(a) < 0.1)
+    return 90;
+  if (Math.abs(a + 1) < 0.1 && Math.abs(d + 1) < 0.1 && Math.abs(b) < 0.1)
+    return 180;
+  if (Math.abs(b + 1) < 0.1 && Math.abs(c - 1) < 0.1 && Math.abs(a) < 0.1)
+    return 270;
 
   // Generalized angle:
   const angle = Math.round((Math.atan2(b, a) * 180) / Math.PI);
@@ -141,27 +145,27 @@ function resolveColorInfo(
   primaries: number,
   transfer: number,
   matrix: number,
-  fullRange: boolean
+  fullRange: boolean,
 ): ColorInfo {
   let colorSpaceName = `Unknown (${primaries})`;
-  if (primaries === 1) colorSpaceName = 'BT.709';
-  else if (primaries === 9) colorSpaceName = 'BT.2020';
-  else if (primaries === 11 || primaries === 12) colorSpaceName = 'Display P3';
+  if (primaries === 1) colorSpaceName = "BT.709";
+  else if (primaries === 9) colorSpaceName = "BT.2020";
+  else if (primaries === 11 || primaries === 12) colorSpaceName = "Display P3";
 
   let transferName = `Unknown (${transfer})`;
   let isHdr = false;
-  let hdrType: ColorInfo['hdrType'] = 'SDR';
+  let hdrType: ColorInfo["hdrType"] = "SDR";
 
   if (transfer === 1) {
-    transferName = 'BT.709';
+    transferName = "BT.709";
   } else if (transfer === 16 || transfer === 18) {
-    transferName = 'ARIB STD-B67 (HLG)';
+    transferName = "ARIB STD-B67 (HLG)";
     isHdr = true;
-    hdrType = 'HLG';
+    hdrType = "HLG";
   } else if (transfer === 14 || transfer === 15) {
-    transferName = 'SMPTE ST 2084 (PQ/HDR10)';
+    transferName = "SMPTE ST 2084 (PQ/HDR10)";
     isHdr = true;
-    hdrType = 'HDR10 (PQ)';
+    hdrType = "HDR10 (PQ)";
   }
 
   return {
@@ -185,7 +189,7 @@ export class Mp4BoxParser {
   private fileSize: number;
 
   constructor(filePath: string) {
-    this.fd = fs.openSync(filePath, 'r');
+    this.fd = fs.openSync(filePath, "r");
     const stat = fs.fstatSync(this.fd);
     this.fileSize = stat.size;
   }
@@ -209,7 +213,7 @@ export class Mp4BoxParser {
     if (headerBuf.length < 8) return null;
 
     let size = headerBuf.readUInt32BE(0);
-    const type = headerBuf.toString('ascii', 4, 8);
+    const type = headerBuf.toString("ascii", 4, 8);
     let headerSize = 8;
 
     if (size === 1) {
@@ -226,7 +230,7 @@ export class Mp4BoxParser {
 
   public parse(): ParsedVideoMetadata {
     let offset = 0;
-    let majorBrand = 'mp42';
+    let majorBrand = "mp42";
     const compatibleBrands: string[] = [];
     let moovOffset = -1;
     let mdatOffset = -1;
@@ -242,20 +246,26 @@ export class Mp4BoxParser {
       const box = this.readBoxHeader(offset);
       if (!box || box.size <= 0) break;
 
-      if (box.type === 'ftyp') {
-        const payload = this.readBytes(box.offset + box.headerSize, box.size - box.headerSize);
+      if (box.type === "ftyp") {
+        const payload = this.readBytes(
+          box.offset + box.headerSize,
+          box.size - box.headerSize,
+        );
         if (payload.length >= 8) {
-          majorBrand = payload.toString('ascii', 0, 4);
+          majorBrand = payload.toString("ascii", 0, 4);
           for (let i = 8; i + 4 <= payload.length; i += 4) {
-            compatibleBrands.push(payload.toString('ascii', i, i + 4));
+            compatibleBrands.push(payload.toString("ascii", i, i + 4));
           }
         }
-      } else if (box.type === 'mdat') {
+      } else if (box.type === "mdat") {
         if (mdatOffset === -1) mdatOffset = box.offset;
-      } else if (box.type === 'moov') {
+      } else if (box.type === "moov") {
         if (moovOffset === -1) moovOffset = box.offset;
         // Parse moov contents
-        const moovData = this.readBytes(box.offset + box.headerSize, box.size - box.headerSize);
+        const moovData = this.readBytes(
+          box.offset + box.headerSize,
+          box.size - box.headerSize,
+        );
         this.parseMoov(
           moovData,
           (dur, created) => {
@@ -271,20 +281,26 @@ export class Mp4BoxParser {
           (extra) => {
             extraTracks.push(extra);
           },
-          quicktimeMetadata
+          quicktimeMetadata,
         );
       }
 
       offset += box.size;
     }
 
-    const faststart = moovOffset !== -1 && mdatOffset !== -1 && moovOffset < mdatOffset;
-    const moovAtEnd = moovOffset !== -1 && mdatOffset !== -1 && moovOffset > mdatOffset;
+    const faststart =
+      moovOffset !== -1 && mdatOffset !== -1 && moovOffset < mdatOffset;
+    const moovAtEnd =
+      moovOffset !== -1 && mdatOffset !== -1 && moovOffset > mdatOffset;
 
     let hasLocation = false;
     let locationString: string | undefined;
     for (const [key, val] of Object.entries(quicktimeMetadata)) {
-      if (key.includes('location') || key.includes('xyz') || key.includes('ISO6709')) {
+      if (
+        key.includes("location") ||
+        key.includes("xyz") ||
+        key.includes("ISO6709")
+      ) {
         hasLocation = true;
         locationString = val;
         break;
@@ -314,17 +330,17 @@ export class Mp4BoxParser {
     onVideoTrack: (t: VideoTrackInfo) => void,
     onAudioTrack: (t: AudioTrackInfo) => void,
     onExtraTrack: (t: { trackId: number; handlerType: string }) => void,
-    metaRecord: Record<string, string>
+    metaRecord: Record<string, string>,
   ) {
     let offset = 0;
     while (offset + 8 <= buf.length) {
       const size = buf.readUInt32BE(offset);
-      const type = buf.toString('ascii', offset + 4, offset + 8);
+      const type = buf.toString("ascii", offset + 4, offset + 8);
       if (size < 8 || offset + size > buf.length) break;
 
       const payload = buf.subarray(offset + 8, offset + size);
 
-      if (type === 'mvhd') {
+      if (type === "mvhd") {
         const version = payload[0];
         let timescale = 1000;
         let duration = 0;
@@ -344,13 +360,14 @@ export class Mp4BoxParser {
         // Mac epoch is Jan 1 1904
         const epochOffset = 2082844800; // seconds between 1904 and 1970
         const unixSeconds = creationSeconds - epochOffset;
-        const createdDate = unixSeconds > 0 ? new Date(unixSeconds * 1000) : undefined;
+        const createdDate =
+          unixSeconds > 0 ? new Date(unixSeconds * 1000) : undefined;
         onMvhd(durSec, createdDate);
-      } else if (type === 'trak') {
+      } else if (type === "trak") {
         this.parseTrak(payload, onVideoTrack, onAudioTrack, onExtraTrack);
-      } else if (type === 'meta') {
+      } else if (type === "meta") {
         this.parseMetaBox(payload, metaRecord);
-      } else if (type === 'udta') {
+      } else if (type === "udta") {
         this.parseUdtaBox(payload, metaRecord);
       }
 
@@ -362,72 +379,76 @@ export class Mp4BoxParser {
     buf: Buffer,
     onVideoTrack: (t: VideoTrackInfo) => void,
     onAudioTrack: (t: AudioTrackInfo) => void,
-    onExtraTrack: (t: { trackId: number; handlerType: string }) => void
+    onExtraTrack: (t: { trackId: number; handlerType: string }) => void,
   ) {
     let offset = 0;
     let trackId = 1;
     let codedWidth = 0;
     let codedHeight = 0;
     let rotationDegrees = 0;
-    let handlerType = '';
+    let handlerType = "";
     let trackDurationSec = 0;
     let editList: EditListEntry[] | undefined;
 
-    let videoCodec = '';
+    let videoCodec = "";
     let bitDepth = 8;
     let colorInfo: ColorInfo | undefined;
     let dolbyVisionInfo: DolbyVisionInfo | undefined;
     let fps = 30;
 
-    let audioCodec = '';
+    let audioCodec = "";
     let channelCount = 2;
     let sampleRate = 44100;
 
     while (offset + 8 <= buf.length) {
       const size = buf.readUInt32BE(offset);
-      const type = buf.toString('ascii', offset + 4, offset + 8);
+      const type = buf.toString("ascii", offset + 4, offset + 8);
       if (size < 8 || offset + size > buf.length) break;
 
       const payload = buf.subarray(offset + 8, offset + size);
 
-      if (type === 'tkhd') {
+      if (type === "tkhd") {
         const version = payload[0];
-        trackId = version === 1 ? payload.readUInt32BE(20) : payload.readUInt32BE(12);
+        trackId =
+          version === 1 ? payload.readUInt32BE(20) : payload.readUInt32BE(12);
         const matrixOffset = version === 1 ? 48 : 40;
         rotationDegrees = parseRotationFromMatrix(payload, matrixOffset);
         const widthOffset = matrixOffset + 36;
         codedWidth = payload.readUInt32BE(widthOffset) / 65536.0;
         codedHeight = payload.readUInt32BE(widthOffset + 4) / 65536.0;
-      } else if (type === 'edts') {
+      } else if (type === "edts") {
         const parsedEdts = this.parseEdts(payload);
         if (!editList || parsedEdts?.some((e) => e.mediaRate !== 1.0)) {
           editList = parsedEdts;
         }
-      } else if (type === 'mdia') {
+      } else if (type === "mdia") {
         let mdiaOff = 0;
         while (mdiaOff + 8 <= payload.length) {
           const mSize = payload.readUInt32BE(mdiaOff);
-          const mType = payload.toString('ascii', mdiaOff + 4, mdiaOff + 8);
+          const mType = payload.toString("ascii", mdiaOff + 4, mdiaOff + 8);
           if (mSize < 8 || mdiaOff + mSize > payload.length) break;
           const mPayload = payload.subarray(mdiaOff + 8, mdiaOff + mSize);
 
-          if (mType === 'mdhd') {
+          if (mType === "mdhd") {
             const v = mPayload[0];
-            const timescale = v === 1 ? mPayload.readUInt32BE(20) : mPayload.readUInt32BE(12);
+            const timescale =
+              v === 1 ? mPayload.readUInt32BE(20) : mPayload.readUInt32BE(12);
             const duration =
-              v === 1 ? Number(mPayload.readBigUInt64BE(24)) : mPayload.readUInt32BE(16);
+              v === 1
+                ? Number(mPayload.readBigUInt64BE(24))
+                : mPayload.readUInt32BE(16);
             if (timescale > 0) trackDurationSec = duration / timescale;
-          } else if (mType === 'hdlr') {
-            handlerType = mPayload.toString('ascii', 8, 12);
-          } else if (mType === 'minf') {
-            const stbl = this.findChildBox(mPayload, 'stbl');
+          } else if (mType === "hdlr") {
+            handlerType = mPayload.toString("ascii", 8, 12);
+          } else if (mType === "minf") {
+            const stbl = this.findChildBox(mPayload, "stbl");
             if (stbl) {
-              const stsd = this.findChildBox(stbl, 'stsd');
+              const stsd = this.findChildBox(stbl, "stsd");
               if (stsd && stsd.length >= 8) {
                 // stsd has 4 bytes version/flags, 4 bytes entry count
                 const entryBox = this.readBoxFromBuffer(stsd, 8);
                 if (entryBox) {
-                  if (handlerType === 'vide') {
+                  if (handlerType === "vide") {
                     videoCodec = entryBox.type;
                     const sampleEntry = entryBox.payload;
                     if (sampleEntry.length >= 78) {
@@ -442,31 +463,37 @@ export class Mp4BoxParser {
                       else if (depth === 24) bitDepth = 8;
 
                       // Parse child boxes inside video sample entry (hvcC, colr, dvcC/dvvC)
-                      this.parseVideoSampleBoxes(sampleEntry.subarray(78), (c, d, dv) => {
-                        if (c) colorInfo = c;
-                        if (d) bitDepth = d;
-                        if (dv) dolbyVisionInfo = dv;
-                      });
+                      this.parseVideoSampleBoxes(
+                        sampleEntry.subarray(78),
+                        (c, d, dv) => {
+                          if (c) colorInfo = c;
+                          if (d) bitDepth = d;
+                          if (dv) dolbyVisionInfo = dv;
+                        },
+                      );
                     }
-                  } else if (handlerType === 'soun') {
+                  } else if (handlerType === "soun") {
                     audioCodec = entryBox.type;
                     const sampleEntry = entryBox.payload;
                     if (sampleEntry.length >= 28) {
                       channelCount = sampleEntry.readUInt16BE(16);
                       sampleRate = sampleEntry.readUInt32BE(22) / 65536.0;
-                      if (sampleRate < 1000) sampleRate = sampleEntry.readUInt16BE(22);
+                      if (sampleRate < 1000)
+                        sampleRate = sampleEntry.readUInt16BE(22);
                     }
                   }
                 }
               }
 
               // Compute FPS from stts
-              const stts = this.findChildBox(stbl, 'stts');
+              const stts = this.findChildBox(stbl, "stts");
               if (stts && stts.length >= 16) {
                 const sampleCount = stts.readUInt32BE(8);
                 const sampleDelta = stts.readUInt32BE(12);
                 if (sampleDelta > 0 && trackDurationSec > 0) {
-                  const calculatedFps = Math.round(sampleCount / trackDurationSec);
+                  const calculatedFps = Math.round(
+                    sampleCount / trackDurationSec,
+                  );
                   if (calculatedFps > 0) fps = calculatedFps;
                 }
               }
@@ -479,7 +506,7 @@ export class Mp4BoxParser {
       offset += size;
     }
 
-    if (handlerType === 'vide') {
+    if (handlerType === "vide") {
       const isRotated90 = rotationDegrees === 90 || rotationDegrees === 270;
       const displayWidth = isRotated90 ? codedHeight : codedWidth;
       const displayHeight = isRotated90 ? codedWidth : codedHeight;
@@ -492,7 +519,7 @@ export class Mp4BoxParser {
 
       onVideoTrack({
         trackId,
-        codec: videoCodec || 'unknown',
+        codec: videoCodec || "unknown",
         codedWidth,
         codedHeight,
         displayWidth,
@@ -507,10 +534,10 @@ export class Mp4BoxParser {
         editList,
         hasSlowMotionEdits,
       });
-    } else if (handlerType === 'soun') {
+    } else if (handlerType === "soun") {
       onAudioTrack({
         trackId,
-        codec: audioCodec || 'mp4a',
+        codec: audioCodec || "mp4a",
         channelCount,
         sampleRate,
         durationSeconds: trackDurationSec,
@@ -521,7 +548,7 @@ export class Mp4BoxParser {
   }
 
   private parseEdts(buf: Buffer): EditListEntry[] | undefined {
-    const elst = this.findChildBox(buf, 'elst');
+    const elst = this.findChildBox(buf, "elst");
     if (!elst || elst.length < 8) return undefined;
     const version = elst[0];
     const entryCount = elst.readUInt32BE(4);
@@ -533,14 +560,16 @@ export class Mp4BoxParser {
         if (off + 20 > elst.length) break;
         const dur = Number(elst.readBigUInt64BE(off));
         const time = Number(elst.readBigInt64BE(off + 8));
-        const rate = elst.readInt16BE(off + 16) + elst.readUInt16BE(off + 18) / 65536.0;
+        const rate =
+          elst.readInt16BE(off + 16) + elst.readUInt16BE(off + 18) / 65536.0;
         entries.push({ trackDuration: dur, mediaTime: time, mediaRate: rate });
         off += 20;
       } else {
         if (off + 12 > elst.length) break;
         const dur = elst.readUInt32BE(off);
         const time = elst.readInt32BE(off + 4);
-        const rate = elst.readInt16BE(off + 8) + elst.readUInt16BE(off + 10) / 65536.0;
+        const rate =
+          elst.readInt16BE(off + 8) + elst.readUInt16BE(off + 10) / 65536.0;
         entries.push({ trackDuration: dur, mediaTime: time, mediaRate: rate });
         off += 12;
       }
@@ -550,37 +579,46 @@ export class Mp4BoxParser {
 
   private parseVideoSampleBoxes(
     buf: Buffer,
-    cb: (c?: ColorInfo, depth?: number, dv?: DolbyVisionInfo) => void
+    cb: (c?: ColorInfo, depth?: number, dv?: DolbyVisionInfo) => void,
   ) {
     let off = 0;
     while (off + 8 <= buf.length) {
       const size = buf.readUInt32BE(off);
-      const type = buf.toString('ascii', off + 4, off + 8);
+      const type = buf.toString("ascii", off + 4, off + 8);
       if (size < 8 || off + size > buf.length) break;
       const payload = buf.subarray(off + 8, off + size);
 
-      if (type === 'hvcC') {
+      if (type === "hvcC") {
         if (payload.length >= 18) {
           const bitDepthMinus8 = payload[17] & 0x07;
           cb(undefined, bitDepthMinus8 + 8, undefined);
         }
-      } else if (type === 'colr') {
+      } else if (type === "colr") {
         if (payload.length >= 4) {
-          const colorType = payload.toString('ascii', 0, 4);
-          if (colorType === 'nclx' && payload.length >= 10) {
+          const colorType = payload.toString("ascii", 0, 4);
+          if (colorType === "nclx" && payload.length >= 10) {
             const primaries = payload.readUInt16BE(4);
             const transfer = payload.readUInt16BE(6);
             const matrix = payload.readUInt16BE(8);
-            const fullRange = payload.length >= 11 ? (payload[10] & 0x80) !== 0 : false;
-            cb(resolveColorInfo('nclx', primaries, transfer, matrix, fullRange), undefined, undefined);
-          } else if (colorType === 'nclc' && payload.length >= 10) {
+            const fullRange =
+              payload.length >= 11 ? (payload[10] & 0x80) !== 0 : false;
+            cb(
+              resolveColorInfo("nclx", primaries, transfer, matrix, fullRange),
+              undefined,
+              undefined,
+            );
+          } else if (colorType === "nclc" && payload.length >= 10) {
             const primaries = payload.readUInt16BE(4);
             const transfer = payload.readUInt16BE(6);
             const matrix = payload.readUInt16BE(8);
-            cb(resolveColorInfo('nclc', primaries, transfer, matrix, false), undefined, undefined);
+            cb(
+              resolveColorInfo("nclc", primaries, transfer, matrix, false),
+              undefined,
+              undefined,
+            );
           }
         }
-      } else if (type === 'dvcC' || type === 'dvvC') {
+      } else if (type === "dvcC" || type === "dvvC") {
         if (payload.length >= 4) {
           const profile = (payload[2] >> 1) & 0x7f;
           const level = ((payload[2] & 0x01) << 5) | ((payload[3] >> 3) & 0x1f);
@@ -589,14 +627,14 @@ export class Mp4BoxParser {
           const blPresent = (payload[3] & 0x01) !== 0;
           const blCompatId = payload.length >= 5 ? (payload[4] >> 4) & 0x0f : 0;
           cb(undefined, undefined, {
-            boxType: type as 'dvcC' | 'dvvC',
+            boxType: type as "dvcC" | "dvvC",
             profile,
             level,
             rpuPresent,
             elPresent,
             blPresent,
             blCompatibilityId: blCompatId,
-            description: `Dolby Vision Profile ${profile}.${blCompatId} (${blCompatId === 4 ? 'HLG base-layer compatible' : 'standard'})`,
+            description: `Dolby Vision Profile ${profile}.${blCompatId} (${blCompatId === 4 ? "HLG base-layer compatible" : "standard"})`,
           });
         }
       }
@@ -609,30 +647,30 @@ export class Mp4BoxParser {
     // meta box often starts with 4 bytes version/flags (00 00 00 00)
     let off = buf.length > 4 && buf[0] === 0 ? 4 : 0;
 
-    let hdlrType = '';
+    let hdlrType = "";
     const keys: string[] = [];
 
     while (off + 8 <= buf.length) {
       const size = buf.readUInt32BE(off);
-      const type = buf.toString('ascii', off + 4, off + 8);
+      const type = buf.toString("ascii", off + 4, off + 8);
       if (size < 8 || off + size > buf.length) break;
       const payload = buf.subarray(off + 8, off + size);
 
-      if (type === 'hdlr') {
-        if (payload.length >= 12) hdlrType = payload.toString('ascii', 8, 12);
-      } else if (type === 'keys') {
+      if (type === "hdlr") {
+        if (payload.length >= 12) hdlrType = payload.toString("ascii", 8, 12);
+      } else if (type === "keys") {
         if (payload.length >= 8) {
           const keyCount = payload.readUInt32BE(4);
           let kOff = 8;
           for (let i = 0; i < keyCount; i++) {
             if (kOff + 8 > payload.length) break;
             const kSize = payload.readUInt32BE(kOff);
-            const kName = payload.toString('utf8', kOff + 8, kOff + kSize);
+            const kName = payload.toString("utf8", kOff + 8, kOff + kSize);
             keys.push(kName);
             kOff += kSize;
           }
         }
-      } else if (type === 'ilst') {
+      } else if (type === "ilst") {
         this.parseIlst(payload, keys, metaRecord);
       }
 
@@ -644,13 +682,13 @@ export class Mp4BoxParser {
     let off = 0;
     while (off + 8 <= buf.length) {
       const size = buf.readUInt32BE(off);
-      const type = buf.toString('ascii', off + 4, off + 8);
+      const type = buf.toString("ascii", off + 4, off + 8);
       if (size < 8 || off + size > buf.length) break;
       const payload = buf.subarray(off + 8, off + size);
 
-      if (type === 'meta') {
+      if (type === "meta") {
         this.parseMetaBox(payload, metaRecord);
-      } else if (type.startsWith('©') || type === 'xyz' || type === 'loc') {
+      } else if (type.startsWith("©") || type === "xyz" || type === "loc") {
         const val = this.extractDataPayload(payload);
         metaRecord[type] = val;
       }
@@ -658,18 +696,22 @@ export class Mp4BoxParser {
     }
   }
 
-  private parseIlst(buf: Buffer, keys: string[], metaRecord: Record<string, string>) {
+  private parseIlst(
+    buf: Buffer,
+    keys: string[],
+    metaRecord: Record<string, string>,
+  ) {
     let off = 0;
     while (off + 8 <= buf.length) {
       const size = buf.readUInt32BE(off);
       if (size < 8 || off + size > buf.length) break;
 
       const idxOrType = buf.readUInt32BE(off + 4);
-      let keyName = '';
+      let keyName = "";
       if (idxOrType > 0 && idxOrType <= keys.length) {
         keyName = keys[idxOrType - 1];
       } else {
-        keyName = buf.toString('ascii', off + 4, off + 8);
+        keyName = buf.toString("ascii", off + 4, off + 8);
       }
 
       const itemPayload = buf.subarray(off + 8, off + size);
@@ -683,20 +725,23 @@ export class Mp4BoxParser {
   }
 
   private extractDataPayload(buf: Buffer): string {
-    const dataBox = this.findChildBox(buf, 'data');
+    const dataBox = this.findChildBox(buf, "data");
     if (dataBox && dataBox.length >= 8) {
       // data box: 1 byte version, 3 bytes type, 4 bytes locale, followed by data
-      return dataBox.subarray(8).toString('utf8');
+      return dataBox.subarray(8).toString("utf8");
     }
     // Fallback: search for printable ASCII/UTF-8
-    return buf.toString('utf8').replace(/[\x00-\x1f]/g, '').trim();
+    return buf
+      .toString("utf8")
+      .replace(/[\x00-\x1f]/g, "")
+      .trim();
   }
 
   private findChildBox(buf: Buffer, targetType: string): Buffer | null {
     let off = 0;
     while (off + 8 <= buf.length) {
       const size = buf.readUInt32BE(off);
-      const type = buf.toString('ascii', off + 4, off + 8);
+      const type = buf.toString("ascii", off + 4, off + 8);
       if (size < 8 || off + size > buf.length) break;
       if (type === targetType) {
         return buf.subarray(off + 8, off + size);
@@ -706,10 +751,13 @@ export class Mp4BoxParser {
     return null;
   }
 
-  private readBoxFromBuffer(buf: Buffer, offset: number): { type: string; payload: Buffer } | null {
+  private readBoxFromBuffer(
+    buf: Buffer,
+    offset: number,
+  ): { type: string; payload: Buffer } | null {
     if (offset + 8 > buf.length) return null;
     const size = buf.readUInt32BE(offset);
-    const type = buf.toString('ascii', offset + 4, offset + 8);
+    const type = buf.toString("ascii", offset + 4, offset + 8);
     if (size < 8 || offset + size > buf.length) return null;
     return { type, payload: buf.subarray(offset + 8, offset + size) };
   }
@@ -726,76 +774,85 @@ export function formatSourceAnalysis(meta: ParsedVideoMetadata): string {
   const vt = meta.videoTrack;
   if (vt) {
     let codecStr = vt.codec.toUpperCase();
-    if (vt.codec === 'hvc1' || vt.codec === 'hev1') codecStr = 'HEVC';
-    else if (vt.codec === 'avc1') codecStr = 'H.264';
+    if (vt.codec === "hvc1" || vt.codec === "hev1") codecStr = "HEVC";
+    else if (vt.codec === "avc1") codecStr = "H.264";
 
-    const depthStr = vt.bitDepth === 10 ? '10-bit' : '8-bit';
-    const hdrStr = vt.color?.hdrType || 'SDR';
+    const depthStr = vt.bitDepth === 10 ? "10-bit" : "8-bit";
+    const hdrStr = vt.color?.hdrType || "SDR";
     parts.push(`${codecStr} ${depthStr} ${hdrStr}`);
 
     if (vt.dolbyVision) {
-      parts.push(`Dolby Vision profile ${vt.dolbyVision.profile}.${vt.dolbyVision.blCompatibilityId} signalled`);
+      parts.push(
+        `Dolby Vision profile ${vt.dolbyVision.profile}.${vt.dolbyVision.blCompatibilityId} signalled`,
+      );
     }
 
     const resStr =
       Math.max(vt.displayWidth, vt.displayHeight) >= 3800
-        ? '4K'
+        ? "4K"
         : Math.max(vt.displayWidth, vt.displayHeight) >= 1900
-          ? '1080p'
+          ? "1080p"
           : `${vt.displayWidth}x${vt.displayHeight}`;
     parts.push(`${resStr} ${vt.fps} fps`);
 
     if (vt.rotationDegrees !== 0) {
       parts.push(`portrait (rotated ${vt.rotationDegrees} degrees)`);
     } else if (vt.isPortrait) {
-      parts.push('portrait');
+      parts.push("portrait");
     } else {
-      parts.push('landscape');
+      parts.push("landscape");
     }
 
     if (vt.hasSlowMotionEdits) {
-      parts.push('slow-motion edit list');
+      parts.push("slow-motion edit list");
     }
   } else {
-    parts.push('No video track');
+    parts.push("No video track");
   }
 
   const at = meta.audioTrack;
   if (at) {
-    const chStr = at.channelCount === 2 ? 'stereo' : at.channelCount === 1 ? 'mono' : `${at.channelCount}ch`;
+    const chStr =
+      at.channelCount === 2
+        ? "stereo"
+        : at.channelCount === 1
+          ? "mono"
+          : `${at.channelCount}ch`;
     parts.push(`AAC ${chStr}`);
   } else {
-    parts.push('no audio');
+    parts.push("no audio");
   }
 
   if (meta.creationTime) {
-    parts.push(`created ${meta.creationTime.toISOString().split('T')[0]}`);
+    parts.push(`created ${meta.creationTime.toISOString().split("T")[0]}`);
   }
 
   if (meta.hasLocation) {
-    parts.push('has location');
+    parts.push("has location");
   }
 
-  parts.push(meta.faststart ? 'faststart (moov at start)' : 'moov at end');
+  parts.push(meta.faststart ? "faststart (moov at start)" : "moov at end");
 
-  return parts.join(', ');
+  return parts.join(", ");
 }
 
 /**
  * Standalone CLI entry point for testing parser against any video file
  */
-if (process.argv[1]?.endsWith('mp4_box_parser.ts')) {
+if (process.argv[1]?.endsWith("mp4_box_parser.ts")) {
   const targetFile = process.argv[2];
   if (!targetFile) {
-    console.error('Usage: npx tsx scripts/mp4_box_parser.ts <file.mov|file.mp4>');
+    console.error(
+      "Usage: npx tsx scripts/mp4_box_parser.ts <file.mov|file.mp4>",
+    );
     process.exit(1);
   }
   const parser = new Mp4BoxParser(targetFile);
   try {
     const meta = parser.parse();
-    console.log('\n--- MP4 Box Parser Analysis ---');
+    console.log("\n--- MP4 Box Parser Analysis ---");
     console.log(formatSourceAnalysis(meta));
-    console.log('\nDetailed Metadata:', JSON.stringify(meta, null, 2));
+    console.log("\nDetailed Metadata:", JSON.stringify(meta, null, 2));
   } finally {
     parser.close();
   }

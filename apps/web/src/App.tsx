@@ -1049,7 +1049,11 @@ export const App: React.FC = () => {
           items,
           currentFolderId,
         ).files.map((f) => f.name);
-        uploadManager.enqueueFiles(fileArray, currentFolderId, existingInFolder);
+        uploadManager.enqueueFiles(
+          fileArray,
+          currentFolderId,
+          existingInFolder,
+        );
       }
     }
   };

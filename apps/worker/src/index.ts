@@ -287,7 +287,10 @@ app.post("/api/chunks", async (c) => {
     tgResult = await tg.sendDocument(chunkBytes, randomFileName);
   } catch (err: any) {
     return c.json(
-      { ok: false, error: tg.sanitize(err.message || "Failed to upload chunk to Telegram") },
+      {
+        ok: false,
+        error: tg.sanitize(err.message || "Failed to upload chunk to Telegram"),
+      },
       502,
     );
   }
@@ -579,9 +582,9 @@ app.post("/api/items", async (c) => {
 
       if (body.uploadId) {
         statements.push(
-          c.env.DB.prepare("DELETE FROM pending_chunks WHERE upload_id = ?").bind(
-            body.uploadId,
-          ),
+          c.env.DB.prepare(
+            "DELETE FROM pending_chunks WHERE upload_id = ?",
+          ).bind(body.uploadId),
         );
       }
 
@@ -600,7 +603,13 @@ app.post("/api/items", async (c) => {
     }
   }
 
-  return c.json({ ok: false, error: "Failed to allocate unique sequence after max retries" }, 500);
+  return c.json(
+    {
+      ok: false,
+      error: "Failed to allocate unique sequence after max retries",
+    },
+    500,
+  );
 });
 
 app.put("/api/items/:id", async (c) => {

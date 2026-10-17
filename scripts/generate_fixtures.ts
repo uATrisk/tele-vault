@@ -13,18 +13,23 @@
  * Verifies every generated fixture using Mp4BoxParser and ffprobe.
  */
 
-import * as child_process from 'node:child_process';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { Mp4BoxParser, formatSourceAnalysis } from './mp4_box_parser';
+import * as child_process from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { Mp4BoxParser, formatSourceAnalysis } from "./mp4_box_parser";
 
-const FIXTURES_DIR = path.resolve(process.cwd(), 'fixtures/video');
+const FIXTURES_DIR = path.resolve(process.cwd(), "fixtures/video");
 
 function execCmd(cmd: string): string {
   try {
-    return child_process.execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return child_process.execSync(cmd, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (err: any) {
-    throw new Error(`Command failed: ${cmd}\nError: ${err.stderr || err.message}`);
+    throw new Error(
+      `Command failed: ${cmd}\nError: ${err.stderr || err.message}`,
+    );
   }
 }
 
@@ -32,8 +37,13 @@ function execCmd(cmd: string): string {
  * Creates a PNG arrow overlay to embed in the test patterns.
  * Arrow points toward the top of the upright viewing orientation.
  */
-function createArrowOverlay(outputPath: string, width = 600, height = 600, pointUpright = true) {
-  const ppmPath = outputPath.replace(/\.png$/, '.ppm');
+function createArrowOverlay(
+  outputPath: string,
+  width = 600,
+  height = 600,
+  pointUpright = true,
+) {
+  const ppmPath = outputPath.replace(/\.png$/, ".ppm");
   const header = Buffer.from(`P6\n${width} ${height}\n255\n`);
   const pixels = Buffer.alloc(width * height * 3, 0); // black background
 
@@ -47,13 +57,21 @@ function createArrowOverlay(outputPath: string, width = 600, height = 600, point
 
       if (pointUpright) {
         // Arrow pointing UP
-        const inShaft = Math.abs(x - centerX) <= 25 && y >= centerY - 50 && y <= height - 80;
-        const inHead = y >= 60 && y <= centerY - 50 && Math.abs(x - centerX) <= (y - 60) * 1.2;
+        const inShaft =
+          Math.abs(x - centerX) <= 25 && y >= centerY - 50 && y <= height - 80;
+        const inHead =
+          y >= 60 &&
+          y <= centerY - 50 &&
+          Math.abs(x - centerX) <= (y - 60) * 1.2;
         inShape = inShaft || inHead;
       } else {
         // Arrow pointing LEFT (so when rotated 90 deg clockwise, points UP)
-        const inShaft = Math.abs(y - centerY) <= 25 && x >= centerX - 50 && x <= width - 80;
-        const inHead = x >= 60 && x <= centerX - 50 && Math.abs(y - centerY) <= (x - 60) * 1.2;
+        const inShaft =
+          Math.abs(y - centerY) <= 25 && x >= centerX - 50 && x <= width - 80;
+        const inHead =
+          x >= 60 &&
+          x <= centerX - 50 &&
+          Math.abs(y - centerY) <= (x - 60) * 1.2;
         inShape = inShaft || inHead;
       }
 
@@ -68,7 +86,7 @@ function createArrowOverlay(outputPath: string, width = 600, height = 600, point
   fs.writeFileSync(ppmPath, Buffer.concat([header, pixels]));
   // Convert ppm to transparent png using ffmpeg
   execCmd(
-    `ffmpeg -y -i "${ppmPath}" -vf "colorkey=0x000000:0.1:0.1" -update 1 "${outputPath}"`
+    `ffmpeg -y -i "${ppmPath}" -vf "colorkey=0x000000:0.1:0.1" -update 1 "${outputPath}"`,
   );
   if (fs.existsSync(ppmPath)) fs.unlinkSync(ppmPath);
 }
@@ -78,7 +96,7 @@ function createArrowOverlay(outputPath: string, width = 600, height = 600, point
  */
 function patchRotationMatrix90(movPath: string, codedHeight = 2160) {
   const buf = fs.readFileSync(movPath);
-  const tkhdIdx = buf.indexOf(Buffer.from('tkhd'));
+  const tkhdIdx = buf.indexOf(Buffer.from("tkhd"));
   if (tkhdIdx === -1) {
     throw new Error(`tkhd atom not found in ${movPath}`);
   }
@@ -107,15 +125,15 @@ function patchRotationMatrix90(movPath: string, codedHeight = 2160) {
  */
 function injectDolbyVision84(movPath: string) {
   const buf = fs.readFileSync(movPath);
-  const stsdIdx = buf.indexOf(Buffer.from('stsd'));
+  const stsdIdx = buf.indexOf(Buffer.from("stsd"));
   if (stsdIdx === -1) {
     throw new Error(`stsd atom not found in ${movPath}`);
   }
 
   // Find sample entry ('hvc1' or 'hev1')
-  let sampleEntryIdx = buf.indexOf(Buffer.from('hvc1'), stsdIdx);
+  let sampleEntryIdx = buf.indexOf(Buffer.from("hvc1"), stsdIdx);
   if (sampleEntryIdx === -1) {
-    sampleEntryIdx = buf.indexOf(Buffer.from('hev1'), stsdIdx);
+    sampleEntryIdx = buf.indexOf(Buffer.from("hev1"), stsdIdx);
   }
   if (sampleEntryIdx === -1) {
     throw new Error(`Visual sample entry (hvc1/hev1) not found in ${movPath}`);
@@ -125,7 +143,7 @@ function injectDolbyVision84(movPath: string) {
   // size(4) + type(4) + ver_major(1) + ver_minor(1) + prof_level(2) + flags(1) + compat(1) + reserved(10)
   const dvcC = Buffer.alloc(24);
   dvcC.writeUInt32BE(24, 0);
-  dvcC.write('dvcC', 4, 'ascii');
+  dvcC.write("dvcC", 4, "ascii");
   dvcC[8] = 1; // major version
   dvcC[9] = 0; // minor version
   // Profile 8 (7 bits) + Level 7 (6 bits) + rpu_present(1) + el_present(0) + bl_present(1)
@@ -169,12 +187,12 @@ function injectDolbyVision84(movPath: string) {
     }
   };
 
-  adjustBoxSize('stsd');
-  adjustBoxSize('stbl');
-  adjustBoxSize('minf');
-  adjustBoxSize('mdia');
-  adjustBoxSize('trak');
-  adjustBoxSize('moov');
+  adjustBoxSize("stsd");
+  adjustBoxSize("stbl");
+  adjustBoxSize("minf");
+  adjustBoxSize("mdia");
+  adjustBoxSize("trak");
+  adjustBoxSize("moov");
 
   fs.writeFileSync(movPath, newBuf);
 }
@@ -182,15 +200,15 @@ function injectDolbyVision84(movPath: string) {
 /**
  * Ensures a valid nclx colr box exists with BT.2020 / HLG or PQ.
  */
-function patchColrNclx(movPath: string, transferType: 'HLG' | 'PQ' = 'HLG') {
+function patchColrNclx(movPath: string, transferType: "HLG" | "PQ" = "HLG") {
   const buf = fs.readFileSync(movPath);
-  const colrIdx = buf.indexOf(Buffer.from('colr'));
+  const colrIdx = buf.indexOf(Buffer.from("colr"));
   if (colrIdx !== -1) {
     // If colr exists, patch its payload to nclx
     const payloadOff = colrIdx + 4;
-    buf.write('nclx', payloadOff, 'ascii');
+    buf.write("nclx", payloadOff, "ascii");
     buf.writeUInt16BE(9, payloadOff + 4); // primaries: BT.2020
-    buf.writeUInt16BE(transferType === 'HLG' ? 16 : 14, payloadOff + 6); // transfer: HLG (16) or PQ (14)
+    buf.writeUInt16BE(transferType === "HLG" ? 16 : 14, payloadOff + 6); // transfer: HLG (16) or PQ (14)
     buf.writeUInt16BE(9, payloadOff + 8); // matrix: BT.2020
     buf.writeUInt8(0, payloadOff + 10); // limited range
     fs.writeFileSync(movPath, buf);
@@ -203,7 +221,7 @@ function patchColrNclx(movPath: string, transferType: 'HLG' | 'PQ' = 'HLG') {
  */
 function injectSlowMotionEditList(movPath: string, durationSec = 3.0) {
   const buf = fs.readFileSync(movPath);
-  const trakIdx = buf.indexOf(Buffer.from('trak'));
+  const trakIdx = buf.indexOf(Buffer.from("trak"));
   if (trakIdx === -1) return;
 
   // Build edts atom with elst
@@ -239,15 +257,16 @@ function injectSlowMotionEditList(movPath: string, durationSec = 3.0) {
   const edtsSize = 8 + elstSize;
   const edtsBox = Buffer.alloc(edtsSize);
   edtsBox.writeUInt32BE(edtsSize, 0);
-  edtsBox.write('edts', 4, 'ascii');
+  edtsBox.write("edts", 4, "ascii");
   edtsBox.writeUInt32BE(elstSize, 8);
-  edtsBox.write('elst', 12, 'ascii');
+  edtsBox.write("elst", 12, "ascii");
   elstPayload.copy(edtsBox, 16);
 
   // If edts already exists in this trak, replace it; otherwise insert after tkhd
-  const edtsIdx = buf.indexOf(Buffer.from('edts'), trakIdx);
-  const nextTrakIdx = buf.indexOf(Buffer.from('trak'), trakIdx + 4);
-  const hasExistingEdts = edtsIdx !== -1 && (nextTrakIdx === -1 || edtsIdx < nextTrakIdx);
+  const edtsIdx = buf.indexOf(Buffer.from("edts"), trakIdx);
+  const nextTrakIdx = buf.indexOf(Buffer.from("trak"), trakIdx + 4);
+  const hasExistingEdts =
+    edtsIdx !== -1 && (nextTrakIdx === -1 || edtsIdx < nextTrakIdx);
 
   let newBuf: Buffer;
   let sizeDelta: number;
@@ -262,7 +281,7 @@ function injectSlowMotionEditList(movPath: string, durationSec = 3.0) {
       buf.subarray(existingEdtsStart + existingEdtsSize),
     ]);
   } else {
-    const tkhdIdx = buf.indexOf(Buffer.from('tkhd'), trakIdx);
+    const tkhdIdx = buf.indexOf(Buffer.from("tkhd"), trakIdx);
     const tkhdSize = buf.readUInt32BE(tkhdIdx - 4);
     const insertPos = tkhdIdx - 4 + tkhdSize;
     sizeDelta = edtsSize;
@@ -277,7 +296,7 @@ function injectSlowMotionEditList(movPath: string, durationSec = 3.0) {
   const trakSize = buf.readUInt32BE(trakIdx - 4);
   newBuf.writeUInt32BE(trakSize + sizeDelta, trakIdx - 4);
 
-  const moovIdx = newBuf.indexOf(Buffer.from('moov'));
+  const moovIdx = newBuf.indexOf(Buffer.from("moov"));
   if (moovIdx !== -1) {
     const moovSize = newBuf.readUInt32BE(moovIdx - 4);
     newBuf.writeUInt32BE(moovSize + sizeDelta, moovIdx - 4);
@@ -286,7 +305,9 @@ function injectSlowMotionEditList(movPath: string, durationSec = 3.0) {
   fs.writeFileSync(movPath, newBuf);
 }
 
-export async function generateAllFixtures(options: { buildBig?: boolean } = {}) {
+export async function generateAllFixtures(
+  options: { buildBig?: boolean } = {},
+) {
   console.log(`\n======================================================`);
   console.log(`  TeleVault Synthetic iPhone Video Fixtures Generator  `);
   console.log(`======================================================\n`);
@@ -296,8 +317,11 @@ export async function generateAllFixtures(options: { buildBig?: boolean } = {}) 
     fs.mkdirSync(FIXTURES_DIR, { recursive: true });
   }
 
-  const arrowOverlayPath = path.join(FIXTURES_DIR, 'arrow_overlay.png');
-  const arrowRotatedOverlayPath = path.join(FIXTURES_DIR, 'arrow_rotated_overlay.png');
+  const arrowOverlayPath = path.join(FIXTURES_DIR, "arrow_overlay.png");
+  const arrowRotatedOverlayPath = path.join(
+    FIXTURES_DIR,
+    "arrow_rotated_overlay.png",
+  );
 
   console.log(`\n[1/7] Creating test pattern overlays...`);
   createArrowOverlay(arrowOverlayPath, 600, 600, true);
@@ -305,8 +329,10 @@ export async function generateAllFixtures(options: { buildBig?: boolean } = {}) 
   console.log(`✓ Generated arrow overlays.`);
 
   // Fixture A: 4K30 HEVC Main10 HLG BT.2020 Portrait (rotated 90)
-  const fixtureAPath = path.join(FIXTURES_DIR, '4k30_hevc_hlg_portrait.mov');
-  console.log(`\n[2/7] Generating Fixture A: 4K30 HEVC Main10 HLG Portrait (rotated 90)...`);
+  const fixtureAPath = path.join(FIXTURES_DIR, "4k30_hevc_hlg_portrait.mov");
+  console.log(
+    `\n[2/7] Generating Fixture A: 4K30 HEVC Main10 HLG Portrait (rotated 90)...`,
+  );
   execCmd(
     `ffmpeg -y -f lavfi -i "testsrc2=s=3840x2160:r=30:d=3" -i "${arrowRotatedOverlayPath}" -f lavfi -i "sine=f=1000:d=3" ` +
       `-filter_complex "[0:v][1:v]overlay=x=(W-w)/2:y=(H-h)/2[v]" ` +
@@ -321,21 +347,21 @@ export async function generateAllFixtures(options: { buildBig?: boolean } = {}) 
       `-metadata "com.apple.quicktime.make=Apple" ` +
       `-metadata "com.apple.quicktime.model=iPhone 16 Pro" ` +
       `-metadata "com.apple.quicktime.software=18.0" ` +
-      `"${fixtureAPath}"`
+      `"${fixtureAPath}"`,
   );
   patchRotationMatrix90(fixtureAPath, 2160);
-  patchColrNclx(fixtureAPath, 'HLG');
+  patchColrNclx(fixtureAPath, "HLG");
   console.log(`✓ Fixture A created & rotation matrix patched.`);
 
   // Fixture B: 4K30 Dolby Vision Profile 8.4
-  const fixtureBPath = path.join(FIXTURES_DIR, '4k30_dovi_84.mov');
+  const fixtureBPath = path.join(FIXTURES_DIR, "4k30_dovi_84.mov");
   console.log(`\n[3/7] Generating Fixture B: 4K30 Dolby Vision Profile 8.4...`);
   fs.copyFileSync(fixtureAPath, fixtureBPath);
   injectDolbyVision84(fixtureBPath);
   console.log(`✓ Fixture B created & Dolby Vision dvcC profile 8.4 injected.`);
 
   // Fixture C: 1080p H.264 SDR Landscape Variable Frame Rate (VFR)
-  const fixtureCPath = path.join(FIXTURES_DIR, '1080p_vfr_sdr.mp4');
+  const fixtureCPath = path.join(FIXTURES_DIR, "1080p_vfr_sdr.mp4");
   console.log(`\n[4/7] Generating Fixture C: 1080p H.264 SDR Landscape VFR...`);
   execCmd(
     `ffmpeg -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=3" -i "${arrowOverlayPath}" -f lavfi -i "sine=f=1000:d=3" ` +
@@ -343,12 +369,12 @@ export async function generateAllFixtures(options: { buildBig?: boolean } = {}) 
       `-map "[v]" -map 2:a ` +
       `-c:v h264_videotoolbox -pix_fmt yuv420p ` +
       `-c:a aac -ac 2 -ar 44100 ` +
-      `"${fixtureCPath}"`
+      `"${fixtureCPath}"`,
   );
   console.log(`✓ Fixture C created.`);
 
   // Fixture D: 1080p HDR10 (PQ) 10-bit
-  const fixtureDPath = path.join(FIXTURES_DIR, '1080p_hdr10_pq.mp4');
+  const fixtureDPath = path.join(FIXTURES_DIR, "1080p_hdr10_pq.mp4");
   console.log(`\n[5/7] Generating Fixture D: 1080p HDR10 (PQ) 10-bit...`);
   execCmd(
     `ffmpeg -y -f lavfi -i "testsrc2=s=1920x1080:r=30:d=3" -i "${arrowOverlayPath}" -f lavfi -i "sine=f=1000:d=3" ` +
@@ -359,65 +385,72 @@ export async function generateAllFixtures(options: { buildBig?: boolean } = {}) 
       `-bsf:v "hevc_metadata=colour_primaries=9:transfer_characteristics=14:matrix_coefficients=9" ` +
       `-movflags "write_colr" ` +
       `-c:a aac -ac 2 -ar 48000 ` +
-      `"${fixtureDPath}"`
+      `"${fixtureDPath}"`,
   );
-  patchColrNclx(fixtureDPath, 'PQ');
+  patchColrNclx(fixtureDPath, "PQ");
   console.log(`✓ Fixture D created.`);
 
   // Fixture E: 240 fps Slow-Motion Clip with Edit List
-  const fixtureEPath = path.join(FIXTURES_DIR, '1080p_240fps_slowmo.mov');
-  console.log(`\n[6/7] Generating Fixture E: 240 fps Slow-Motion with Edit List...`);
+  const fixtureEPath = path.join(FIXTURES_DIR, "1080p_240fps_slowmo.mov");
+  console.log(
+    `\n[6/7] Generating Fixture E: 240 fps Slow-Motion with Edit List...`,
+  );
   execCmd(
     `ffmpeg -y -f lavfi -i "testsrc2=s=1920x1080:r=240:d=3" -i "${arrowOverlayPath}" -f lavfi -i "sine=f=1000:d=3" ` +
       `-filter_complex "[0:v][1:v]overlay=x=(W-w)/2:y=(H-h)/2[v]" ` +
       `-map "[v]" -map 2:a ` +
       `-c:v hevc_videotoolbox -profile:v main -pix_fmt yuv420p -tag:v hvc1 ` +
       `-c:a aac -ac 2 -ar 48000 ` +
-      `"${fixtureEPath}"`
+      `"${fixtureEPath}"`,
   );
   injectSlowMotionEditList(fixtureEPath, 3.0);
   console.log(`✓ Fixture E created & slow-motion edit list injected.`);
 
   // Fixture F: Edge Cases
-  console.log(`\n[7/7] Generating Fixture F Edge Cases (no audio, 1s short, odd dimensions)...`);
-  const fixtureFNoAudio = path.join(FIXTURES_DIR, 'no_audio.mp4');
+  console.log(
+    `\n[7/7] Generating Fixture F Edge Cases (no audio, 1s short, odd dimensions)...`,
+  );
+  const fixtureFNoAudio = path.join(FIXTURES_DIR, "no_audio.mp4");
   execCmd(
-    `ffmpeg -y -f lavfi -i "testsrc2=s=640x360:r=30:d=2" -c:v h264_videotoolbox -an "${fixtureFNoAudio}"`
+    `ffmpeg -y -f lavfi -i "testsrc2=s=640x360:r=30:d=2" -c:v h264_videotoolbox -an "${fixtureFNoAudio}"`,
   );
 
-  const fixtureFShort = path.join(FIXTURES_DIR, '1sec_short.mp4');
+  const fixtureFShort = path.join(FIXTURES_DIR, "1sec_short.mp4");
   execCmd(
-    `ffmpeg -y -f lavfi -i "testsrc2=s=640x360:r=30:d=1" -f lavfi -i "sine=f=1000:d=1" -c:v h264_videotoolbox -c:a aac "${fixtureFShort}"`
+    `ffmpeg -y -f lavfi -i "testsrc2=s=640x360:r=30:d=1" -f lavfi -i "sine=f=1000:d=1" -c:v h264_videotoolbox -c:a aac "${fixtureFShort}"`,
   );
 
-  const fixtureFOdd = path.join(FIXTURES_DIR, 'odd_dimensions.mp4');
+  const fixtureFOdd = path.join(FIXTURES_DIR, "odd_dimensions.mp4");
   execCmd(
-    `ffmpeg -y -f lavfi -i "testsrc2=s=723x481:r=30:d=2" -f lavfi -i "sine=f=1000:d=2" -c:v h264_videotoolbox -c:a aac "${fixtureFOdd}"`
+    `ffmpeg -y -f lavfi -i "testsrc2=s=723x481:r=30:d=2" -f lavfi -i "sine=f=1000:d=2" -c:v h264_videotoolbox -c:a aac "${fixtureFOdd}"`,
   );
   console.log(`✓ Edge cases created.`);
 
   // Optional: 5 GB 4K HLG fixture
   if (options.buildBig) {
     console.log(`\n[Optional] Generating ~5 GB 4K HLG fixture (140 Mbps)...`);
-    const seedPath = path.join(FIXTURES_DIR, 'seed_30s_140mbps.mov');
-    const bigPath = path.join(FIXTURES_DIR, '5gb_4k_hlg.mov');
+    const seedPath = path.join(FIXTURES_DIR, "seed_30s_140mbps.mov");
+    const bigPath = path.join(FIXTURES_DIR, "5gb_4k_hlg.mov");
 
     execCmd(
       `ffmpeg -y -f lavfi -i "testsrc2=s=3840x2160:r=30:d=30" -f lavfi -i "sine=f=1000:d=30" ` +
         `-c:v hevc_videotoolbox -profile:v main10 -pix_fmt p010le -b:v 140M -maxrate 150M ` +
         `-color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc ` +
-        `-c:a aac -ac 2 "${seedPath}"`
+        `-c:a aac -ac 2 "${seedPath}"`,
     );
 
     // Stream loop 9 times (30s x 10 = 300s = 5 minutes at ~140 Mbps = ~5.2 GB)
     execCmd(`ffmpeg -y -stream_loop 9 -i "${seedPath}" -c copy "${bigPath}"`);
     if (fs.existsSync(seedPath)) fs.unlinkSync(seedPath);
-    console.log(`✓ Created ~5 GB fixture at ${bigPath} (${(fs.statSync(bigPath).size / 1e9).toFixed(2)} GB).`);
+    console.log(
+      `✓ Created ~5 GB fixture at ${bigPath} (${(fs.statSync(bigPath).size / 1e9).toFixed(2)} GB).`,
+    );
   }
 
   // Clean temp overlays
   if (fs.existsSync(arrowOverlayPath)) fs.unlinkSync(arrowOverlayPath);
-  if (fs.existsSync(arrowRotatedOverlayPath)) fs.unlinkSync(arrowRotatedOverlayPath);
+  if (fs.existsSync(arrowRotatedOverlayPath))
+    fs.unlinkSync(arrowRotatedOverlayPath);
 
   // Verification Suite
   console.log(`\n======================================================`);
@@ -440,21 +473,28 @@ export async function generateAllFixtures(options: { buildBig?: boolean } = {}) 
     try {
       const meta = parser.parse();
       const baseName = path.basename(f);
-      console.log(`[PASS] ${baseName.padEnd(30)} -> ${formatSourceAnalysis(meta)}`);
+      console.log(
+        `[PASS] ${baseName.padEnd(30)} -> ${formatSourceAnalysis(meta)}`,
+      );
     } finally {
       parser.close();
     }
   }
 
-  console.log(`\n> [!NOTE] Synthetic clips verify container parsing, codecs, bit depths, rotation`);
-  console.log(`> matrices, colorimetry boxes, and stream pipelines. Real iPhone video proof`);
+  console.log(
+    `\n> [!NOTE] Synthetic clips verify container parsing, codecs, bit depths, rotation`,
+  );
+  console.log(
+    `> matrices, colorimetry boxes, and stream pipelines. Real iPhone video proof`,
+  );
   console.log(`> can be executed with 'npm run prove-video -- <file>'.\n`);
 }
 
-if (process.argv[1]?.endsWith('generate_fixtures.ts')) {
-  const buildBig = process.argv.includes('--big') || process.argv.includes('--all');
+if (process.argv[1]?.endsWith("generate_fixtures.ts")) {
+  const buildBig =
+    process.argv.includes("--big") || process.argv.includes("--all");
   generateAllFixtures({ buildBig }).catch((err) => {
-    console.error('Fixture generation failed:', err);
+    console.error("Fixture generation failed:", err);
     process.exit(1);
   });
 }

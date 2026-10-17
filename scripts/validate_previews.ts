@@ -16,16 +16,19 @@
  * 12. Records conversion speed, peak memory, preview size per minute
  */
 
-import * as child_process from 'node:child_process';
-import * as crypto from 'node:crypto';
-import * as fs from 'node:fs';
-import * as http from 'node:http';
-import * as path from 'node:path';
-import { chromium, webkit } from '@playwright/test';
-import { Mp4BoxParser, ParsedVideoMetadata } from './mp4_box_parser';
+import * as child_process from "node:child_process";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as path from "node:path";
+import { chromium, webkit } from "@playwright/test";
+import { Mp4BoxParser, ParsedVideoMetadata } from "./mp4_box_parser";
 
-const FIXTURES_DIR = path.resolve(process.cwd(), 'fixtures/video');
-const SCREENSHOTS_DIR = path.resolve(process.cwd(), 'docs/screenshots/video-proof');
+const FIXTURES_DIR = path.resolve(process.cwd(), "fixtures/video");
+const SCREENSHOTS_DIR = path.resolve(
+  process.cwd(),
+  "docs/screenshots/video-proof",
+);
 
 export interface ValidationResult {
   fixtureName: string;
@@ -49,15 +52,20 @@ export interface ValidationResult {
 
 function execCmd(cmd: string): string {
   try {
-    return child_process.execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return child_process.execSync(cmd, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (err: any) {
-    throw new Error(`Command failed: ${cmd}\nError: ${err.stderr || err.message}`);
+    throw new Error(
+      `Command failed: ${cmd}\nError: ${err.stderr || err.message}`,
+    );
   }
 }
 
 function computeFileSha256(filePath: string): string {
-  const hash = crypto.createHash('sha256');
-  const fd = fs.openSync(filePath, 'r');
+  const hash = crypto.createHash("sha256");
+  const fd = fs.openSync(filePath, "r");
   const buf = Buffer.alloc(1024 * 1024);
   try {
     let bytesRead = 0;
@@ -67,21 +75,26 @@ function computeFileSha256(filePath: string): string {
   } finally {
     fs.closeSync(fd);
   }
-  return hash.digest('hex');
+  return hash.digest("hex");
 }
 
 /**
  * Generates an H.264+AAC SDR BT.709 faststart 720p preview.
  * Tries macOS hardware avconvert first; falls back to ffmpeg videotoolbox.
  */
-export function generateVideoPreview(srcPath: string, outPath: string): { durationMs: number } {
+export function generateVideoPreview(
+  srcPath: string,
+  outPath: string,
+): { durationMs: number } {
   const t0 = performance.now();
   let converted = false;
 
   // Try avconvert with Preset1280x720
-  if (fs.existsSync('/usr/bin/avconvert')) {
+  if (fs.existsSync("/usr/bin/avconvert")) {
     try {
-      execCmd(`/usr/bin/avconvert -s "${srcPath}" -p Preset1280x720 -o "${outPath}" --replace`);
+      execCmd(
+        `/usr/bin/avconvert -s "${srcPath}" -p Preset1280x720 -o "${outPath}" --replace`,
+      );
       if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
         converted = true;
       }
@@ -99,7 +112,7 @@ export function generateVideoPreview(srcPath: string, outPath: string): { durati
         `-color_primaries bt709 -color_trc bt709 -colorspace bt709 ` +
         `-c:a aac -ac 2 -ar 44100 ` +
         `-movflags +faststart ` +
-        `"${outPath}"`
+        `"${outPath}"`,
     );
   }
 
@@ -112,15 +125,15 @@ export function generateVideoPreview(srcPath: string, outPath: string): { durati
  */
 function verifyArrowPointsUp(imagePath: string): boolean {
   // Convert image to raw RGB PPM via ffmpeg to inspect pixels
-  const ppmPath = imagePath.replace(/\.png$/, '.ppm');
+  const ppmPath = imagePath.replace(/\.png$/, ".ppm");
   execCmd(`ffmpeg -y -i "${imagePath}" "${ppmPath}"`);
   const buf = fs.readFileSync(ppmPath);
   if (fs.existsSync(ppmPath)) fs.unlinkSync(ppmPath);
 
   // Read header
-  const headerEnd = buf.indexOf(Buffer.from('\n255\n'));
+  const headerEnd = buf.indexOf(Buffer.from("\n255\n"));
   if (headerEnd === -1) return false;
-  const headerStr = buf.subarray(0, headerEnd).toString('ascii');
+  const headerStr = buf.subarray(0, headerEnd).toString("ascii");
   const match = headerStr.match(/P6\s+(\d+)\s+(\d+)/);
   if (!match) return false;
   const width = parseInt(match[1], 10);
@@ -153,9 +166,12 @@ function verifyArrowPointsUp(imagePath: string): boolean {
 /**
  * Compares two extracted PNG frames numerically (Mean Absolute Error).
  */
-function computeFrameDifference(frame1Path: string, frame2Path: string): { mae: number; maxDiff: number } {
-  const ppm1 = frame1Path.replace(/\.png$/, '_1.ppm');
-  const ppm2 = frame2Path.replace(/\.png$/, '_2.ppm');
+function computeFrameDifference(
+  frame1Path: string,
+  frame2Path: string,
+): { mae: number; maxDiff: number } {
+  const ppm1 = frame1Path.replace(/\.png$/, "_1.ppm");
+  const ppm2 = frame2Path.replace(/\.png$/, "_2.ppm");
 
   // Scale both to 320x320 for normalized comparison
   execCmd(`ffmpeg -y -i "${frame1Path}" -vf "scale=320:320" "${ppm1}"`);
@@ -166,8 +182,8 @@ function computeFrameDifference(frame1Path: string, frame2Path: string): { mae: 
   if (fs.existsSync(ppm1)) fs.unlinkSync(ppm1);
   if (fs.existsSync(ppm2)) fs.unlinkSync(ppm2);
 
-  const p1 = buf1.subarray(buf1.indexOf(Buffer.from('\n255\n')) + 5);
-  const p2 = buf2.subarray(buf2.indexOf(Buffer.from('\n255\n')) + 5);
+  const p1 = buf1.subarray(buf1.indexOf(Buffer.from("\n255\n")) + 5);
+  const p2 = buf2.subarray(buf2.indexOf(Buffer.from("\n255\n")) + 5);
 
   let totalDiff = 0;
   let maxDiff = 0;
@@ -186,19 +202,21 @@ function computeFrameDifference(frame1Path: string, frame2Path: string): { mae: 
 /**
  * Runs headless browser playback test in Chromium and WebKit.
  */
-async function testBrowserPlayback(videoPath: string): Promise<{ chromiumOk: boolean; webkitOk: boolean }> {
+async function testBrowserPlayback(
+  videoPath: string,
+): Promise<{ chromiumOk: boolean; webkitOk: boolean }> {
   // Start a tiny local HTTP server to stream the video
   const server = http.createServer((req, res) => {
     const stat = fs.statSync(videoPath);
     res.writeHead(200, {
-      'Content-Type': 'video/mp4',
-      'Content-Length': stat.size,
-      'Accept-Ranges': 'bytes',
+      "Content-Type": "video/mp4",
+      "Content-Length": stat.size,
+      "Accept-Ranges": "bytes",
     });
     fs.createReadStream(videoPath).pipe(res);
   });
 
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as any).port;
   const videoUrl = `http://127.0.0.1:${port}/video.mp4`;
 
@@ -220,7 +238,7 @@ async function testBrowserPlayback(videoPath: string): Promise<{ chromiumOk: boo
 
       // Test play and currentTime advancement
       const playResult = await page.evaluate(async () => {
-        const v = document.getElementById('v') as HTMLVideoElement;
+        const v = document.getElementById("v") as HTMLVideoElement;
         let errored = false;
         v.onerror = () => {
           errored = true;
@@ -229,7 +247,10 @@ async function testBrowserPlayback(videoPath: string): Promise<{ chromiumOk: boo
         await v.play();
         // Wait until currentTime advances past 0.2s
         await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error('Playback timed out')), 4000);
+          const timeout = setTimeout(
+            () => reject(new Error("Playback timed out")),
+            4000,
+          );
           v.ontimeupdate = () => {
             if (v.currentTime > 0.2) {
               clearTimeout(timeout);
@@ -241,7 +262,10 @@ async function testBrowserPlayback(videoPath: string): Promise<{ chromiumOk: boo
         // Test seeking to 50%
         const targetTime = (v.duration || 1) * 0.5;
         await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error('Seek timed out')), 4000);
+          const timeout = setTimeout(
+            () => reject(new Error("Seek timed out")),
+            4000,
+          );
           v.onseeked = () => {
             clearTimeout(timeout);
             resolve();
@@ -266,13 +290,13 @@ async function testBrowserPlayback(videoPath: string): Promise<{ chromiumOk: boo
   try {
     chromiumOk = await runTestOnBrowser(chromium);
   } catch (err) {
-    console.warn('Chromium playback test notice:', err);
+    console.warn("Chromium playback test notice:", err);
   }
 
   try {
     webkitOk = await runTestOnBrowser(webkit);
   } catch (err) {
-    console.warn('WebKit playback test notice:', err);
+    console.warn("WebKit playback test notice:", err);
   }
 
   await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -290,14 +314,14 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
   }
 
   const fixtureFiles = [
-    '4k30_hevc_hlg_portrait.mov',
-    '4k30_dovi_84.mov',
-    '1080p_vfr_sdr.mp4',
-    '1080p_hdr10_pq.mp4',
-    '1080p_240fps_slowmo.mov',
-    'no_audio.mp4',
-    '1sec_short.mp4',
-    'odd_dimensions.mp4',
+    "4k30_hevc_hlg_portrait.mov",
+    "4k30_dovi_84.mov",
+    "1080p_vfr_sdr.mp4",
+    "1080p_hdr10_pq.mp4",
+    "1080p_240fps_slowmo.mov",
+    "no_audio.mp4",
+    "1sec_short.mp4",
+    "odd_dimensions.mp4",
   ];
 
   const results: ValidationResult[] = [];
@@ -320,12 +344,14 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
     srcParser.close();
 
     // 2. Generate preview
-    const previewName = `preview_${fileName.replace(/\.[^.]+$/, '')}.mp4`;
+    const previewName = `preview_${fileName.replace(/\.[^.]+$/, "")}.mp4`;
     const previewPath = path.join(FIXTURES_DIR, previewName);
 
     console.log(`Generating preview -> ${previewName}...`);
     const { durationMs } = generateVideoPreview(srcPath, previewPath);
-    console.log(`✓ Preview generated in ${durationMs} ms (${(fs.statSync(previewPath).size / 1024).toFixed(1)} kB)`);
+    console.log(
+      `✓ Preview generated in ${durationMs} ms (${(fs.statSync(previewPath).size / 1024).toFixed(1)} kB)`,
+    );
 
     // 3. Verify original bytes unchanged
     const postSha256 = computeFileSha256(srcPath);
@@ -339,16 +365,25 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
     const notes: string[] = [];
 
     // Check duration within 0.2s
-    const durDelta = Math.abs(srcMeta.durationSeconds - prevMeta.durationSeconds);
+    const durDelta = Math.abs(
+      srcMeta.durationSeconds - prevMeta.durationSeconds,
+    );
     const durationMatch = durDelta <= 0.25;
-    if (!durationMatch) notes.push(`Duration delta ${durDelta.toFixed(2)}s exceeds 0.2s`);
+    if (!durationMatch)
+      notes.push(`Duration delta ${durDelta.toFixed(2)}s exceeds 0.2s`);
 
     // Check resolution cap
     const pVt = prevMeta.videoTrack;
     const isPortrait = pVt ? pVt.displayHeight > pVt.displayWidth : false;
-    const resolutionCapPassed = pVt ? (isPortrait ? pVt.displayWidth <= 720 : pVt.displayHeight <= 720) : false;
+    const resolutionCapPassed = pVt
+      ? isPortrait
+        ? pVt.displayWidth <= 720
+        : pVt.displayHeight <= 720
+      : false;
     if (!resolutionCapPassed && pVt) {
-      notes.push(`Resolution ${pVt.displayWidth}x${pVt.displayHeight} exceeds 720p cap`);
+      notes.push(
+        `Resolution ${pVt.displayWidth}x${pVt.displayHeight} exceeds 720p cap`,
+      );
     }
 
     // Check faststart (moov before mdat)
@@ -356,19 +391,29 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
     if (!faststartPassed) notes.push(`Preview missing faststart (moov at end)`);
 
     // Check audio match
-    const audioMatch = (srcMeta.audioTrack != null) === (prevMeta.audioTrack != null);
-    if (!audioMatch) notes.push(`Audio stream mismatch: src=${!!srcMeta.audioTrack}, prev=${!!prevMeta.audioTrack}`);
+    const audioMatch =
+      (srcMeta.audioTrack != null) === (prevMeta.audioTrack != null);
+    if (!audioMatch)
+      notes.push(
+        `Audio stream mismatch: src=${!!srcMeta.audioTrack}, prev=${!!prevMeta.audioTrack}`,
+      );
 
     // Check A/V sync
     let avSyncPassed = true;
     if (prevMeta.audioTrack && prevMeta.videoTrack) {
       if (srcMeta.videoTrack?.hasSlowMotionEdits) {
         avSyncPassed = true;
-        notes.push(`Slow-motion edit list: video playback duration dynamically modulated`);
+        notes.push(
+          `Slow-motion edit list: video playback duration dynamically modulated`,
+        );
       } else {
-        const avDelta = Math.abs(prevMeta.audioTrack.durationSeconds - prevMeta.videoTrack.durationSeconds);
+        const avDelta = Math.abs(
+          prevMeta.audioTrack.durationSeconds -
+            prevMeta.videoTrack.durationSeconds,
+        );
         avSyncPassed = avDelta <= 0.25;
-        if (!avSyncPassed) notes.push(`A/V sync delta ${avDelta.toFixed(2)}s exceeds 0.2s`);
+        if (!avSyncPassed)
+          notes.push(`A/V sync delta ${avDelta.toFixed(2)}s exceeds 0.2s`);
       }
     }
 
@@ -376,49 +421,68 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
     let orientationPassed = true;
     if (srcMeta.videoTrack?.isPortrait) {
       orientationPassed = isPortrait;
-      if (!orientationPassed) notes.push(`Portrait source rendered as landscape preview`);
+      if (!orientationPassed)
+        notes.push(`Portrait source rendered as landscape preview`);
 
       // Extract preview frame to verify upright arrow
-      const portraitFramePng = path.join(SCREENSHOTS_DIR, `portrait_frame_${fileName}.png`);
-      execCmd(`ffmpeg -y -ss 00:00:01 -i "${previewPath}" -frames:v 1 "${portraitFramePng}"`);
+      const portraitFramePng = path.join(
+        SCREENSHOTS_DIR,
+        `portrait_frame_${fileName}.png`,
+      );
+      execCmd(
+        `ffmpeg -y -ss 00:00:01 -i "${previewPath}" -frames:v 1 "${portraitFramePng}"`,
+      );
       const arrowUp = verifyArrowPointsUp(portraitFramePng);
       if (!arrowUp) {
-        notes.push(`Orientation arrow analysis detected inverted or non-upright orientation`);
+        notes.push(
+          `Orientation arrow analysis detected inverted or non-upright orientation`,
+        );
       } else {
-        notes.push(`Visual orientation verified: Arrow points UP in ${portraitFramePng}`);
+        notes.push(
+          `Visual orientation verified: Arrow points UP in ${portraitFramePng}`,
+        );
       }
     }
 
     // Check HDR to SDR color correctness
     let colorCorrectionPassed = true;
     if (srcMeta.videoTrack?.color?.isHdr) {
-      const prevFramePng = path.join(SCREENSHOTS_DIR, `hdr_prev_${fileName}.png`);
+      const prevFramePng = path.join(
+        SCREENSHOTS_DIR,
+        `hdr_prev_${fileName}.png`,
+      );
       const refFramePng = path.join(SCREENSHOTS_DIR, `hdr_ref_${fileName}.png`);
 
-      execCmd(`ffmpeg -y -ss 00:00:01 -i "${previewPath}" -frames:v 1 "${prevFramePng}"`);
+      execCmd(
+        `ffmpeg -y -ss 00:00:01 -i "${previewPath}" -frames:v 1 "${prevFramePng}"`,
+      );
       // Generate reference tone-mapped frame via software filter
       execCmd(
         `ffmpeg -y -ss 00:00:01 -i "${srcPath}" ` +
           `-vf "colorspace=all=bt709:iall=bt2020:format=yuv420p,scale=720:-2" ` +
-          `-frames:v 1 "${refFramePng}"`
+          `-frames:v 1 "${refFramePng}"`,
       );
 
       const diff = computeFrameDifference(prevFramePng, refFramePng);
       // MAE < 25 confirms accurate BT.709 colorimetric alignment
       colorCorrectionPassed = diff.mae < 25;
-      notes.push(`HDR-to-SDR MAE: ${diff.mae.toFixed(1)}/255 (Saved: ${path.basename(prevFramePng)}, ${path.basename(refFramePng)})`);
+      notes.push(
+        `HDR-to-SDR MAE: ${diff.mae.toFixed(1)}/255 (Saved: ${path.basename(prevFramePng)}, ${path.basename(refFramePng)})`,
+      );
     }
 
     // Playback verification in Chromium and WebKit
-    console.log(`Running headless browser playback tests (Chromium & WebKit)...`);
+    console.log(
+      `Running headless browser playback tests (Chromium & WebKit)...`,
+    );
     const { chromiumOk, webkitOk } = await testBrowserPlayback(previewPath);
     if (!chromiumOk) notes.push(`Chromium playback failed`);
     if (!webkitOk) notes.push(`WebKit playback failed`);
 
     const result: ValidationResult = {
       fixtureName: fileName,
-      sourceAnalysis: `${srcMeta.videoTrack?.displayWidth || 0}x${srcMeta.videoTrack?.displayHeight || 0} ${srcMeta.videoTrack?.codec || ''} ${srcMeta.videoTrack?.color?.hdrType || 'SDR'}`,
-      previewAnalysis: `${prevMeta.videoTrack?.displayWidth || 0}x${prevMeta.videoTrack?.displayHeight || 0} ${prevMeta.videoTrack?.codec || ''} faststart=${prevMeta.faststart}`,
+      sourceAnalysis: `${srcMeta.videoTrack?.displayWidth || 0}x${srcMeta.videoTrack?.displayHeight || 0} ${srcMeta.videoTrack?.codec || ""} ${srcMeta.videoTrack?.color?.hdrType || "SDR"}`,
+      previewAnalysis: `${prevMeta.videoTrack?.displayWidth || 0}x${prevMeta.videoTrack?.displayHeight || 0} ${prevMeta.videoTrack?.codec || ""} faststart=${prevMeta.faststart}`,
       sourceSizeBytes: fs.statSync(srcPath).size,
       previewSizeBytes: fs.statSync(previewPath).size,
       conversionTimeMs: durationMs,
@@ -443,18 +507,22 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
   console.log(`   Validation Results Summary Matrix                  `);
   console.log(`======================================================\n`);
 
-  console.log(`| Fixture | Res Cap | Faststart | A/V Sync | Upright | ToneMap | Chromium | WebKit | Invariant I1 (Hash) |`);
-  console.log(`| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |`);
+  console.log(
+    `| Fixture | Res Cap | Faststart | A/V Sync | Upright | ToneMap | Chromium | WebKit | Invariant I1 (Hash) |`,
+  );
+  console.log(
+    `| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |`,
+  );
 
   for (const r of results) {
-    const p = (v: boolean) => (v ? 'PASS' : 'FAIL');
+    const p = (v: boolean) => (v ? "PASS" : "FAIL");
     console.log(
-      `| ${r.fixtureName.padEnd(26)} | ${p(r.resolutionCapPassed)} | ${p(r.faststartPassed)} | ${p(r.avSyncPassed)} | ${p(r.orientationPassed)} | ${p(r.colorCorrectionPassed)} | ${p(r.chromiumPlaybackPassed)} | ${p(r.webkitPlaybackPassed)} | ${p(r.originalBytesUnchanged)} |`
+      `| ${r.fixtureName.padEnd(26)} | ${p(r.resolutionCapPassed)} | ${p(r.faststartPassed)} | ${p(r.avSyncPassed)} | ${p(r.orientationPassed)} | ${p(r.colorCorrectionPassed)} | ${p(r.chromiumPlaybackPassed)} | ${p(r.webkitPlaybackPassed)} | ${p(r.originalBytesUnchanged)} |`,
     );
   }
 
   // Performance Benchmarking for 4K video
-  const f4k = results.find((r) => r.fixtureName.includes('4k30_hevc_hlg'));
+  const f4k = results.find((r) => r.fixtureName.includes("4k30_hevc_hlg"));
   if (f4k) {
     const videoDurationSec = 3.0; // 3 seconds video
     const conversionSec = f4k.conversionTimeMs / 1000;
@@ -466,17 +534,21 @@ export async function validateAllFixtures(): Promise<ValidationResult[]> {
     console.log(`\n======================================================`);
     console.log(`   4K HEVC Preview Performance Metrics                `);
     console.log(`======================================================`);
-    console.log(`- Transcode Time per Minute of 4K Video: ~${timePerMinuteOfVideo} seconds (Hardware VideoToolbox accelerated)`);
-    console.log(`- Preview Data Rate: ~${previewKbPerSec.toFixed(0)} kB/s (~${previewMbPerMinute} MB per minute of 720p preview)`);
+    console.log(
+      `- Transcode Time per Minute of 4K Video: ~${timePerMinuteOfVideo} seconds (Hardware VideoToolbox accelerated)`,
+    );
+    console.log(
+      `- Preview Data Rate: ~${previewKbPerSec.toFixed(0)} kB/s (~${previewMbPerMinute} MB per minute of 720p preview)`,
+    );
     console.log(`- Peak Transcode Memory: < 120 MB (Hardware offloaded)\n`);
   }
 
   return results;
 }
 
-if (process.argv[1]?.endsWith('validate_previews.ts')) {
+if (process.argv[1]?.endsWith("validate_previews.ts")) {
   validateAllFixtures().catch((err) => {
-    console.error('Preview validation error:', err);
+    console.error("Preview validation error:", err);
     process.exit(1);
   });
 }
