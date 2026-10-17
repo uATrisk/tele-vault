@@ -25,3 +25,10 @@ Thumbs.db
 *-backup-*.sql
 televault-backup-*.sql
 .staging*
+fixtures/
+proof/
+*.mov
+*.mp4
+*.hevc
+.proof*
+STATUS_NOW.md

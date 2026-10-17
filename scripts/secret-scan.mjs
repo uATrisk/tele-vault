@@ -41,6 +41,8 @@ const IGNORED_PATHS = [
   "dist",
   "test-results",
   "playwright-report",
+  "fixtures",
+  "proof",
 ];
 
 // Whitelisted dummy tokens used strictly in unit tests / examples
@@ -78,12 +80,23 @@ function scanDir(dir) {
     if (entry.isDirectory()) {
       scanDir(fullPath);
     } else if (entry.isFile()) {
-      // Skip binary files
+      // Skip binary, video, and font files
       if (
         entry.name.endsWith(".png") ||
         entry.name.endsWith(".webp") ||
-        entry.name.endsWith(".bin")
+        entry.name.endsWith(".bin") ||
+        entry.name.endsWith(".mov") ||
+        entry.name.endsWith(".mp4") ||
+        entry.name.endsWith(".m4v") ||
+        entry.name.endsWith(".woff") ||
+        entry.name.endsWith(".woff2") ||
+        entry.name.endsWith(".sqlite")
       ) {
+        continue;
+      }
+
+      const stat = fs.statSync(fullPath);
+      if (stat.size > 2 * 1024 * 1024) {
         continue;
       }
 

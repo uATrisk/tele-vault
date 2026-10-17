@@ -30,7 +30,9 @@
     "live-smoke": "npx tsx scripts/live-smoke.ts",
     "mock-smoke": "npx tsx scripts/mock-smoke.ts",
     "deploy": "npx tsx scripts/deploy.ts",
-    "purge": "npx tsx scripts/purge.ts"
+    "purge": "npx tsx scripts/purge.ts",
+    "fixtures:video": "npx tsx scripts/generate_fixtures.ts",
+    "prove-video": "npx tsx scripts/prove-video.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
