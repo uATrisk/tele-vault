@@ -133,7 +133,18 @@ Before every production deploy, record a D1 Time Travel restore point so you can
 npx wrangler d1 time-travel info televault-db
 ```
 
-#### Latest Production Restore Point (Migration Safety Release):
+#### Latest Production Restore Point (Polish 3 Screens & Cleanup Timing Release):
+
+- **Timestamp:** `2026-10-18T13:07:45Z` (`2026-10-18 18:37:45 IST`)
+- **D1 Time Travel Bookmark:** `0000006b-00000000-00005108-cf72d521f6fe3605d97062ce1f07c454`
+- **Deployment Version:** `fa673f79-c7d5-4c74-8e19-849859442776`
+- **Cron Triggers:** `0 */3 * * *` (3-hour cron, counting leftovers only)
+- **Restore Command:**
+  ```bash
+  wrangler d1 time-travel restore televault-db --bookmark=0000006b-00000000-00005108-cf72d521f6fe3605d97062ce1f07c454
+  ```
+
+#### Previous Production Restore Point (Migration Safety Release):
 
 - **Timestamp:** `2026-10-11T13:53:38Z` (`2026-10-11 19:23:38 IST`)
 - **D1 Time Travel Bookmark:** `0000003a-00000000-00005101-5fde7f19bafa11b51b5b7e49e4b1f249`
