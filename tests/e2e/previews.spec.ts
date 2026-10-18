@@ -88,7 +88,8 @@ test.describe("Section 11.F: Previews & Lightbox Suite", () => {
 
   test("1. Upload Center Modal displays preview status badge and controls", async () => {
     const uploadCenterBtn = page
-      .locator('button[title="Upload Center"]')
+      .locator('button[aria-label="Upload Center"]')
+      .or(page.locator('button[title="Upload Center"]'))
       .or(page.locator('button:has-text("Upload Center")'))
       .first();
     await expect(uploadCenterBtn).toBeVisible({ timeout: 10000 });
@@ -102,7 +103,12 @@ test.describe("Section 11.F: Previews & Lightbox Suite", () => {
     await expect(modal.locator("text=No active uploads").first()).toBeVisible();
 
     // Close modal
-    await page.keyboard.press("Escape");
+    const closeBtn = modal.locator('button[aria-label="Close Upload Center"]').first();
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await closeBtn.click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
     await expect(modal).not.toBeVisible();
   });
 

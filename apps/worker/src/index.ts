@@ -420,10 +420,16 @@ app.get("/api/uploads/orphans", async (c) => {
       .filter(Boolean),
   );
 
-  const oneHourAgo = Date.now() - 3600 * 1000;
+  const includePaused36h =
+    c.req.query("includePaused36h") === "true" ||
+    c.req.query("includeRecent") === "true";
+  // Part D.3: exclude anything with a heartbeat in the last 36 hours (not 1 hour),
+  // unless user ticks "Also include uploads paused in the last 36 hours"
+  const cutoffMs = includePaused36h ? 5 * 60 * 1000 : 36 * 3600 * 1000;
+  const cutoffTime = Date.now() - cutoffMs;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
 
-  // Finds pending_chunks belonging to no committed item and older than 1 hour without heartbeat
+  // Finds pending_chunks belonging to no committed item and older than cutoff without heartbeat
   const orphanRows = await c.env.DB.prepare(
     `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, 
             COALESCE(p.size_bytes, 0) as size_bytes,
@@ -434,7 +440,7 @@ app.get("/api/uploads/orphans", async (c) => {
      WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
      ORDER BY p.created_at ASC`,
   )
-    .bind(oneHourAgo)
+    .bind(cutoffTime)
     .all<{
       upload_id: string;
       idx: number;
@@ -511,7 +517,8 @@ app.get("/api/uploads/orphans", async (c) => {
     orphanCount: totalChunks,
     orphanSizeBytes: totalSizeBytes,
     over48HoursCount,
-    cutoffMs: 3600 * 1000,
+    cutoffMs,
+    includePaused36h,
     orphans: Array.from(grouped.values()),
   });
 });
@@ -522,8 +529,14 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
     ? body.excludeUploadIds
     : [];
   const excludeSet = new Set(excludeUploadIds);
+  const includePaused36h = Boolean(
+    body?.includePaused36h || body?.includeRecent,
+  );
 
-  const oneHourAgo = Date.now() - 3600 * 1000;
+  // Part D.3: exclude anything with a heartbeat in the last 36 hours (not 1 hour),
+  // unless user ticks "Also include uploads paused in the last 36 hours"
+  const cutoffMs = includePaused36h ? 5 * 60 * 1000 : 36 * 3600 * 1000;
+  const cutoffTime = Date.now() - cutoffMs;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
   const tg = new TelegramClient(c.env);
 
@@ -536,7 +549,7 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
      WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
      ORDER BY p.created_at ASC`,
   )
-    .bind(oneHourAgo)
+    .bind(cutoffTime)
     .all<{
       upload_id: string;
       idx: number;
@@ -997,6 +1010,12 @@ app.delete("/api/items/:id", async (c) => {
   }
   const tg = new TelegramClient(c.env);
 
+  // Protected messages safety invariant: never touch message 255 or snapshot messages
+  const snapMeta = await c.env.DB.prepare(
+    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
+  ).first<{ value: string }>();
+  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+
   // 1. Fetch chunks to delete Telegram messages
   const chunkRows = await c.env.DB.prepare(
     "SELECT message_id FROM chunks WHERE item_id = ?",
@@ -1004,9 +1023,25 @@ app.delete("/api/items/:id", async (c) => {
     .bind(id)
     .all<{ message_id: number }>();
 
-  // Delete Telegram messages for this item without needing master key!
+  // Delete Telegram messages for this item, tracking failures without pretending they succeeded
+  const failedMessages: Array<{ messageId: number; error: string }> = [];
+  let deletedChunks = 0;
+
   for (const ch of chunkRows.results) {
-    await tg.deleteMessage(ch.message_id).catch(() => {});
+    if (
+      ch.message_id === 255 ||
+      (snapshotMsgId !== null && ch.message_id === snapshotMsgId)
+    ) {
+      continue; // Protected system message
+    }
+
+    try {
+      await tg.deleteMessage(ch.message_id);
+      deletedChunks++;
+    } catch (err: any) {
+      const errStr = err?.message || String(err);
+      failedMessages.push({ messageId: ch.message_id, error: errStr });
+    }
   }
 
   // 2. Increment seq and record tombstone
@@ -1024,7 +1059,50 @@ app.delete("/api/items/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM items WHERE id = ?").bind(id),
   ]);
 
-  return c.json({ ok: true, tombstoneSeq });
+  return c.json({
+    ok: true,
+    tombstoneSeq,
+    deletedChunks,
+    failedMessages,
+  });
+});
+
+// --- Retry Deleting Telegram Messages Endpoint ---
+app.post("/api/messages/delete", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    messageIds?: number[];
+  };
+  if (!Array.isArray(body.messageIds) || body.messageIds.length === 0) {
+    return c.json({ ok: false, error: "messageIds array required" }, 400);
+  }
+  const tg = new TelegramClient(c.env);
+  const snapMeta = await c.env.DB.prepare(
+    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
+  ).first<{ value: string }>();
+  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+
+  const results: Array<{ messageId: number; ok: boolean; error?: string }> = [];
+  for (const mid of body.messageIds) {
+    if (mid === 255 || (snapshotMsgId !== null && mid === snapshotMsgId)) {
+      results.push({
+        messageId: mid,
+        ok: false,
+        error: "Protected system message",
+      });
+      continue;
+    }
+    try {
+      await tg.deleteMessage(mid);
+      results.push({ messageId: mid, ok: true });
+    } catch (err: any) {
+      results.push({
+        messageId: mid,
+        ok: false,
+        error: err?.message || String(err),
+      });
+    }
+  }
+  return c.json({ ok: true, results });
 });
 
 // --- Batch Thumbnails ---
@@ -1155,7 +1233,7 @@ app.get("/api/stats", async (c) => {
   }>();
 
   const metaRows = await c.env.DB.prepare(
-    "SELECT key, value FROM meta WHERE key IN ('last_snapshot_at', 'last_snapshot_error', 'last_snapshot_seq')",
+    "SELECT key, value FROM meta WHERE key IN ('last_snapshot_at', 'last_snapshot_error', 'last_snapshot_seq', 'leftover_chunks_count', 'leftover_chunks_bytes', 'leftover_last_counted_at')",
   ).all<{ key: string; value: string }>();
   const metaMap = Object.fromEntries(
     (metaRows.results || []).map((r) => [r.key, r.value]),
@@ -1173,6 +1251,13 @@ app.get("/api/stats", async (c) => {
       lastSnapshotSeq: metaMap["last_snapshot_seq"]
         ? parseInt(metaMap["last_snapshot_seq"], 10)
         : 0,
+      leftoverChunksCount: metaMap["leftover_chunks_count"]
+        ? parseInt(metaMap["leftover_chunks_count"], 10)
+        : 0,
+      leftoverChunksBytes: metaMap["leftover_chunks_bytes"]
+        ? parseInt(metaMap["leftover_chunks_bytes"], 10)
+        : 0,
+      leftoverLastCountedAt: metaMap["leftover_last_counted_at"] || null,
     },
   });
 });
@@ -1346,54 +1431,37 @@ export default {
       await buildAndPinSnapshot(env.DB, env);
     }
 
-    // 2. Garbage collection: delete pending_chunks older than 36 hours without heartbeat
-    // Telegram forbids deleting messages older than 48 hours; 36h ensures safe deletion before hard cutoff
-    const tg = new TelegramClient(env);
+    // 2. PART D SAFETY: Cron does NOT delete anything automatically!
+    // It only counts leftover pending_chunks (>36h without heartbeat) and stores the count in meta for user notification.
     const thirtySixHoursAgo = Date.now() - 36 * 60 * 60 * 1000;
-    const oldPending = await env.DB.prepare(
-      `SELECT p.upload_id, p.idx, p.message_id 
+    const leftoverRow = await env.DB.prepare(
+      `SELECT count(*) as count, COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as size_bytes
        FROM pending_chunks p
        LEFT JOIN chunks c ON p.message_id = c.message_id
-       WHERE c.message_id IS NULL AND COALESCE(p.last_seen_at, p.created_at) < ?`,
+       WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
     )
       .bind(thirtySixHoursAgo)
-      .all<{ upload_id: string; idx: number; message_id: number }>();
+      .first<{ count: number; size_bytes: number }>();
 
-    for (const p of oldPending.results) {
-      if (p.message_id === 255) continue;
-      try {
-        await tg.deleteMessage(p.message_id);
-      } catch {
-        try {
-          await env.DB.prepare(
-            "INSERT OR IGNORE INTO stray_messages (message_id, created_at) VALUES (?, ?)",
-          )
-            .bind(p.message_id, Date.now())
-            .run();
-        } catch {}
-      }
-    }
+    const leftoverCount = leftoverRow?.count || 0;
+    const leftoverBytes = leftoverRow?.size_bytes || 0;
 
-    await env.DB.prepare(
-      `DELETE FROM pending_chunks 
-       WHERE COALESCE(last_seen_at, created_at) < ? 
-         AND message_id NOT IN (SELECT message_id FROM chunks)`,
-    )
-      .bind(thirtySixHoursAgo)
-      .run();
-
-    // 3. Garbage collection: retry deleting superseded stray messages
-    try {
-      const strayRows = await env.DB.prepare(
-        "SELECT message_id FROM stray_messages LIMIT 50",
-      ).all<{ message_id: number }>();
-      for (const s of strayRows.results) {
-        await tg.deleteMessage(s.message_id).catch(() => {});
-        await env.DB.prepare("DELETE FROM stray_messages WHERE message_id = ?")
-          .bind(s.message_id)
-          .run()
-          .catch(() => {});
-      }
-    } catch {}
+    await env.DB.batch([
+      env.DB
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_chunks_count', ?)",
+        )
+        .bind(String(leftoverCount)),
+      env.DB
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_chunks_bytes', ?)",
+        )
+        .bind(String(leftoverBytes)),
+      env.DB
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_last_counted_at', ?)",
+        )
+        .bind(new Date().toISOString()),
+    ]);
   },
 };

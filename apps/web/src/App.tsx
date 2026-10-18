@@ -27,6 +27,7 @@ import {
   getFolderContents,
   getDescendantIds,
   getUniqueName,
+  computeDeleteTargetStats,
 } from "./utils/folderTree";
 import { getFileTypeMeta } from "./utils/fileType";
 
@@ -145,6 +146,25 @@ export const App: React.FC = () => {
     total: number;
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [failedTelegramDeletes, setFailedTelegramDeletes] = useState<
+    Array<{ messageId: number; error: string; itemId?: string }>
+  >(() => {
+    try {
+      const saved = localStorage.getItem("tv_failed_tg_deletes");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "tv_failed_tg_deletes",
+        JSON.stringify(failedTelegramDeletes),
+      );
+    } catch {}
+  }, [failedTelegramDeletes]);
 
   // Snackbar state
   const [snackbar, setSnackbar] = useState<{
@@ -339,6 +359,7 @@ export const App: React.FC = () => {
       setItems((prev) => [newManifest, ...prev]);
       setItemRevs((prev) => ({ ...prev, [newManifest.id]: rev }));
       setUsedBytes((prev) => prev + (newManifest.size || 0));
+      toast.success(`${newManifest.name} upload complete`);
       uploadManager.setExistingHashes(
         new Set([
           ...items.map((i) => i.sha256).filter(Boolean),
@@ -917,18 +938,13 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleDeleteForeverConfirm = async (targets: ItemManifest[]) => {
-    const idsToDelete = new Set<string>();
-    for (const t of targets) {
-      idsToDelete.add(t.id);
-      if (t.kind === "folder") {
-        const desc = getDescendantIds(items, t.id);
-        desc.forEach((d) => idsToDelete.add(d));
-      }
-    }
+  const handleDeleteForeverConfirm = async (
+    targets: ItemManifest[],
+    isEmptyTrash = false,
+  ) => {
+    const stats = computeDeleteTargetStats(targets, items, isEmptyTrash);
+    const toDelete = stats.toDelete;
 
-    // Delete leaves first, then parents
-    const toDelete = items.filter((i) => idsToDelete.has(i.id));
     if (toDelete.length === 0) {
       setConfirmDeleteTargets(null);
       return;
@@ -937,21 +953,61 @@ export const App: React.FC = () => {
     setIsDeleting(true);
     setDeleteProgress({ current: 0, total: toDelete.length });
 
+    const newFailedMessages: Array<{
+      messageId: number;
+      error: string;
+      itemId?: string;
+    }> = [];
+    let successfullyDeletedBytes = 0;
+
     try {
       for (let i = 0; i < toDelete.length; i++) {
-        await api.deleteItem(toDelete[i].id);
+        const item = toDelete[i];
+        const res = await api.deleteItem(item.id);
+        if (res.failedMessages && res.failedMessages.length > 0) {
+          for (const fm of res.failedMessages) {
+            newFailedMessages.push({ ...fm, itemId: item.id });
+          }
+        }
+        if (item.kind !== "folder") {
+          successfullyDeletedBytes += item.size || 0;
+        }
         setDeleteProgress({ current: i + 1, total: toDelete.length });
-        setItems((prev) => prev.filter((item) => item.id !== toDelete[i].id));
+        setItems((prev) => prev.filter((it) => it.id !== item.id));
       }
 
+      // Update usedBytes in state
+      setUsedBytes((prev) => Math.max(0, prev - successfullyDeletedBytes));
       setSelectedIds(new Set());
-      setSnackbar({
-        message: `${targets.length} item(s) permanently deleted`,
-        isOpen: true,
-      });
-    } catch (err) {
+
+      // Refresh disaster recovery snapshot immediately so recovery will not bring deleted items back
+      try {
+        await api.createSnapshot();
+      } catch (snapErr) {
+        console.warn(
+          "Failed to refresh snapshot after permanent delete:",
+          snapErr,
+        );
+      }
+
+      // Handle Telegram deletion failures without pretending success
+      if (newFailedMessages.length > 0) {
+        setFailedTelegramDeletes((prev) => [...prev, ...newFailedMessages]);
+        setSnackbar({
+          message: `Removed from vault, but ${newFailedMessages.length} Telegram message(s) failed to delete (e.g. 48-hour limit). Kept in retry list.`,
+          isOpen: true,
+        });
+      } else {
+        setSnackbar({
+          message: isEmptyTrash
+            ? "Trash permanently emptied"
+            : `${toDelete.length} item(s) permanently deleted`,
+          isOpen: true,
+        });
+      }
+    } catch (err: any) {
       console.error("Delete forever failed:", err);
-      alert("Failed to delete items");
+      toast.error(`Failed to delete items: ${err.message || String(err)}`);
     } finally {
       setIsDeleting(false);
       setDeleteProgress(null);
@@ -1229,6 +1285,10 @@ export const App: React.FC = () => {
               allItems={items}
               uploadQueue={uploadQueue}
               onCancelUpload={(id) => uploadManager.cancel(id)}
+              onOpenCleanup={() => {
+                setSettingsInitialTab("wipe_check");
+                setIsSettingsOpen(true);
+              }}
               selectedIds={selectedIds}
               onToggleSelect={handleToggleSelect}
               onSelectAll={handleSelectAll}
@@ -1245,12 +1305,15 @@ export const App: React.FC = () => {
               onDeleteForeverItems={(targets) =>
                 setConfirmDeleteTargets({ items: targets })
               }
-              onEmptyTrash={() =>
-                setConfirmDeleteTargets({
-                  items: viewFiles,
-                  isEmptyTrash: true,
-                })
-              }
+              onEmptyTrash={() => {
+                const trashed = items.filter((i) => i.trashed);
+                if (trashed.length > 0) {
+                  setConfirmDeleteTargets({
+                    items: trashed,
+                    isEmptyTrash: true,
+                  });
+                }
+              }}
               thumbKey={thumbKey}
               isDetailsOpen={isDetailsOpen}
               onToggleDetails={() => setIsDetailsOpen(!isDetailsOpen)}
@@ -1374,13 +1437,18 @@ export const App: React.FC = () => {
           onClose={() => {
             if (!isDeleting) setConfirmDeleteTargets(null);
           }}
-          count={confirmDeleteTargets.items.length}
+          targets={confirmDeleteTargets.items}
+          allItems={items}
           isEmptyTrash={confirmDeleteTargets.isEmptyTrash}
           onConfirm={() =>
-            handleDeleteForeverConfirm(confirmDeleteTargets.items)
+            handleDeleteForeverConfirm(
+              confirmDeleteTargets.items,
+              confirmDeleteTargets.isEmptyTrash,
+            )
           }
           isDeleting={isDeleting}
           deleteProgress={deleteProgress}
+          failedDeletes={failedTelegramDeletes}
         />
       )}
 

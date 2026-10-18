@@ -214,15 +214,15 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
   it("3. A truly abandoned upload IS deleted with file details listed", async () => {
     const abandonedUploadId = "abandoned-crashed-upload";
     const now = Date.now();
-    const fourHoursAgo = now - 4 * 3600 * 1000;
+    const fortyHoursAgo = now - 40 * 3600 * 1000;
 
     await env.DB.prepare(
       `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at, file_name)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
-        abandonedUploadId, 0, 3001, "file-3001", fourHoursAgo, 16384, fourHoursAgo, "abandoned_doc.pdf",
-        abandonedUploadId, 1, 3002, "file-3002", fourHoursAgo, 16384, fourHoursAgo, "abandoned_doc.pdf",
+        abandonedUploadId, 0, 3001, "file-3001", fortyHoursAgo, 16384, fortyHoursAgo, "abandoned_doc.pdf",
+        abandonedUploadId, 1, 3002, "file-3002", fortyHoursAgo, 16384, fortyHoursAgo, "abandoned_doc.pdf",
       )
       .run();
     mockTelegram.messages.set(3001, { message_id: 3001, text: "abandoned0" });

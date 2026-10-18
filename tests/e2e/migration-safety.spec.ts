@@ -75,7 +75,8 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
   test("1. Upload Center Modal: open, verify counters, filter views, and export CSV report", async () => {
     // Open via header "Upload Center" button (flexible selector for all breakpoints)
     const uploadCenterBtn = page
-      .locator('button[title="Upload Center"]')
+      .locator('button[aria-label="Upload Center"]')
+      .or(page.locator('button[title="Upload Center"]'))
       .or(page.locator('button:has-text("Upload Center")'))
       .first();
     await expect(uploadCenterBtn).toBeVisible({ timeout: 10000 });
@@ -93,7 +94,7 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     ).toBeVisible();
 
     // Close modal
-    await modal.locator('button:has-text("Close")').click();
+    await modal.locator('button[aria-label="Close Upload Center"], button:has-text("Close")').first().click();
     await expect(modal).not.toBeVisible();
   });
 
@@ -176,19 +177,19 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
   test("6. 'Check my files' Completeness Proof Modal: verification and comparison report", async () => {
     // Open Settings Modal
-    const settingsBtn = page.locator('button[aria-label="Settings"]').first();
-    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
-    await settingsBtn.click();
+    const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+    await expect(avatarBtn).toBeVisible({ timeout: 10000 });
+    await avatarBtn.click();
+    await page.locator('button[role="menuitem"]:has-text("Settings")').click();
 
     const settingsModal = page.locator('[role="dialog"]').first();
     await expect(settingsModal).toBeVisible();
 
-    // Navigate to "Before resetting your phone" tab
-    const wipeTabBtn = settingsModal.locator(
-      'button:has-text("Before resetting your phone")',
-    );
-    await expect(wipeTabBtn).toBeVisible();
-    await wipeTabBtn.click();
+    // Expand Advanced section
+    const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
+    if (await advancedBtn.isVisible().catch(() => false)) {
+      await advancedBtn.click();
+    }
 
     // Open "Check my files"
     const checkFilesBtn = settingsModal
@@ -219,19 +220,19 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
   test("7. 'Ready to wipe?' Verification Panel: 5 safety checks and green approval proof", async () => {
     // Open Settings Modal
-    const settingsBtn = page.locator('button[aria-label="Settings"]').first();
-    await expect(settingsBtn).toBeVisible({ timeout: 10000 });
-    await settingsBtn.click();
+    const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+    await expect(avatarBtn).toBeVisible({ timeout: 10000 });
+    await avatarBtn.click();
+    await page.locator('button[role="menuitem"]:has-text("Settings")').click();
 
     const settingsModal = page.locator('[role="dialog"]').first();
     await expect(settingsModal).toBeVisible();
 
-    // Navigate to "Before resetting your phone" tab
-    const wipeTabBtn = settingsModal.locator(
-      'button:has-text("Before resetting your phone")',
-    );
-    await expect(wipeTabBtn).toBeVisible();
-    await wipeTabBtn.click();
+    // Expand Advanced section
+    const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
+    if (await advancedBtn.isVisible().catch(() => false)) {
+      await advancedBtn.click();
+    }
 
     // Verify initial badge is "Not ready yet" (Problem 11)
     await expect(settingsModal.locator("text=Not ready yet")).toBeVisible();
@@ -239,7 +240,8 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     // Open "Ready to wipe?" checklist
     const readyToWipeBtn = settingsModal
       .locator('button[title="Ready to wipe?"]')
-      .or(settingsModal.locator('button:has-text("Ready to wipe?")'))
+      .or(settingsModal.locator('button:has-text("Ready to wipe checklist")'))
+      .or(settingsModal.locator('button:has-text("Ready to wipe")'))
       .first();
     await expect(readyToWipeBtn).toBeVisible({ timeout: 10000 });
     await readyToWipeBtn.click();

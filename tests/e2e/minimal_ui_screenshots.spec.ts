@@ -230,20 +230,30 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       });
 
       // Close Upload Center modal
-      await page.keyboard.press("Escape");
+      const closeUploadBtn = page.locator('button[aria-label="Close Upload Center"]').first();
+      if (await closeUploadBtn.isVisible().catch(() => false)) {
+        await closeUploadBtn.click();
+      } else {
+        await page.keyboard.press("Escape");
+      }
       await page.waitForTimeout(300);
 
       // 6. Settings Modal > "Before resetting your phone"
-      const settingsBtn = page.locator('button[aria-label="Settings"]').first();
-      await settingsBtn.click();
+      const avatarBtn = page
+        .locator('button[aria-label="Account options"]')
+        .first();
+      await avatarBtn.click();
+      await page
+        .locator('button[role="menuitem"]:has-text("Settings")')
+        .click();
       const settingsModal = page.locator('[role="dialog"]').last();
       await expect(settingsModal).toBeVisible();
 
-      // Click "Before resetting your phone" tab
-      const wipeTab = settingsModal.locator(
-        'button:has-text("Before resetting your phone")',
-      );
-      await wipeTab.click();
+      // Expand Advanced section to show "Before resetting your phone"
+      const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
+      if (await advancedBtn.isVisible().catch(() => false)) {
+        await advancedBtn.click();
+      }
       await expect(
         settingsModal.locator("h3:has-text('Before resetting your phone')"),
       ).toBeVisible();
@@ -372,7 +382,12 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       await page.evaluate(() => {
         (window as any).__uploadManager?._setTestQueue([]);
       });
-      await page.keyboard.press("Escape");
+      const closeUploadBtn = page.locator('button[aria-label="Close Upload Center"]').first();
+      if (await closeUploadBtn.isVisible().catch(() => false)) {
+        await closeUploadBtn.click();
+      } else {
+        await page.keyboard.press("Escape");
+      }
       await page.waitForTimeout(300);
 
       // 6. Mobile Settings > "Before resetting your phone"
@@ -383,10 +398,11 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       const settingsModal = page.locator('[role="dialog"]').last();
       await expect(settingsModal).toBeVisible();
 
-      const wipeTab = settingsModal.locator(
-        'button:has-text("Before resetting your phone")',
-      );
-      await wipeTab.click();
+      // Expand Advanced section to show "Before resetting your phone"
+      const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
+      if (await advancedBtn.isVisible().catch(() => false)) {
+        await advancedBtn.click();
+      }
       await expect(
         settingsModal.locator("h3:has-text('Before resetting your phone')"),
       ).toBeVisible();

@@ -240,11 +240,11 @@ describe("DATA-01: Cancel Upload Endpoint (DELETE /api/uploads/:uploadId)", () =
       .run();
     mockTelegram.messages.set(8888, { message_id: 8888, text: "active-data" });
 
-    // 3. Insert crashed orphan chunk (> 1 hour old, e.g. 2 hours old)
+    // 3. Insert crashed orphan chunk (> 36 hours old, e.g. 40 hours old)
     await env.DB.prepare(
       "INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes) VALUES (?, ?, ?, ?, ?, ?)",
     )
-      .bind(crashUploadId, 0, 9999, "file-9999", now - 2 * 3600 * 1000, 16000)
+      .bind(crashUploadId, 0, 9999, "file-9999", now - 40 * 3600 * 1000, 16000)
       .run();
     mockTelegram.messages.set(9999, { message_id: 9999, text: "orphan-data" });
 
@@ -258,7 +258,7 @@ describe("DATA-01: Cancel Upload Endpoint (DELETE /api/uploads/:uploadId)", () =
     expect(getRes.status).toBe(200);
     const getData = (await getRes.json()) as any;
     expect(getData.ok).toBe(true);
-    // Should find exactly the 1 orphan (> 1 hour old) and NOT the recent active one
+    // Should find exactly the 1 orphan (> 36 hours old) and NOT the recent active one
     expect(getData.orphanCount).toBe(1);
     expect(getData.orphanSizeBytes).toBe(16000);
 

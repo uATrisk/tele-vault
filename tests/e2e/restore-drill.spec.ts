@@ -16,6 +16,10 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
     // Prevent showSaveFilePicker so Playwright waitForEvent('download') captures file
     await page.addInitScript(() => {
       delete (window as any).showSaveFilePicker;
+      (window as any).showSaveFilePicker = undefined;
+      try {
+        delete (Window.prototype as any).showSaveFilePicker;
+      } catch {}
     });
 
     await page.goto("/");
@@ -77,24 +81,40 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
     const fileInput = page
       .locator('input[type="file"]:not([webkitdirectory])')
       .first();
-    await fileInput.setInputFiles(fixturePath);
+    // Clear items/chunks so drill uploads freshly into current mock-telegram instance
+    execSync(
+      'sqlite3 apps/worker/.local-dev.sqlite "DELETE FROM items; DELETE FROM thumbs; DELETE FROM chunks; DELETE FROM pending_chunks; DELETE FROM tombstones;"',
+    );
+    await page.reload();
+    await expect(page.locator("h1")).toContainText("Unlock TeleVault", { timeout: 15000 });
+    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.click('button[type="submit"]');
+    await expect(page.locator("header").getByText("TeleVault")).toBeVisible({
+      timeout: 15000,
+    });
 
-    // Wait for upload complete
-    await expect(
-      page.locator('main span[title*="vacation-photo"]').first(),
-    ).toBeVisible({ timeout: 20000 });
+    await fileInput.setInputFiles(fixturePath);
     await expect(page.locator("text=/upload.*complete/i").first()).toBeVisible({
       timeout: 20000,
     });
+    await expect(
+      page.locator('main span[title*="vacation-photo"]').first(),
+    ).toBeVisible({ timeout: 20000 });
 
-    // 2. Open Settings -> Storage tab -> click "Pin Snapshot in Telegram"
-    await page.click('button[aria-label="Settings"]');
+    // 2. Open Settings -> Advanced -> click "Create snapshot now"
+    const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+    await avatarBtn.click();
+    await page.locator('button[role="menuitem"]:has-text("Settings")').click();
     await expect(page.locator("h2").getByText("Settings")).toBeVisible({
       timeout: 5000,
     });
-    await page.click('button:has-text("Storage & Backup")');
 
-    const snapBtn = page.locator('button:has-text("Pin Snapshot in Telegram")');
+    const advancedBtn = page.locator('button:has-text("Advanced")').first();
+    if (await advancedBtn.isVisible().catch(() => false)) {
+      await advancedBtn.click();
+    }
+
+    const snapBtn = page.locator('button:has-text("Create snapshot now"), button:has-text("Pin Snapshot in Telegram")').first();
     await expect(snapBtn).toBeVisible({ timeout: 5000 });
     await snapBtn.click();
     await expect(

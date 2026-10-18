@@ -204,8 +204,18 @@ test.describe("TeleVault End-to-End User Journey", () => {
   });
 
   test("5. Lock and Unlock: locking session, unlock with passphrase and recovery key", async () => {
-    // 1. Click Lock button in header
-    await page.click('button[aria-label="Lock vault"]');
+    const lockVault = async () => {
+      const lockBtn = page.locator('button[aria-label="Lock vault"]');
+      if (await lockBtn.isVisible().catch(() => false)) {
+        await lockBtn.click();
+      } else {
+        await page.locator('button[aria-label="Account options"]').first().click();
+        await page.locator('button[role="menuitem"]:has-text("Lock Vault")').click();
+      }
+    };
+
+    // 1. Click Lock button
+    await lockVault();
 
     // 2. Unlock Screen displayed
     await expect(page.locator("h1")).toContainText("Unlock TeleVault");
@@ -231,7 +241,7 @@ test.describe("TeleVault End-to-End User Journey", () => {
     });
 
     // 5. Lock again and unlock with 52-Character Recovery Key
-    await page.click('button[aria-label="Lock vault"]');
+    await lockVault();
     await expect(page.locator("h1")).toContainText("Unlock TeleVault");
 
     await page.click('button:has-text("Use Recovery Key")');

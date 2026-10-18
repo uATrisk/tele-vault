@@ -22,7 +22,8 @@ type UploadSectionTab =
   | "waiting"
   | "failed"
   | "verified"
-  | "skipped";
+  | "skipped"
+  | "cancelled";
 
 function formatSpeed(bytesPerSec?: number): string {
   if (!bytesPerSec || bytesPerSec <= 0) return "";
@@ -69,6 +70,7 @@ export function getPlainStageText(item: UploadQueueItem): string {
 
   if (item.status === "queued") return "Waiting";
   if (item.status === "skipped") return "Skipped";
+  if (item.status === "cancelled") return "Cancelled";
   if (item.status === "ignored") return "Ignored";
   return "Preparing";
 }
@@ -169,6 +171,11 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     [queue],
   );
 
+  const cancelledItems = useMemo(
+    () => queue.filter((i) => i.status === "cancelled"),
+    [queue],
+  );
+
   // Auto-switch away from tab if count drops to 0
   useEffect(() => {
     if (activeTab === "uploading" && uploadingItems.length === 0) setActiveTab("all");
@@ -176,7 +183,8 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     if (activeTab === "failed" && failedItems.length === 0) setActiveTab("all");
     if (activeTab === "verified" && verifiedItems.length === 0) setActiveTab("all");
     if (activeTab === "skipped" && skippedItems.length === 0) setActiveTab("all");
-  }, [activeTab, uploadingItems.length, waitingItems.length, failedItems.length, verifiedItems.length, skippedItems.length]);
+    if (activeTab === "cancelled" && cancelledItems.length === 0) setActiveTab("all");
+  }, [activeTab, uploadingItems.length, waitingItems.length, failedItems.length, verifiedItems.length, skippedItems.length, cancelledItems.length]);
 
   // Overall speed and ETA
   const currentSpeed = queue.find((i) => i.speed > 0)?.speed || 0;
@@ -190,13 +198,14 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     else if (activeTab === "failed") list = failedItems;
     else if (activeTab === "verified") list = verifiedItems;
     else if (activeTab === "skipped") list = skippedItems;
+    else if (activeTab === "cancelled") list = cancelledItems;
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       list = list.filter((item) => item.name.toLowerCase().includes(q));
     }
     return list;
-  }, [queue, activeTab, searchQuery, uploadingItems, waitingItems, failedItems, verifiedItems, skippedItems]);
+  }, [queue, activeTab, searchQuery, uploadingItems, waitingItems, failedItems, verifiedItems, skippedItems, cancelledItems]);
 
   // Summary line text
   const summaryLine = useMemo(() => {
@@ -265,6 +274,19 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     }
   };
 
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Esc") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -273,6 +295,9 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Upload Center"
         className="w-full sm:w-[540px] max-w-full h-full sm:h-auto sm:max-h-[85vh] bg-surface text-text-primary rounded-t-3xl sm:rounded-3xl shadow-[0_16px_60px_rgba(0,0,0,0.2),0_4px_16px_rgba(0,0,0,0.08)] border border-divider/40 flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150 select-none"
         onClick={(e) => e.stopPropagation()}
       >
@@ -438,6 +463,21 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 }`}
               >
                 Skipped ({skippedItems.length})
+              </button>
+            )}
+
+            {cancelledItems.length > 0 && (
+              <button
+                type="button"
+                data-testid="tab-cancelled"
+                onClick={() => setActiveTab("cancelled")}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  activeTab === "cancelled"
+                    ? "bg-stone-600 text-white"
+                    : "bg-surface-secondary/70 text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Cancelled ({cancelledItems.length})
               </button>
             )}
           </div>
@@ -725,7 +765,8 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
                       {!isFailed &&
                         item.status !== "verified" &&
-                        item.status !== "done" && (
+                        item.status !== "done" &&
+                        item.status !== "cancelled" && (
                           <button
                             type="button"
                             onClick={() => uploadManager.cancel(item.id)}
@@ -735,6 +776,17 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                             <Icon name="close" size={16} />
                           </button>
                         )}
+
+                      {item.status === "cancelled" && (
+                        <button
+                          type="button"
+                          onClick={() => uploadManager.dismiss(item.id)}
+                          title="Dismiss cancelled file"
+                          className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer"
+                        >
+                          <Icon name="close" size={15} />
+                        </button>
+                      )}
                     </div>
                   </div>
 

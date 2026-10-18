@@ -85,6 +85,145 @@ export function getDescendantIds(
 }
 
 /**
+ * Returns recursive descendant IDs under a trashed folder that are also trashed.
+ * Safety invariant B.5: Never includes items where item.trashed !== true.
+ * If an item inside the trashed folder was restored or moved out, it is strictly excluded.
+ */
+export function getTrashedDescendantIds(
+  items: ItemManifest[],
+  folderId: string,
+): Set<string> {
+  const descendants = new Set<string>();
+  const queue = [folderId];
+
+  while (queue.length > 0) {
+    const parent = queue.shift()!;
+    for (const item of items) {
+      if (item.parentId === parent && !descendants.has(item.id)) {
+        // Enforce safety invariant: only items that are in Trash can be included
+        if (item.trashed) {
+          descendants.add(item.id);
+          if (item.kind === "folder") {
+            queue.push(item.id);
+          }
+        }
+      }
+    }
+  }
+
+  return descendants;
+}
+
+export interface DeleteTargetStats {
+  fileCount: number;
+  folderCount: number;
+  totalBytes: number;
+  allItemIds: string[];
+  toDelete: ItemManifest[];
+  targetName?: string;
+  isSingleFolder: boolean;
+  isSingleFile: boolean;
+  confirmationMessage: string;
+}
+
+/**
+ * Computes exact file counts, folder counts, total byte size, and leaf-first deletion order
+ * for permanent deletion confirmation and execution.
+ */
+export function computeDeleteTargetStats(
+  targets: ItemManifest[],
+  allItems: ItemManifest[],
+  isEmptyTrash = false,
+): DeleteTargetStats {
+  const idsToDelete = new Set<string>();
+
+  if (isEmptyTrash) {
+    for (const item of allItems) {
+      if (item.trashed) {
+        idsToDelete.add(item.id);
+      }
+    }
+  } else {
+    for (const t of targets) {
+      if (!t.trashed) continue;
+      idsToDelete.add(t.id);
+      if (t.kind === "folder") {
+        const desc = getTrashedDescendantIds(allItems, t.id);
+        desc.forEach((id) => idsToDelete.add(id));
+      }
+    }
+  }
+
+  // Calculate folder depth for leaves-first deletion order (deepest items deleted first)
+  const getDepth = (item: ItemManifest): number => {
+    let depth = 0;
+    let curr: string | null = item.parentId ?? null;
+    const visited = new Set<string>();
+    while (curr && !visited.has(curr)) {
+      visited.add(curr);
+      depth++;
+      const parent = allItems.find((i) => i.id === curr);
+      curr = parent?.parentId ?? null;
+    }
+    return depth;
+  };
+
+  const toDelete = allItems
+    .filter((i) => idsToDelete.has(i.id) && i.trashed)
+    .sort((a, b) => {
+      // Non-folders (files) before folders
+      if (a.kind !== "folder" && b.kind === "folder") return -1;
+      if (a.kind === "folder" && b.kind !== "folder") return 1;
+      // Deeper folders before shallower folders
+      return getDepth(b) - getDepth(a);
+    });
+
+  let fileCount = 0;
+  let folderCount = 0;
+  let totalBytes = 0;
+
+  for (const item of toDelete) {
+    if (item.kind === "folder") {
+      folderCount++;
+    } else {
+      fileCount++;
+      totalBytes += item.size || 0;
+    }
+  }
+
+  const isSingleFolder = !isEmptyTrash && targets.length === 1 && targets[0].kind === "folder";
+  const isSingleFile = !isEmptyTrash && targets.length === 1 && targets[0].kind !== "folder";
+  const targetName = targets.length === 1 ? targets[0].name : undefined;
+
+  let confirmationMessage = "";
+  if (isSingleFolder) {
+    if (fileCount > 0) {
+      confirmationMessage = `Permanently delete '${targetName}' and its ${fileCount} ${fileCount === 1 ? "file" : "files"} (${formatBytes(totalBytes)})? This cannot be undone.`;
+    } else {
+      confirmationMessage = `Permanently delete folder '${targetName}'? This cannot be undone.`;
+    }
+  } else if (isSingleFile) {
+    confirmationMessage = `Permanently delete '${targetName}' (${formatBytes(totalBytes)})? This cannot be undone.`;
+  } else if (isEmptyTrash) {
+    confirmationMessage = `Permanently delete all items in trash (${fileCount} ${fileCount === 1 ? "file" : "files"}, ${folderCount} ${folderCount === 1 ? "folder" : "folders"}, ${formatBytes(totalBytes)})? This cannot be undone.`;
+  } else {
+    confirmationMessage = `Permanently delete ${targets.length} selected items and their contents (${fileCount} ${fileCount === 1 ? "file" : "files"}, ${folderCount} ${folderCount === 1 ? "folder" : "folders"}, ${formatBytes(totalBytes)})? This cannot be undone.`;
+  }
+
+  return {
+    fileCount,
+    folderCount,
+    totalBytes,
+    allItemIds: Array.from(idsToDelete),
+    toDelete,
+    targetName,
+    isSingleFolder,
+    isSingleFile,
+    confirmationMessage,
+  };
+}
+
+/**
  * Checks if targetFolderId is equal to sourceFolderId or one of its descendants (to prevent cycles).
  */
 export function isInvalidMoveTarget(

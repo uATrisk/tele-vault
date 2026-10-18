@@ -16,6 +16,7 @@ interface DriveFolderCardProps {
   isTrashView?: boolean;
   onRestore?: () => void;
   onDeleteForever?: () => void;
+  onOpenDetails?: () => void;
 }
 
 export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
@@ -31,6 +32,7 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
   isTrashView,
   onRestore,
   onDeleteForever,
+  onOpenDetails,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -40,12 +42,22 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
 
   const menuItems: MenuItemProps[] = isTrashed
     ? [
+        ...(onOpenDetails
+          ? [
+              {
+                label: "Details",
+                icon: "info" as const,
+                onClick: onOpenDetails,
+              },
+            ]
+          : []),
         ...(onRestore
           ? [
               {
                 label: "Restore from trash",
                 icon: "restore_from_trash" as const,
                 onClick: onRestore,
+                dividerAbove: !!onOpenDetails,
               },
             ]
           : []),
@@ -56,14 +68,14 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
                 icon: "delete_forever" as const,
                 danger: true,
                 onClick: onDeleteForever,
-                dividerAbove: !onRestore,
+                dividerAbove: true,
               },
             ]
           : []),
       ]
     : [
         { label: "Open", icon: "folder_open", onClick: onOpen },
-        { label: "Rename", icon: "edit", onClick: onRename },
+        { label: "Rename", icon: "edit", shortcut: "F2", onClick: onRename },
         { label: "Move to", icon: "drive_file_move", onClick: onMoveTo },
         {
           label:
@@ -74,6 +86,15 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
           onClick: onToggleStar,
           dividerAbove: true,
         },
+        ...(onOpenDetails
+          ? [
+              {
+                label: "Details",
+                icon: "info" as const,
+                onClick: onOpenDetails,
+              },
+            ]
+          : []),
         {
           label: "Move to trash",
           icon: "trash",

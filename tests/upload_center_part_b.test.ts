@@ -97,6 +97,18 @@ describe("Part B: Upload Center Header, Sections, Retry, Red Badge & Export", ()
         speed: 0,
         ignoredReason: "Already exists in vault",
       },
+      {
+        id: "u6",
+        file: new File(["data"], "user_aborted.mov"),
+        name: "user_aborted.mov",
+        size: 8000,
+        status: "cancelled",
+        progress: 10,
+        chunksTotal: 2,
+        chunksUploaded: 0,
+        uploadedChunkIds: [],
+        speed: 0,
+      },
     ];
 
     const uploadingItems = queue.filter(
@@ -121,12 +133,16 @@ describe("Part B: Upload Center Header, Sections, Retry, Red Badge & Export", ()
     const skippedItems = queue.filter(
       (i) => i.status === "skipped" || i.status === "ignored",
     );
+    const cancelledItems = queue.filter((i) => i.status === "cancelled");
 
     expect(uploadingItems.map((i) => i.id)).toEqual(["u1"]);
     expect(waitingItems.map((i) => i.id)).toEqual(["u3"]);
     expect(failedItems.map((i) => i.id)).toEqual(["u2"]);
     expect(verifiedItems.map((i) => i.id)).toEqual(["u4"]);
     expect(skippedItems.map((i) => i.id)).toEqual(["u5"]);
+    expect(cancelledItems.map((i) => i.id)).toEqual(["u6"]);
+    expect(getPlainStageText(queue.find((i) => i.id === "u6")!)).toBe("Cancelled");
+    expect(getPlainStageText(queue.find((i) => i.id === "u5")!)).toBe("Skipped");
   });
 
   it("failed upload preserves uploaded chunks so Retry resumes from where it stopped", () => {

@@ -14,6 +14,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     <img
       src="/icon-192.png"
       alt="TeleVault Logo"
+      aria-label="TeleVault Logo"
+      role="img"
       width={typeof size === "number" ? size : undefined}
       height={typeof size === "number" ? size : undefined}
       style={{ width: pixelSize, height: pixelSize }}

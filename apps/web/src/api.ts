@@ -41,6 +41,9 @@ export interface ApiStatsResponse {
     lastSnapshotAt?: string | null;
     lastSnapshotError?: string | null;
     lastSnapshotSeq?: number;
+    leftoverChunksCount?: number;
+    leftoverChunksBytes?: number;
+    leftoverLastCountedAt?: string | null;
   };
 }
 
@@ -315,11 +318,32 @@ export const api = {
     return res.json();
   },
 
-  async deleteItem(id: string): Promise<{ ok: boolean }> {
+  async deleteItem(id: string): Promise<{
+    ok: boolean;
+    tombstoneSeq?: number;
+    deletedChunks?: number;
+    failedMessages?: Array<{ messageId: number; error: string }>;
+  }> {
     const res = await fetch(`/api/items/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     if (!res.ok) throw new Error(`Failed to delete item: HTTP ${res.status}`);
+    return res.json();
+  },
+
+  async deleteTelegramMessages(
+    messageIds: number[],
+  ): Promise<{
+    ok: boolean;
+    results: Array<{ messageId: number; ok: boolean; error?: string }>;
+  }> {
+    const res = await fetch("/api/messages/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messageIds }),
+    });
+    if (!res.ok)
+      throw new Error(`Failed to delete messages: HTTP ${res.status}`);
     return res.json();
   },
 
@@ -356,12 +380,16 @@ export const api = {
     }
   },
 
-  async getOrphanUploads(excludeUploadIds: string[] = []): Promise<{
+  async getOrphanUploads(
+    excludeUploadIds: string[] = [],
+    includePaused36h = false,
+  ): Promise<{
     ok: boolean;
     orphanCount: number;
     orphanSizeBytes: number;
     over48HoursCount: number;
     cutoffMs: number;
+    includePaused36h?: boolean;
     orphans: Array<{
       uploadId: string;
       fileName: string;
@@ -373,9 +401,14 @@ export const api = {
     }>;
   }> {
     try {
-      const query = excludeUploadIds.length > 0
-        ? `?exclude=${encodeURIComponent(excludeUploadIds.join(","))}`
-        : "";
+      const params = new URLSearchParams();
+      if (excludeUploadIds.length > 0) {
+        params.set("exclude", excludeUploadIds.join(","));
+      }
+      if (includePaused36h) {
+        params.set("includePaused36h", "true");
+      }
+      const query = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`/api/uploads/orphans${query}`);
       if (!res.ok) {
         return {
@@ -383,7 +416,7 @@ export const api = {
           orphanCount: 0,
           orphanSizeBytes: 0,
           over48HoursCount: 0,
-          cutoffMs: 3600000,
+          cutoffMs: 36 * 3600 * 1000,
           orphans: [],
         };
       }
@@ -394,13 +427,16 @@ export const api = {
         orphanCount: 0,
         orphanSizeBytes: 0,
         over48HoursCount: 0,
-        cutoffMs: 3600000,
+        cutoffMs: 36 * 3600 * 1000,
         orphans: [],
       };
     }
   },
 
-  async cleanupOrphanUploads(excludeUploadIds: string[] = []): Promise<{
+  async cleanupOrphanUploads(
+    excludeUploadIds: string[] = [],
+    includePaused36h = false,
+  ): Promise<{
     ok: boolean;
     deletedCount: number;
     deletedBytes: number;
@@ -416,7 +452,7 @@ export const api = {
       const res = await fetch("/api/uploads/orphans/cleanup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ excludeUploadIds }),
+        body: JSON.stringify({ excludeUploadIds, includePaused36h }),
       });
       if (!res.ok) {
         return {

@@ -70,7 +70,12 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
             dividerAbove: true,
             onClick: onDownloadFolder,
           },
-          { label: "Rename", icon: "edit" as const, onClick: onRenameFolder },
+          {
+            label: "Rename",
+            icon: "edit" as const,
+            shortcut: "F2",
+            onClick: onRenameFolder,
+          },
           {
             label: "Move to trash",
             icon: "trash" as const,

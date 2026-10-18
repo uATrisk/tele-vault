@@ -266,7 +266,12 @@ export class TelegramClient {
     );
     const res = await this.fetchWithRetry(url, { method: "POST" }, true);
     const data = (await res.json()) as any;
-    return !!data.ok;
+    if (!data.ok) {
+      throw new Error(
+        `deleteMessage failed: ${this.sanitize(data.description || "Telegram API rejected delete")}`,
+      );
+    }
+    return true;
   }
 
   public async pinChatMessage(

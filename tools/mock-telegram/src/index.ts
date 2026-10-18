@@ -508,6 +508,17 @@ export class MockTelegramServer {
     if (method === "deleteMessage") {
       const params = this.parseParams(req, url, bodyBuf);
       const msgId = Number(params.message_id);
+      if (!this.messages.has(msgId)) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error_code: 400,
+            description: "Bad Request: message to delete not found",
+          }),
+        );
+        return;
+      }
       const msg = this.messages.get(msgId);
       if (msg?.document?.file_id) {
         this.files.delete(msg.document.file_id);

@@ -48,7 +48,8 @@ export type UploadStatus =
   | "failed"
   | "error"
   | "skipped"
-  | "ignored";
+  | "ignored"
+  | "cancelled";
 
 export interface UploadQueueItem {
   id: string; // uploadId
@@ -595,7 +596,9 @@ export class UploadManager {
   public async cancel(id: string) {
     const idx = this.queue.findIndex((q) => q.id === id);
     if (idx !== -1) {
-      this.queue.splice(idx, 1);
+      const item = this.queue[idx];
+      item.status = "cancelled";
+      item.subStatus = undefined;
       await idb.deleteUploadJob(id).catch(() => {});
       await idb.deleteFileHandle(id).catch(() => {});
       this.notify();
@@ -653,7 +656,8 @@ export class UploadManager {
         q.status !== "verified" &&
         q.status !== "done" &&
         q.status !== "skipped" &&
-        q.status !== "ignored",
+        q.status !== "ignored" &&
+        q.status !== "cancelled",
     );
     for (const item of active) {
       await this.cancel(item.id);
@@ -662,7 +666,12 @@ export class UploadManager {
 
   public sendKeepalive() {
     const activeOrPausedIds = this.queue
-      .filter((q) => q.status !== "verified" && q.status !== "ignored")
+      .filter(
+        (q) =>
+          q.status !== "verified" &&
+          q.status !== "ignored" &&
+          q.status !== "cancelled",
+      )
       .map((q) => q.id);
     if (activeOrPausedIds.length > 0) {
       api.keepaliveUploads(activeOrPausedIds).catch(() => {});
@@ -671,7 +680,12 @@ export class UploadManager {
 
   public getActiveOrPausedUploadIds(): string[] {
     return this.queue
-      .filter((q) => q.status !== "verified" && q.status !== "ignored")
+      .filter(
+        (q) =>
+          q.status !== "verified" &&
+          q.status !== "ignored" &&
+          q.status !== "cancelled",
+      )
       .map((q) => q.id);
   }
 
@@ -753,7 +767,8 @@ export class UploadManager {
       (q) =>
         q.status !== "verified" &&
         q.status !== "skipped" &&
-        q.status !== "ignored",
+        q.status !== "ignored" &&
+        q.status !== "cancelled",
     );
     this.notify();
   }

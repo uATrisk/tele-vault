@@ -3,7 +3,11 @@ import { ItemManifest } from "@televault/crypto";
 import { Dialog } from "./ui/Dialog";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
-import { isInvalidMoveTarget, getFolderContents } from "../utils/folderTree";
+import {
+  isInvalidMoveTarget,
+  getFolderContents,
+  computeDeleteTargetStats,
+} from "../utils/folderTree";
 
 // --- 1. Rename Dialog ---
 interface RenameDialogProps {
@@ -343,31 +347,47 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
 interface ConfirmDeleteDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  count: number;
+  targets: ItemManifest[];
+  allItems: ItemManifest[];
   isEmptyTrash?: boolean;
   onConfirm: () => Promise<void> | void;
   isDeleting?: boolean;
   deleteProgress?: { current: number; total: number } | null;
+  failedDeletes?: Array<{ messageId: number; error: string }> | null;
 }
 
 export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
   isOpen,
   onClose,
-  count,
+  targets,
+  allItems,
   isEmptyTrash = false,
   onConfirm,
   isDeleting = false,
   deleteProgress = null,
+  failedDeletes = null,
 }) => {
+  const stats = React.useMemo(() => {
+    return computeDeleteTargetStats(targets, allItems, isEmptyTrash);
+  }, [targets, allItems, isEmptyTrash]);
+
   const current = deleteProgress?.current ?? 0;
-  const total = deleteProgress?.total ?? Math.max(1, count);
+  const total = deleteProgress?.total ?? Math.max(1, stats.toDelete.length);
   const pct = Math.round((current / total) * 100);
+
+  const dialogTitle = isEmptyTrash
+    ? "Empty trash permanently?"
+    : stats.isSingleFolder
+      ? `Permanently delete '${stats.targetName}'?`
+      : stats.isSingleFile
+        ? `Permanently delete '${stats.targetName}'?`
+        : `Delete ${targets.length} items permanently?`;
 
   return (
     <Dialog
       isOpen={isOpen}
       onClose={isDeleting ? () => {} : onClose}
-      title={isEmptyTrash ? "Empty trash?" : "Delete forever?"}
+      title={dialogTitle}
       actions={
         <>
           <Button variant="text" onClick={onClose} disabled={isDeleting}>
@@ -375,34 +395,56 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
           </Button>
           <Button
             variant="danger"
-            disabled={isDeleting}
+            disabled={isDeleting || stats.toDelete.length === 0}
             onClick={() => onConfirm()}
           >
             {isDeleting
               ? `Deleting (${current}/${total})...`
-              : "Delete forever"}
+              : "Delete permanently"}
           </Button>
         </>
       }
     >
-      <div className="space-y-3 text-sm text-text-secondary">
-        <p>
-          {isEmptyTrash
-            ? "All items in trash will be permanently deleted."
-            : `${count} item(s) will be permanently deleted.`}
+      <div className="space-y-3.5 text-sm">
+        {/* Real counts, folder name, and byte size confirmation */}
+        <p className="text-[14px] text-text-primary font-medium leading-relaxed">
+          {stats.confirmationMessage}
         </p>
-        <p className="text-xs text-danger font-medium">
-          Encrypted chunks will be permanently purged from your private Telegram
-          storage. This action cannot be undone.
-        </p>
+
+        <div className="p-3 rounded-xl bg-danger/5 border border-danger/20 text-xs text-danger space-y-1">
+          <div className="font-semibold flex items-center gap-1.5">
+            <Icon name="warning" size={16} />
+            <span>This action cannot be undone</span>
+          </div>
+          <p className="text-danger/90">
+            All encrypted pieces, previews, and thumbnails will be permanently purged from your private Telegram storage and vault database.
+          </p>
+        </div>
+
+        {failedDeletes && failedDeletes.length > 0 && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 space-y-1">
+            <div className="font-semibold flex items-center gap-1.5">
+              <Icon name="info" size={16} />
+              <span>{failedDeletes.length} message(s) could not be deleted from Telegram:</span>
+            </div>
+            <ul className="list-disc pl-4 space-y-0.5 font-mono text-[11px] max-h-24 overflow-y-auto">
+              {failedDeletes.map((f, i) => (
+                <li key={i}>Message #{f.messageId}: {f.error}</li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-text-secondary">
+              Added to your retry list in Settings &gt; Storage.
+            </p>
+          </div>
+        )}
 
         {isDeleting && (
           <div className="pt-2 animate-in fade-in duration-150">
             <div className="flex items-center justify-between text-xs text-text-secondary mb-1.5 font-medium">
-              <span>Purging encrypted files...</span>
+              <span>Purging encrypted files from Telegram...</span>
               <span>{pct}%</span>
             </div>
-            <div className="w-full h-2 bg-divider rounded-full overflow-hidden">
+            <div className="w-full h-2 bg-divider/60 rounded-full overflow-hidden">
               <div
                 className="h-full bg-danger transition-all duration-200"
                 style={{ width: `${Math.max(5, pct)}%` }}

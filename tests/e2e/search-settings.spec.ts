@@ -26,7 +26,9 @@ test.describe("Search Options, Filters, Logo, and Settings E2E", () => {
     });
 
     // 4. Verify TeleVault Brand Logo has proper aria-label
-    const logo = page.locator('svg[aria-label="TeleVault Logo"]').first();
+    const logo = page
+      .locator('[aria-label="TeleVault Logo"], [alt="TeleVault Logo"]')
+      .first();
     await expect(logo).toBeVisible();
 
     // 5. Verify Account Menu and Integrated Theme Switch
@@ -116,45 +118,33 @@ test.describe("Search Options, Filters, Logo, and Settings E2E", () => {
     await expect(page.locator("text=Type").first()).toBeVisible();
 
     // 8. Test Settings Modal
-    const settingsBtn = page.locator('button[aria-label="Settings"]').first();
-    await settingsBtn.click();
+    const avatarBtn2 = page.locator('button[aria-label="Account options"]').first();
+    await avatarBtn2.click();
+    await page.locator('button[role="menuitem"]:has-text("Settings")').click();
 
     // Verify Settings dialog
-    await expect(page.locator('h2:has-text("Vault Settings")')).toBeVisible();
-    await expect(
-      page.locator('button:has-text("General & Security")'),
-    ).toBeVisible();
-    await expect(
-      page.locator('button:has-text("Telegram Health")'),
-    ).toBeVisible();
-    await expect(
-      page.locator('button:has-text("Storage & Backup")'),
-    ).toBeVisible();
-    await expect(
-      page.locator('button:has-text("Change Passphrase")'),
-    ).toBeVisible();
+    await expect(page.locator('h2:has-text("Settings")')).toBeVisible();
+    await expect(page.locator("text=Vault Security & Auto-Lock")).toBeVisible();
+    await expect(page.locator("text=Change Passphrase")).toBeVisible();
 
-    // Test Auto-lock buttons in General tab
-    await expect(page.locator("text=Auto-Lock Inactivity Timer")).toBeVisible();
+    // Test Auto-lock buttons
     await page.click('button:has-text("15 minutes")');
 
-    // Test Change Passphrase tab with show/hide password toggle
-    await page.click('button:has-text("Change Passphrase")');
-    await expect(page.locator("text=Re-wrap Master Key")).toBeVisible();
-    const passInput = page.locator('input[placeholder*="Min 14 characters"]');
+    // Test Change Passphrase section with show/hide password toggle
+    const passInput = page.locator('input[placeholder*="Min 14 characters"]').first();
     await expect(passInput).toHaveAttribute("type", "password");
 
     // Toggle password visibility
-    const toggleEye = page.locator('button[aria-label="Show password"]');
+    const toggleEye = page.locator('button[aria-label="Show password"], button[aria-label="Show passphrase"]').first();
     await toggleEye.click();
     await expect(passInput).toHaveAttribute("type", "text");
-    await page.locator('button[aria-label="Hide password"]').click();
+    await page.locator('button[aria-label="Hide password"], button[aria-label="Hide passphrase"]').first().click();
     await expect(passInput).toHaveAttribute("type", "password");
 
     // Close Settings
     await page.click('button[aria-label="Close settings"]');
     await expect(
-      page.locator('h2:has-text("Vault Settings")'),
+      page.locator('h2:has-text("Settings")'),
     ).not.toBeVisible();
   });
 });

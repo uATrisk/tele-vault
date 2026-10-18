@@ -128,7 +128,9 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     await fileInput.setInputFiles(fixturePath);
 
     // Wait for upload to complete
-    await expect(page.locator("text=/upload.*complete/i").first()).toBeVisible({
+    await expect(
+      page.locator('main span[title*="mobile-test-photo"]').first(),
+    ).toBeVisible({
       timeout: 30000,
     });
 
@@ -212,7 +214,7 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
       .locator('[role="menuitem"]:has-text("Delete permanently")')
       .click();
     const confirmDeleteBtn = page
-      .locator('[role="dialog"] button:has-text("Delete forever")')
+      .locator('[role="dialog"] button:has-text("Delete permanently"), [role="dialog"] button:has-text("Delete forever")')
       .first();
     await expect(confirmDeleteBtn).toBeVisible({ timeout: 5000 });
     await confirmDeleteBtn.click();
