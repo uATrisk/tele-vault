@@ -520,11 +520,11 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             <div className="fixed inset-0 z-50 flex flex-col justify-end">
               {/* Backdrop */}
               <div
-                className="fixed inset-0 bg-black/50 backdrop-blur-xs animate-in fade-in-0 duration-200 motion-reduce:animate-none"
+                className="fixed inset-0 bg-black/50 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
                 onClick={() => setIsAccountMenuOpen(false)}
                 aria-hidden="true"
               />
-              {/* Bottom Sheet */}
+              {/* Bottom Sheet with solid background matching modern menus */}
               <div
                 ref={accountMenuRef}
                 role="menu"
@@ -532,29 +532,20 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 className="relative z-10 w-full max-h-[85vh] bg-surface dark:bg-[#1E1F20] text-text-primary rounded-t-3xl shadow-[0_-8px_32px_rgba(0,0,0,0.25)] border-t border-divider/40 p-4 pb-8 space-y-1 overflow-y-auto animate-in slide-in-from-bottom duration-200 motion-reduce:animate-none"
               >
                 {/* Drag pill indicator */}
-                <div className="w-10 h-1 rounded-full bg-divider/60 mx-auto mb-3 shrink-0" />
+                <div className="w-10 h-1 rounded-full bg-divider/60 mx-auto mb-2 shrink-0" />
 
-                {/* Account Identity Header */}
-                <div className="flex flex-col items-center pt-1 pb-3 px-2 text-center">
-                  <div className="w-14 h-14 rounded-full bg-accent text-white font-medium text-xl flex items-center justify-center shadow-xs select-none mb-2.5">
-                    T
-                  </div>
-                  <div className="text-[15px] font-semibold text-text-primary tracking-tight">
-                    TeleVault
-                  </div>
-                  <div className="text-[12px] text-text-secondary mt-0.5">
-                    Private Telegram Cloud
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 mt-2.5 rounded-full text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Session Active &amp; Encrypted</span>
-                  </div>
+                {/* Quiet top line */}
+                <div className="px-3 py-1.5 pb-2.5 text-xs font-medium text-text-secondary border-b border-divider/30 flex items-center justify-between">
+                  <span>Signed in to TeleVault</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    Active
+                  </span>
                 </div>
 
-                <div className="my-2 border-t border-divider/30" />
-
                 {/* Menu Action Items */}
-                <div className="space-y-1">
+                <div className="pt-1.5 space-y-1">
+                  {/* Theme Switch Row */}
                   <div
                     ref={(el) => { accountItemsRef.current[0] = el; }}
                     tabIndex={0}
@@ -576,7 +567,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                           className={isDark ? "text-sky-400" : "text-amber-500"}
                         />
                       </span>
-                      <span>Dark theme</span>
+                      <span>{isDark ? "Dark mode" : "Light mode"}</span>
                     </div>
                     <ThemeSwitch
                       isDark={isDark}
@@ -584,26 +575,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     />
                   </div>
 
-                  {onOpenUploadCenter && (
-                    <button
-                      ref={(el) => { accountItemsRef.current[1] = el; }}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setIsAccountMenuOpen(false);
-                        onOpenUploadCenter();
-                      }}
-                      className="w-full min-h-[48px] h-12 px-4 rounded-xl flex items-center gap-3.5 text-[15px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                    >
-                      <span className="w-6 h-6 flex items-center justify-center text-accent shrink-0">
-                        <Icon name="upload" size={20} />
-                      </span>
-                      <span>Upload Center</span>
-                    </button>
-                  )}
-
+                  {/* Settings */}
                   <button
-                    ref={(el) => { accountItemsRef.current[2] = el; }}
+                    ref={(el) => { accountItemsRef.current[1] = el; }}
                     type="button"
                     role="menuitem"
                     onClick={() => {
@@ -618,55 +592,47 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     <span>Settings</span>
                   </button>
 
+                  {/* Lock Vault */}
                   <button
-                    ref={(el) => { accountItemsRef.current[3] = el; }}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsAccountMenuOpen(false);
-                      onOpenSettings("wipe_check");
-                    }}
-                    className="w-full min-h-[48px] h-12 px-4 rounded-xl flex items-center gap-3.5 text-[15px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                  >
-                    <span className="w-6 h-6 flex items-center justify-center text-amber-500 shrink-0">
-                      <Icon name="checklist" size={20} />
-                    </span>
-                    <span>Before resetting your phone</span>
-                  </button>
-
-                  <button
-                    ref={(el) => { accountItemsRef.current[4] = el; }}
+                    ref={(el) => { accountItemsRef.current[2] = el; }}
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setIsAccountMenuOpen(false);
                       onLock();
                     }}
-                    className="w-full min-h-[48px] h-12 px-4 rounded-xl flex items-center gap-3.5 text-[15px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                    className="w-full min-h-[48px] py-2.5 px-4 rounded-xl flex items-start gap-3.5 text-[15px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
-                    <span className="w-6 h-6 flex items-center justify-center text-text-secondary shrink-0">
+                    <span className="w-6 h-6 flex items-center justify-center text-text-secondary shrink-0 mt-0.5">
                       <Icon name="lock" size={20} />
                     </span>
-                    <span>Lock Vault</span>
+                    <div className="flex flex-col">
+                      <span>Lock vault</span>
+                      <span className="text-xs text-text-secondary font-normal mt-0.5">Needs your passphrase to open again</span>
+                    </div>
                   </button>
                 </div>
 
                 <div className="my-2 border-t border-divider/30" />
 
+                {/* Log Out */}
                 <button
-                  ref={(el) => { accountItemsRef.current[5] = el; }}
+                  ref={(el) => { accountItemsRef.current[3] = el; }}
                   type="button"
                   role="menuitem"
                   onClick={() => {
                     setIsAccountMenuOpen(false);
                     onLogout();
                   }}
-                  className="w-full min-h-[48px] h-12 px-4 rounded-xl flex items-center gap-3.5 text-[15px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 active:bg-red-500/15 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-red-500/30"
+                  className="w-full min-h-[48px] py-2.5 px-4 rounded-xl flex items-start gap-3.5 text-[15px] font-medium text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-destructive/30"
                 >
-                  <span className="w-6 h-6 flex items-center justify-center text-red-500 shrink-0">
+                  <span className="w-6 h-6 flex items-center justify-center text-destructive shrink-0 mt-0.5">
                     <Icon name="logout" size={20} />
                   </span>
-                  <span>Log out</span>
+                  <div className="flex flex-col">
+                    <span>Log out</span>
+                    <span className="text-xs text-destructive/75 font-normal mt-0.5">Removes this device's session</span>
+                  </div>
                 </button>
               </div>
             </div>
@@ -675,31 +641,20 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
               ref={accountMenuRef}
               role="menu"
               tabIndex={-1}
-              className="absolute right-0 top-12 mt-2 w-80 p-3 bg-surface/98 dark:bg-[#1E1F20]/98 backdrop-blur-md text-text-primary rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.14),0_2px_10px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55),0_2px_10px_rgba(0,0,0,0.3)] border border-divider/40 select-none animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none motion-reduce:transition-none z-50 outline-none"
+              className="absolute right-0 top-12 mt-2 w-72 p-2 bg-surface dark:bg-[#1E1F20] text-text-primary rounded-2xl shadow-2xl border border-divider/40 select-none animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none motion-reduce:transition-none z-50 outline-none"
             >
-              {/* Account Identity Header */}
-              <div className="flex flex-col items-center pt-2 pb-3 px-2 text-center">
-                <div className="w-12 h-12 rounded-full bg-accent text-white font-medium text-lg flex items-center justify-center shadow-xs select-none mb-2">
-                  T
-                </div>
-                <div className="text-[14.5px] font-semibold text-text-primary tracking-tight">
-                  TeleVault
-                </div>
-                <div className="text-[12px] text-text-secondary mt-0.5">
-                  Private Telegram Cloud
-                </div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 mt-2 rounded-full text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Session Active &amp; Encrypted</span>
-                </div>
+              {/* Quiet top line */}
+              <div className="px-3 py-1.5 text-xs font-medium text-text-secondary border-b border-divider/30 flex items-center justify-between">
+                <span>Signed in to TeleVault</span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  Active
+                </span>
               </div>
 
-              {/* Clean Divider */}
-              <div className="my-1.5 mx-1 border-t border-divider/30" />
-
               {/* Menu Action Items */}
-              <div className="space-y-0.5">
-                {/* Day / Night Theme Switch Row */}
+              <div className="pt-1 space-y-0.5">
+                {/* Theme Switch Row */}
                 <div
                   ref={(el) => { accountItemsRef.current[0] = el; }}
                   tabIndex={0}
@@ -711,17 +666,17 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     }
                   }}
                   onClick={() => onThemeChange(isDark ? "light" : "dark")}
-                  className="w-full min-h-[40px] h-10 px-3.5 rounded-xl flex items-center justify-between text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                  className="w-full min-h-[40px] h-10 px-3 rounded-xl flex items-center justify-between text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="w-5 h-5 flex items-center justify-center text-text-secondary shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-5 h-5 flex items-center justify-center shrink-0">
                       <Icon
                         name={isDark ? "dark_mode" : "light_mode"}
-                        size={18}
+                        size={17}
                         className={isDark ? "text-sky-400" : "text-amber-500"}
                       />
                     </span>
-                    <span>Dark theme</span>
+                    <span>{isDark ? "Dark mode" : "Light mode"}</span>
                   </div>
                   <ThemeSwitch
                     isDark={isDark}
@@ -729,92 +684,65 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                   />
                 </div>
 
-                {onOpenUploadCenter && (
-                  <button
-                    ref={(el) => { accountItemsRef.current[1] = el; }}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsAccountMenuOpen(false);
-                      onOpenUploadCenter();
-                    }}
-                    className="w-full min-h-[40px] h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                  >
-                    <span className="w-5 h-5 flex items-center justify-center text-accent shrink-0">
-                      <Icon name="upload" size={18} />
-                    </span>
-                    <span>Upload Center</span>
-                  </button>
-                )}
-
+                {/* Settings */}
                 <button
-                  ref={(el) => { accountItemsRef.current[2] = el; }}
+                  ref={(el) => { accountItemsRef.current[1] = el; }}
                   type="button"
                   role="menuitem"
                   onClick={() => {
                     setIsAccountMenuOpen(false);
                     onOpenSettings("general");
                   }}
-                  className="w-full min-h-[40px] h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                  className="w-full min-h-[40px] h-10 px-3 rounded-xl flex items-center gap-2.5 text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
                   <span className="w-5 h-5 flex items-center justify-center text-text-secondary shrink-0">
-                    <Icon name="settings" size={18} />
+                    <Icon name="settings" size={17} />
                   </span>
                   <span>Settings</span>
                 </button>
 
+                {/* Lock Vault */}
                 <button
-                  ref={(el) => { accountItemsRef.current[3] = el; }}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsAccountMenuOpen(false);
-                    onOpenSettings("wipe_check");
-                  }}
-                  className="w-full min-h-[40px] h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-                >
-                  <span className="w-5 h-5 flex items-center justify-center text-amber-500 shrink-0">
-                    <Icon name="checklist" size={18} />
-                  </span>
-                  <span>Before resetting your phone</span>
-                </button>
-
-                {/* Lock Vault in Menu */}
-                <button
-                  ref={(el) => { accountItemsRef.current[4] = el; }}
+                  ref={(el) => { accountItemsRef.current[2] = el; }}
                   type="button"
                   role="menuitem"
                   onClick={() => {
                     setIsAccountMenuOpen(false);
                     onLock();
                   }}
-                  className="w-full min-h-[40px] h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                  className="w-full min-h-[48px] py-1.5 px-3 rounded-xl flex items-start gap-2.5 text-[13.5px] font-medium text-text-primary hover:bg-hover active:bg-hover/80 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                 >
-                  <span className="w-5 h-5 flex items-center justify-center text-text-secondary shrink-0">
-                    <Icon name="lock" size={18} />
+                  <span className="w-5 h-5 flex items-center justify-center text-text-secondary shrink-0 mt-0.5">
+                    <Icon name="lock" size={17} />
                   </span>
-                  <span>Lock Vault</span>
+                  <div className="flex flex-col">
+                    <span>Lock vault</span>
+                    <span className="text-[11px] text-text-secondary font-normal">Needs your passphrase to open again</span>
+                  </div>
                 </button>
               </div>
 
               {/* Clean Divider */}
-              <div className="my-1.5 mx-1 border-t border-divider/30" />
+              <div className="my-1 mx-1 border-t border-divider/30" />
 
-              {/* Log out Button */}
+              {/* Log Out */}
               <button
-                ref={(el) => { accountItemsRef.current[5] = el; }}
+                ref={(el) => { accountItemsRef.current[3] = el; }}
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   setIsAccountMenuOpen(false);
                   onLogout();
                 }}
-                className="w-full min-h-[40px] h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 active:bg-red-500/15 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-red-500/30"
+                className="w-full min-h-[48px] py-1.5 px-3 rounded-xl flex items-start gap-2.5 text-[13.5px] font-medium text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-destructive/30"
               >
-                <span className="w-5 h-5 flex items-center justify-center text-red-500 shrink-0">
-                  <Icon name="logout" size={18} />
+                <span className="w-5 h-5 flex items-center justify-center text-destructive shrink-0 mt-0.5">
+                  <Icon name="logout" size={17} />
                 </span>
-                <span>Log out</span>
+                <div className="flex flex-col">
+                  <span>Log out</span>
+                  <span className="text-[11px] text-destructive/75 font-normal">Removes this device's session</span>
+                </div>
               </button>
             </div>
           )

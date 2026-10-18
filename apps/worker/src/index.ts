@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, Context } from "hono";
 import { Env } from "./types";
 import { TelegramClient } from "./telegram";
 import { runDoctor } from "./doctor";
@@ -87,6 +87,19 @@ app.onError((err, c) => {
   }
   return c.json({ ok: false, error: msg }, 500);
 });
+
+/**
+ * Decides whether a Telegram message ID is protected and must NEVER be deleted.
+ * Invariant: Current pinned snapshot message plus setup message 255.
+ */
+export function isProtectedMessage(
+  messageId: number,
+  currentSnapshotMsgId: number | null,
+): boolean {
+  if (messageId === 255) return true;
+  if (currentSnapshotMsgId !== null && messageId === currentSnapshotMsgId) return true;
+  return false;
+}
 
 // 3. Public Endpoints (exempted in authMiddleware)
 app.get("/api/health", (c) => c.json({ ok: true }));
@@ -420,12 +433,13 @@ app.get("/api/uploads/orphans", async (c) => {
       .filter(Boolean),
   );
 
-  const includePaused36h =
-    c.req.query("includePaused36h") === "true" ||
-    c.req.query("includeRecent") === "true";
-  // Part D.3: exclude anything with a heartbeat in the last 36 hours (not 1 hour),
-  // unless user ticks "Also include uploads paused in the last 36 hours"
-  const cutoffMs = includePaused36h ? 5 * 60 * 1000 : 36 * 3600 * 1000;
+  const includeRecent =
+    c.req.query("includeRecent") === "true" ||
+    c.req.query("includePausedRecent") === "true" ||
+    c.req.query("includePaused36h") === "true";
+  // Part D: By default exclude anything with a heartbeat in the last 6 hours (not 36),
+  // unless user ticks "Also include recently paused uploads"
+  const cutoffMs = includeRecent ? 5 * 60 * 1000 : 6 * 3600 * 1000;
   const cutoffTime = Date.now() - cutoffMs;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
 
@@ -468,6 +482,8 @@ app.get("/api/uploads/orphans", async (c) => {
   let totalChunks = 0;
   let totalSizeBytes = 0;
   let over48HoursCount = 0;
+  let over48HoursBytes = 0;
+  let oldestCreatedAt: number | null = null;
 
   for (const r of orphanRows.results) {
     if (
@@ -485,7 +501,9 @@ app.get("/api/uploads/orphans", async (c) => {
     const isOver48 = r.created_at < fortyEightHoursAgo;
     if (isOver48) {
       over48HoursCount++;
+      over48HoursBytes += chunkBytes;
     }
+    oldestCreatedAt = oldestCreatedAt === null ? r.created_at : Math.min(oldestCreatedAt, r.created_at);
 
     const existing = grouped.get(r.upload_id);
     if (!existing) {
@@ -512,33 +530,46 @@ app.get("/api/uploads/orphans", async (c) => {
     }
   }
 
+  const hoursRemaining = oldestCreatedAt !== null
+    ? Math.max(0, Math.floor((48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000))
+    : 48;
+
   return c.json({
     ok: true,
     orphanCount: totalChunks,
     orphanSizeBytes: totalSizeBytes,
     over48HoursCount,
+    over48HoursBytes,
+    hoursRemaining,
     cutoffMs,
-    includePaused36h,
+    includePausedRecent: includeRecent,
+    includePaused36h: includeRecent,
     orphans: Array.from(grouped.values()),
   });
 });
 
-app.post("/api/uploads/orphans/cleanup", async (c) => {
+const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   const body = await c.req.json().catch(() => ({}));
   const excludeUploadIds: string[] = Array.isArray(body?.excludeUploadIds)
     ? body.excludeUploadIds
     : [];
   const excludeSet = new Set(excludeUploadIds);
-  const includePaused36h = Boolean(
-    body?.includePaused36h || body?.includeRecent,
+  const includeRecent = Boolean(
+    body?.includePausedRecent || body?.includeRecent || body?.includePaused36h,
   );
 
-  // Part D.3: exclude anything with a heartbeat in the last 36 hours (not 1 hour),
-  // unless user ticks "Also include uploads paused in the last 36 hours"
-  const cutoffMs = includePaused36h ? 5 * 60 * 1000 : 36 * 3600 * 1000;
+  // Part D: By default exclude anything with a heartbeat in the last 6 hours (not 36),
+  // unless user ticks "Also include recently paused uploads"
+  const cutoffMs = includeRecent ? 5 * 60 * 1000 : 6 * 3600 * 1000;
   const cutoffTime = Date.now() - cutoffMs;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
   const tg = new TelegramClient(c.env);
+
+  // Protected messages safety invariant: never touch message 255 or current snapshot messages
+  const snapMeta = await c.env.DB.prepare(
+    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
+  ).first<{ value: string }>();
+  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
 
   const orphanRows = await c.env.DB.prepare(
     `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, 
@@ -569,7 +600,7 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
   }> = [];
 
   for (const row of orphanRows.results) {
-    if (row.message_id === 255) continue;
+    if (isProtectedMessage(row.message_id, snapshotMsgId)) continue;
     if (
       excludeSet.has(row.upload_id) ||
       (row.upload_id.endsWith("_prev") &&
@@ -593,6 +624,17 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
       continue;
     }
 
+    // Part D.5: Leftovers already older than 48 hours cannot be removed by Telegram bot API.
+    // Show them as "Can't be removed (older than 2 days)" and NEVER pretend they were deleted.
+    if (row.created_at < fortyEightHoursAgo) {
+      failedList.push({
+        messageId: row.message_id,
+        error: "Can't be removed (older than 2 days)",
+        over48Hours: true,
+      });
+      continue;
+    }
+
     try {
       await tg.deleteMessage(row.message_id);
       await c.env.DB.prepare(
@@ -606,7 +648,7 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
       failedList.push({
         messageId: row.message_id,
         error: err.message || "Failed to delete message",
-        over48Hours: row.created_at < fortyEightHoursAgo,
+        over48Hours: false,
       });
     }
   }
@@ -619,10 +661,13 @@ app.post("/api/uploads/orphans/cleanup", async (c) => {
     failedList,
     notice:
       failedList.length > 0
-        ? "Telegram Bot API prevents deleting messages older than 48 hours or unconfirmed messages."
+        ? "Telegram Bot API prevents deleting messages older than 48 hours."
         : null,
   });
-});
+};
+
+app.post("/api/uploads/orphans/cleanup", handleOrphanCleanup);
+app.post("/api/cleanup/pending-chunks", handleOrphanCleanup);
 
 // --- Upload Session Status & Resume (Section 5.1) ---
 app.get("/api/uploads/:uploadId", async (c) => {
@@ -699,8 +744,7 @@ app.get("/api/chunks/:fileId", async (c) => {
 });
 
 // --- Upload Cancellation & Cleanup (DATA-01) ---
-app.delete("/api/uploads/:uploadId", async (c) => {
-  const uploadId = c.req.param("uploadId");
+const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: string) => {
   if (
     !uploadId ||
     typeof uploadId !== "string" ||
@@ -712,6 +756,12 @@ app.delete("/api/uploads/:uploadId", async (c) => {
 
   const tg = new TelegramClient(c.env);
   const prevUploadId = `${uploadId}_prev`;
+
+  // Protected messages safety invariant: never touch message 255 or current snapshot messages
+  const snapMeta = await c.env.DB.prepare(
+    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
+  ).first<{ value: string }>();
+  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
 
   // 1. Fetch pending chunks for this upload (including preview chunks)
   const pendingRows = await c.env.DB.prepare(
@@ -725,8 +775,8 @@ app.delete("/api/uploads/:uploadId", async (c) => {
   const failedList: Array<{ messageId: number; error: string }> = [];
 
   for (const row of pendingRows.results) {
-    // Invariant protection: never delete pinned setup message 255
-    if (row.message_id === 255) continue;
+    // Invariant protection: never delete pinned snapshot or setup message 255
+    if (isProtectedMessage(row.message_id, snapshotMsgId)) continue;
 
     // Safety: verify chunk does not belong to a committed item
     const committedCheck = await c.env.DB.prepare(
@@ -767,6 +817,20 @@ app.delete("/api/uploads/:uploadId", async (c) => {
     failedCount: failedList.length,
     failedMessages: failedList,
   });
+};
+
+app.delete("/api/uploads/:uploadId", async (c) => {
+  return handleCancelUpload(c, c.req.param("uploadId"));
+});
+
+// Endpoint alias for upload cancel (Part E.2)
+app.post("/api/upload/cancel", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { uploadId?: string };
+  const uploadId = body?.uploadId;
+  if (!uploadId || typeof uploadId !== "string") {
+    return c.json({ ok: false, error: "uploadId is required" }, 400);
+  }
+  return handleCancelUpload(c, uploadId);
 });
 
 
@@ -1028,10 +1092,7 @@ app.delete("/api/items/:id", async (c) => {
   let deletedChunks = 0;
 
   for (const ch of chunkRows.results) {
-    if (
-      ch.message_id === 255 ||
-      (snapshotMsgId !== null && ch.message_id === snapshotMsgId)
-    ) {
+    if (isProtectedMessage(ch.message_id, snapshotMsgId)) {
       continue; // Protected system message
     }
 
@@ -1083,7 +1144,7 @@ app.post("/api/messages/delete", async (c) => {
 
   const results: Array<{ messageId: number; ok: boolean; error?: string }> = [];
   for (const mid of body.messageIds) {
-    if (mid === 255 || (snapshotMsgId !== null && mid === snapshotMsgId)) {
+    if (isProtectedMessage(mid, snapshotMsgId)) {
       results.push({
         messageId: mid,
         ok: false,
@@ -1233,7 +1294,7 @@ app.get("/api/stats", async (c) => {
   }>();
 
   const metaRows = await c.env.DB.prepare(
-    "SELECT key, value FROM meta WHERE key IN ('last_snapshot_at', 'last_snapshot_error', 'last_snapshot_seq', 'leftover_chunks_count', 'leftover_chunks_bytes', 'leftover_last_counted_at')",
+    "SELECT key, value FROM meta WHERE key IN ('last_snapshot_at', 'last_snapshot_error', 'last_snapshot_seq', 'leftover_chunks_count', 'leftover_chunks_bytes', 'leftover_last_counted_at', 'leftover_hours_remaining')",
   ).all<{ key: string; value: string }>();
   const metaMap = Object.fromEntries(
     (metaRows.results || []).map((r) => [r.key, r.value]),
@@ -1258,6 +1319,9 @@ app.get("/api/stats", async (c) => {
         ? parseInt(metaMap["leftover_chunks_bytes"], 10)
         : 0,
       leftoverLastCountedAt: metaMap["leftover_last_counted_at"] || null,
+      leftoverHoursRemaining: metaMap["leftover_hours_remaining"]
+        ? parseInt(metaMap["leftover_hours_remaining"], 10)
+        : 48,
     },
   });
 });
@@ -1432,19 +1496,25 @@ export default {
     }
 
     // 2. PART D SAFETY: Cron does NOT delete anything automatically!
-    // It only counts leftover pending_chunks (>36h without heartbeat) and stores the count in meta for user notification.
-    const thirtySixHoursAgo = Date.now() - 36 * 60 * 60 * 1000;
+    // It only counts leftover pending_chunks (>6h without heartbeat) and stores the count in meta for user notification.
+    const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
     const leftoverRow = await env.DB.prepare(
-      `SELECT count(*) as count, COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as size_bytes
+      `SELECT count(*) as count,
+              COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as size_bytes,
+              MIN(p.created_at) as oldest_created_at
        FROM pending_chunks p
        LEFT JOIN chunks c ON p.message_id = c.message_id
        WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
     )
-      .bind(thirtySixHoursAgo)
-      .first<{ count: number; size_bytes: number }>();
+      .bind(sixHoursAgo)
+      .first<{ count: number; size_bytes: number; oldest_created_at: number | null }>();
 
     const leftoverCount = leftoverRow?.count || 0;
     const leftoverBytes = leftoverRow?.size_bytes || 0;
+    const oldestCreatedAt = leftoverRow?.oldest_created_at ?? null;
+    const hoursRemaining = oldestCreatedAt !== null
+      ? Math.max(0, Math.floor((48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000))
+      : 48;
 
     await env.DB.batch([
       env.DB
@@ -1462,6 +1532,11 @@ export default {
           "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_last_counted_at', ?)",
         )
         .bind(new Date().toISOString()),
+      env.DB
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_hours_remaining', ?)",
+        )
+        .bind(String(hoursRemaining)),
     ]);
   },
 };

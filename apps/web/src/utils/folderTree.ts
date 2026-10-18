@@ -124,6 +124,7 @@ export interface DeleteTargetStats {
   isSingleFolder: boolean;
   isSingleFile: boolean;
   confirmationMessage: string;
+  deleteDescription: string;
 }
 
 /**
@@ -210,6 +211,16 @@ export function computeDeleteTargetStats(
     confirmationMessage = `Permanently delete ${targets.length} selected items and their contents (${fileCount} ${fileCount === 1 ? "file" : "files"}, ${folderCount} ${folderCount === 1 ? "folder" : "folders"}, ${formatBytes(totalBytes)})? This cannot be undone.`;
   }
 
+  // Part A calm one-line description: never show 0 count, show folders only when > 0
+  const parts: string[] = [];
+  if (folderCount > 0) {
+    parts.push(`${folderCount} ${folderCount === 1 ? "folder" : "folders"}`);
+  }
+  if (fileCount > 0 || folderCount === 0) {
+    parts.push(`${fileCount} ${fileCount === 1 ? "file" : "files"}`);
+  }
+  const deleteDescription = `${parts.join(" and ")} (${formatBytes(totalBytes)}) will be deleted forever.`;
+
   return {
     fileCount,
     folderCount,
@@ -220,6 +231,7 @@ export function computeDeleteTargetStats(
     isSingleFolder,
     isSingleFile,
     confirmationMessage,
+    deleteDescription,
   };
 }
 

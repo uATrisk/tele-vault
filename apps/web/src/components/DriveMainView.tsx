@@ -239,10 +239,11 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   });
   const [isDragOverOverlay, setIsDragOverOverlay] = useState(false);
 
-  // Part D.2: Daily cleanup notice for unfinished uploads (>0 bytes, shown once a day at most)
+  // Part D: Cleanup notice for unfinished uploads (>0 bytes)
   const [cleanupNotice, setCleanupNotice] = useState<{
     bytes: number;
     count: number;
+    hoursRemaining?: number;
   } | null>(null);
 
   useEffect(() => {
@@ -250,7 +251,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       try {
         const lastDismissedStr = localStorage.getItem("tv_cleanup_notice_dismissed");
         const lastDismissed = lastDismissedStr ? parseInt(lastDismissedStr, 10) : 0;
-        // Show once a day at most (24 hours)
+        // Show once a day at most if explicitly dismissed
         if (Date.now() - lastDismissed < 86400000) {
           return;
         }
@@ -260,6 +261,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           setCleanupNotice({
             bytes: res.stats.leftoverChunksBytes,
             count: res.stats.leftoverChunksCount || 1,
+            hoursRemaining: res.stats.leftoverHoursRemaining ?? 48,
           });
         }
       } catch {
@@ -420,7 +422,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         onModifiedFilterChange={onModifiedFilterChange}
       />
 
-      {/* 2b. Daily Leftover Cleanup Notice (Part D.2) */}
+      {/* 2b. Daily Leftover Cleanup Notice (Part D.3) */}
       {cleanupNotice && cleanupNotice.bytes > 0 && (
         <div
           data-testid="cleanup-daily-notice"
@@ -429,7 +431,11 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Icon name="warning" size={16} className="text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="truncate">
-              You have {formatBytes(cleanupNotice.bytes)} of unfinished uploads. Clean up within 2 days, or Telegram won't let us remove them.
+              You have {formatBytes(cleanupNotice.bytes)} of unfinished uploads. Clean up within{" "}
+              {cleanupNotice.hoursRemaining !== undefined && cleanupNotice.hoursRemaining > 0
+                ? `${cleanupNotice.hoursRemaining} hours`
+                : "2 days"}
+              , or Telegram won't let us remove them.
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -472,7 +478,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             <button
               type="button"
               onClick={onEmptyTrash}
-              className="px-3.5 py-1.5 rounded-full text-xs font-medium text-danger hover:bg-danger/10 border border-danger/30 transition-all flex items-center gap-1.5 shrink-0 shadow-xs active:scale-95"
+              className="px-3 py-1.5 rounded-xl text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Icon name="delete_forever" size={15} />
               <span>Empty trash</span>

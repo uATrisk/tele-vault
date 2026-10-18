@@ -375,19 +375,11 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
   const total = deleteProgress?.total ?? Math.max(1, stats.toDelete.length);
   const pct = Math.round((current / total) * 100);
 
-  const dialogTitle = isEmptyTrash
-    ? "Empty trash permanently?"
-    : stats.isSingleFolder
-      ? `Permanently delete '${stats.targetName}'?`
-      : stats.isSingleFile
-        ? `Permanently delete '${stats.targetName}'?`
-        : `Delete ${targets.length} items permanently?`;
-
   return (
     <Dialog
       isOpen={isOpen}
       onClose={isDeleting ? () => {} : onClose}
-      title={dialogTitle}
+      title="Delete forever?"
       actions={
         <>
           <Button variant="text" onClick={onClose} disabled={isDeleting}>
@@ -400,59 +392,48 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
           >
             {isDeleting
               ? `Deleting (${current}/${total})...`
-              : "Delete permanently"}
+              : "Delete forever"}
           </Button>
         </>
       }
     >
-      <div className="space-y-3.5 text-sm">
-        {/* Real counts, folder name, and byte size confirmation */}
-        <p className="text-[14px] text-text-primary font-medium leading-relaxed">
-          {stats.confirmationMessage}
+      <div className="space-y-2.5 text-sm">
+        {/* Part A: One line: "1 file (2.4 MB) will be deleted forever." Show folders only when there are any */}
+        <p className="text-[14px] text-text-primary font-normal leading-relaxed">
+          {stats.deleteDescription}
         </p>
 
-        <div className="p-3 rounded-xl bg-danger/5 border border-danger/20 text-xs text-danger space-y-1">
-          <div className="font-semibold flex items-center gap-1.5">
-            <Icon name="warning" size={16} />
-            <span>This action cannot be undone</span>
-          </div>
-          <p className="text-danger/90">
-            All encrypted pieces, previews, and thumbnails will be permanently purged from your private Telegram storage and vault database.
-          </p>
-        </div>
+        {/* Part A: One small grey note: "This can't be undone." */}
+        <p className="text-xs text-text-secondary/80">
+          This can't be undone.
+        </p>
 
         {failedDeletes && failedDeletes.length > 0 && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 space-y-1">
+          <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 space-y-1">
             <div className="font-semibold flex items-center gap-1.5">
               <Icon name="info" size={16} />
-              <span>{failedDeletes.length} message(s) could not be deleted from Telegram:</span>
+              <span>{failedDeletes.length} message(s) could not be removed:</span>
             </div>
             <ul className="list-disc pl-4 space-y-0.5 font-mono text-[11px] max-h-24 overflow-y-auto">
               {failedDeletes.map((f, i) => (
                 <li key={i}>Message #{f.messageId}: {f.error}</li>
               ))}
             </ul>
-            <p className="text-[11px] text-text-secondary">
-              Added to your retry list in Settings &gt; Storage.
-            </p>
           </div>
         )}
 
         {isDeleting && (
           <div className="pt-2 animate-in fade-in duration-150">
             <div className="flex items-center justify-between text-xs text-text-secondary mb-1.5 font-medium">
-              <span>Purging encrypted files from Telegram...</span>
+              <span>Deleting files...</span>
               <span>{pct}%</span>
             </div>
-            <div className="w-full h-2 bg-divider/60 rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-divider/40 rounded-full overflow-hidden">
               <div
                 className="h-full bg-danger transition-all duration-200"
                 style={{ width: `${Math.max(5, pct)}%` }}
               />
             </div>
-            <p className="text-center text-xs text-text-secondary mt-2">
-              Deleting {current} of {total} items from Telegram...
-            </p>
           </div>
         )}
       </div>

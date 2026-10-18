@@ -44,6 +44,7 @@ export interface ApiStatsResponse {
     leftoverChunksCount?: number;
     leftoverChunksBytes?: number;
     leftoverLastCountedAt?: string | null;
+    leftoverHoursRemaining?: number;
   };
 }
 

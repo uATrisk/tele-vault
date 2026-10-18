@@ -1,11 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import worker from "./index";
 import { createMockD1Database } from "./test-d1";
 import { Env } from "./types";
 import { signSession, SESSION_COOKIE_NAME } from "./auth";
 import { MockTelegramServer } from "@televault/mock-telegram";
 
-describe("PART D: Cleanup Safety — No Automatic Deletion & 36-Hour Rule", () => {
+describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Schema Consistency", () => {
   let mockTelegram: MockTelegramServer;
   let telegramBaseUrl: string;
   let env: Env;
@@ -37,26 +37,39 @@ describe("PART D: Cleanup Safety — No Automatic Deletion & 36-Hour Rule", () =
     authCookie = `${SESSION_COOKIE_NAME}=${signed}`;
   });
 
-  it("1. Cron deletes NOTHING: only counts leftovers and stores stats in meta", async () => {
-    const fortyHoursAgo = Date.now() - 40 * 3600 * 1000;
-    const sixtyHoursAgo = Date.now() - 60 * 3600 * 1000;
+  it("1. Cron (every 3h) deletes NOTHING: counts 6h leftovers with fake clock and computes hoursRemaining", async () => {
+    const baseTime = 1700000000000;
+    vi.useFakeTimers();
+    vi.setSystemTime(baseTime);
 
-    // Insert pending chunks that are older than 36h
+    // Upload 1: active 2 hours ago (heartbeat <6h -> NOT a leftover)
+    const twoHoursAgo = baseTime - 2 * 3600 * 1000;
+    // Upload 2: abandoned 10 hours ago (heartbeat >6h -> leftover, created 10h ago -> 38h left)
+    const tenHoursAgo = baseTime - 10 * 3600 * 1000;
+    // Upload 3: abandoned 50 hours ago (>48h -> leftover, created 50h ago -> 0h left)
+    const fiftyHoursAgo = baseTime - 50 * 3600 * 1000;
+
     await env.DB.prepare(
       `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at) 
-       VALUES ('up-old-1', 0, 801, 'fid-801', ?, 1024, ?),
-              ('up-old-2', 0, 802, 'fid-802', ?, 2048, ?)`,
+       VALUES ('up-active', 0, 801, 'fid-801', ?, 1024, ?),
+              ('up-abandoned-10h', 0, 802, 'fid-802', ?, 2048, ?),
+              ('up-abandoned-50h', 0, 803, 'fid-803', ?, 4096, ?)`,
     )
-      .bind(fortyHoursAgo, fortyHoursAgo, sixtyHoursAgo, sixtyHoursAgo)
+      .bind(
+        twoHoursAgo, twoHoursAgo,
+        tenHoursAgo, tenHoursAgo,
+        fiftyHoursAgo, fiftyHoursAgo,
+      )
       .run();
 
-    mockTelegram.messages.set(801, { message_id: 801, text: "leftover-1" });
-    mockTelegram.messages.set(802, { message_id: 802, text: "leftover-2" });
+    mockTelegram.messages.set(801, { message_id: 801, text: "active" });
+    mockTelegram.messages.set(802, { message_id: 802, text: "abandoned-10h" });
+    mockTelegram.messages.set(803, { message_id: 803, text: "abandoned-50h" });
 
-    // Execute scheduled cron handler
+    // Execute scheduled cron handler (every 3 hours)
     const scheduledEvent = {
-      cron: "0 3 * * *",
-      scheduledTime: Date.now(),
+      cron: "0 */3 * * *",
+      scheduledTime: baseTime,
       type: "cron",
     } as any;
     const ctx = {
@@ -66,40 +79,59 @@ describe("PART D: Cleanup Safety — No Automatic Deletion & 36-Hour Rule", () =
 
     await worker.scheduled(scheduledEvent, env, ctx);
 
-    // CRITICAL: Telegram messages MUST STILL EXIST (cron deletes nothing!)
+    // CRITICAL: Telegram messages MUST STILL EXIST (cron NEVER deletes anything)
     expect(mockTelegram.messages.has(801)).toBe(true);
     expect(mockTelegram.messages.has(802)).toBe(true);
+    expect(mockTelegram.messages.has(803)).toBe(true);
 
     // CRITICAL: D1 pending_chunks rows MUST STILL EXIST
     const pendingCount = await env.DB.prepare("SELECT count(*) as c FROM pending_chunks").first<{ c: number }>();
-    expect(pendingCount?.c).toBe(2);
+    expect(pendingCount?.c).toBe(3);
 
-    // Meta table records the counted leftovers
+    // Meta table records the counted leftovers (>6h: 802 and 803, total 2 chunks = 6144 bytes)
     const countRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_chunks_count'").first<{ value: string }>();
     expect(countRow?.value).toBe("2");
 
     const bytesRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_chunks_bytes'").first<{ value: string }>();
-    expect(bytesRow?.value).toBe("3072");
+    expect(bytesRow?.value).toBe("6144");
 
-    const countedAtRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_last_counted_at'").first<{ value: string }>();
-    expect(countedAtRow?.value).toBeDefined();
+    const hoursRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_hours_remaining'").first<{ value: string }>();
+    expect(hoursRow?.value).toBeDefined();
+
+    // Verify GET /api/stats reports these metrics
+    const signed = await signSession(`uid_${baseTime}`, env.SESSION_SECRET);
+    const testCookie = `${SESSION_COOKIE_NAME}=${signed}`;
+
+    const statsRes = await worker.fetch(
+      new Request("http://localhost/api/stats", {
+        headers: { Host: "localhost", Cookie: testCookie },
+      }),
+      env,
+    );
+    const statsData = await statsRes.json() as any;
+    expect(statsData.stats.leftoverChunksCount).toBe(2);
+    expect(statsData.stats.leftoverChunksBytes).toBe(6144);
+    expect(typeof statsData.stats.leftoverHoursRemaining).toBe("number");
+
+    vi.useRealTimers();
   });
 
-  it("2. GET /api/uploads/orphans excludes recent heartbeats (<36h) by default, includes with includePaused36h", async () => {
-    const twoHoursAgo = Date.now() - 2 * 3600 * 1000;
-    const fortyHoursAgo = Date.now() - 40 * 3600 * 1000;
+  it("2. GET /api/uploads/orphans excludes recent heartbeats (<6h) by default, includes with includeRecent/includePausedRecent", async () => {
+    const now = Date.now();
+    const twoHoursAgo = now - 2 * 3600 * 1000;
+    const eightHoursAgo = now - 8 * 3600 * 1000;
 
-    // Upload A: paused 2 hours ago (heartbeat in last 36h)
-    // Upload B: abandoned 40 hours ago (no heartbeat in last 36h)
+    // Upload A: heartbeat 2 hours ago (<6h)
+    // Upload B: abandoned 8 hours ago (>6h)
     await env.DB.prepare(
       `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at, file_name) 
-       VALUES ('up-paused-recent', 0, 901, 'fid-901', ?, 5000, ?, 'recent.mp4'),
-              ('up-abandoned-old', 0, 902, 'fid-902', ?, 8000, ?, 'old.mp4')`,
+       VALUES ('up-recent-2h', 0, 901, 'fid-901', ?, 5000, ?, 'recent.mp4'),
+              ('up-stale-8h', 0, 902, 'fid-902', ?, 8000, ?, 'stale.mp4')`,
     )
-      .bind(twoHoursAgo, twoHoursAgo, fortyHoursAgo, fortyHoursAgo)
+      .bind(twoHoursAgo, twoHoursAgo, eightHoursAgo, eightHoursAgo)
       .run();
 
-    // 1. Default request: excludes upload active in last 36 hours
+    // 1. Default request: excludes upload active in last 6 hours
     const defaultRes = await worker.fetch(
       new Request("http://localhost/api/uploads/orphans", {
         headers: { Host: "localhost", Cookie: authCookie },
@@ -109,13 +141,14 @@ describe("PART D: Cleanup Safety — No Automatic Deletion & 36-Hour Rule", () =
     expect(defaultRes.status).toBe(200);
     const defaultData = await defaultRes.json() as any;
     expect(defaultData.ok).toBe(true);
-    expect(defaultData.orphanCount).toBe(1); // Only old.mp4
+    expect(defaultData.orphanCount).toBe(1); // Only stale.mp4
     expect(defaultData.orphans).toHaveLength(1);
-    expect(defaultData.orphans[0].fileName).toBe("old.mp4");
+    expect(defaultData.orphans[0].fileName).toBe("stale.mp4");
+    expect(defaultData.cutoffMs).toBe(6 * 3600 * 1000);
 
-    // 2. Request with includePaused36h=true: includes both
+    // 2. Request with includePausedRecent=true: includes both
     const includeRes = await worker.fetch(
-      new Request("http://localhost/api/uploads/orphans?includePaused36h=true", {
+      new Request("http://localhost/api/uploads/orphans?includePausedRecent=true", {
         headers: { Host: "localhost", Cookie: authCookie },
       }),
       env,
@@ -126,57 +159,151 @@ describe("PART D: Cleanup Safety — No Automatic Deletion & 36-Hour Rule", () =
     expect(includeData.orphanCount).toBe(2);
     const fileNames = includeData.orphans.map((o: any) => o.fileName);
     expect(fileNames).toContain("recent.mp4");
-    expect(fileNames).toContain("old.mp4");
+    expect(fileNames).toContain("stale.mp4");
   });
 
-  it("3. Manual cleanup respects 36-hour rule and includePaused36h option", async () => {
-    const twoHoursAgo = Date.now() - 2 * 3600 * 1000;
-    const fortyHoursAgo = Date.now() - 40 * 3600 * 1000;
+  it("3. Manual cleanup: excludes <6h heartbeats by default, and reports >48h chunks as unremovable", async () => {
+    const now = Date.now();
+    const twoHoursAgo = now - 2 * 3600 * 1000;
+    const tenHoursAgo = now - 10 * 3600 * 1000;
+    const fiftyHoursAgo = now - 50 * 3600 * 1000;
 
     await env.DB.prepare(
       `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at) 
-       VALUES ('up-active', 0, 911, 'fid-911', ?, 1024, ?),
-              ('up-stale', 0, 912, 'fid-912', ?, 2048, ?)`,
+       VALUES ('up-active-2h', 0, 911, 'fid-911', ?, 1024, ?),
+              ('up-stale-10h', 0, 912, 'fid-912', ?, 2048, ?),
+              ('up-ancient-50h', 0, 913, 'fid-913', ?, 4096, ?)`,
     )
-      .bind(twoHoursAgo, twoHoursAgo, fortyHoursAgo, fortyHoursAgo)
+      .bind(
+        twoHoursAgo, twoHoursAgo,
+        tenHoursAgo, tenHoursAgo,
+        fiftyHoursAgo, fiftyHoursAgo,
+      )
       .run();
 
-    mockTelegram.messages.set(911, { message_id: 911, text: "active-upload" });
-    mockTelegram.messages.set(912, { message_id: 912, text: "stale-upload" });
+    mockTelegram.messages.set(911, { message_id: 911, text: "active-2h" });
+    mockTelegram.messages.set(912, { message_id: 912, text: "stale-10h" });
+    mockTelegram.messages.set(913, { message_id: 913, text: "ancient-50h" });
 
-    // Cleanup without includePaused36h: deletes ONLY stale (>36h), protects active (<36h)
-    const res1 = await worker.fetch(
+    // Cleanup without includePausedRecent:
+    // - up-active-2h (<6h) is protected and not touched
+    // - up-stale-10h (>6h, <48h) is deleted from Telegram and D1
+    // - up-ancient-50h (>48h) cannot be deleted by Telegram: reported as unremovable, NOT deleted from Telegram, never pretended deleted
+    const res = await worker.fetch(
       new Request("http://localhost/api/uploads/orphans/cleanup", {
         method: "POST",
         headers: { Host: "localhost", Cookie: authCookie, "Content-Type": "application/json" },
-        body: JSON.stringify({ includePaused36h: false }),
+        body: JSON.stringify({ includePausedRecent: false }),
       }),
       env,
     );
-    expect(res1.status).toBe(200);
-    const data1 = await res1.json() as any;
-    expect(data1.ok).toBe(true);
-    expect(data1.deletedCount).toBe(1); // Only stale
+    expect(res.status).toBe(200);
+    const data = await res.json() as any;
+    expect(data.ok).toBe(true);
+    expect(data.deletedCount).toBe(1); // Only 912 was deleted
+    expect(data.deletedBytes).toBe(2048);
 
-    // Active upload chunk (911) is STILL in Telegram and D1!
+    // Active upload chunk (911) is STILL in Telegram
     expect(mockTelegram.messages.has(911)).toBe(true);
     // Stale upload chunk (912) was deleted from Telegram
     expect(mockTelegram.messages.has(912)).toBe(false);
+    // Ancient upload chunk (913) was NOT deleted from Telegram
+    expect(mockTelegram.messages.has(913)).toBe(true);
 
-    // Now cleanup with includePaused36h: true: deletes active upload too
-    const res2 = await worker.fetch(
-      new Request("http://localhost/api/uploads/orphans/cleanup", {
+    // Ancient chunk is reported in failedList with exact message
+    expect(data.failedCount).toBe(1);
+    expect(data.failedList[0]).toMatchObject({
+      messageId: 913,
+      error: "Can't be removed (older than 2 days)",
+      over48Hours: true,
+    });
+  });
+
+  it("4. Schema & Type Consistency (Part E.1): pending_chunks stores INTEGER timestamps and queries work reliably", async () => {
+    // Check D1 table schema definition for pending_chunks
+    const tableInfo = await env.DB.prepare("PRAGMA table_info(pending_chunks)").all<{
+      cid: number;
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: any;
+      pk: number;
+    }>();
+
+    const columnMap = new Map(tableInfo.results.map((c) => [c.name, c.type.toUpperCase()]));
+    expect(columnMap.get("created_at")).toBe("INTEGER");
+    expect(columnMap.get("last_seen_at")).toBe("INTEGER");
+
+    // Insert rows with numeric epoch timestamps
+    const now = Date.now();
+    const staleTime = now - 12 * 3600 * 1000;
+    await env.DB.prepare(
+      `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at)
+       VALUES ('test-numeric-1', 0, 951, 'fid-951', ?, 512, ?),
+              ('test-numeric-2', 0, 952, 'fid-952', ?, 1024, NULL)`,
+    )
+      .bind(staleTime, staleTime, staleTime)
+      .run();
+
+    // Run the query with numeric cutoff parameter
+    const cutoff = now - 6 * 3600 * 1000;
+    const rows = await env.DB.prepare(
+      `SELECT p.upload_id, p.message_id
+       FROM pending_chunks p
+       LEFT JOIN chunks c ON p.message_id = c.message_id
+       WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
+    )
+      .bind(cutoff)
+      .all<{ upload_id: string; message_id: number }>();
+
+    expect(rows.results.length).toBe(2);
+    expect(rows.results.map((r) => r.message_id)).toEqual(expect.arrayContaining([951, 952]));
+  });
+
+  it("5. Endpoint Aliases (Part E.2): POST /api/upload/cancel and POST /api/cleanup/pending-chunks work identically", async () => {
+    const now = Date.now();
+    const staleTime = now - 15 * 3600 * 1000;
+
+    // Set up chunks for cancellation and cleanup
+    await env.DB.prepare(
+      `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at)
+       VALUES ('up-cancel-alias', 0, 961, 'fid-961', ?, 2048, ?),
+              ('up-cleanup-alias', 0, 962, 'fid-962', ?, 4096, ?)`,
+    )
+      .bind(now, now, staleTime, staleTime)
+      .run();
+
+    mockTelegram.messages.set(961, { message_id: 961, text: "cancel-alias" });
+    mockTelegram.messages.set(962, { message_id: 962, text: "cleanup-alias" });
+
+    // Test alias 1: POST /api/upload/cancel
+    const cancelRes = await worker.fetch(
+      new Request("http://localhost/api/upload/cancel", {
         method: "POST",
         headers: { Host: "localhost", Cookie: authCookie, "Content-Type": "application/json" },
-        body: JSON.stringify({ includePaused36h: true }),
+        body: JSON.stringify({ uploadId: "up-cancel-alias" }),
       }),
       env,
     );
-    expect(res2.status).toBe(200);
-    const data2 = await res2.json() as any;
-    expect(data2.ok).toBe(true);
-    expect(data2.deletedCount).toBe(1);
+    expect(cancelRes.status).toBe(200);
+    const cancelData = await cancelRes.json() as any;
+    expect(cancelData.ok).toBe(true);
+    expect(cancelData.deletedCount).toBe(1);
+    expect(mockTelegram.messages.has(961)).toBe(false);
 
-    expect(mockTelegram.messages.has(911)).toBe(false);
+    // Test alias 2: POST /api/cleanup/pending-chunks
+    const cleanupRes = await worker.fetch(
+      new Request("http://localhost/api/cleanup/pending-chunks", {
+        method: "POST",
+        headers: { Host: "localhost", Cookie: authCookie, "Content-Type": "application/json" },
+        body: JSON.stringify({ includePausedRecent: false }),
+      }),
+      env,
+    );
+    expect(cleanupRes.status).toBe(200);
+    const cleanupData = await cleanupRes.json() as any;
+    expect(cleanupData.ok).toBe(true);
+    expect(cleanupData.deletedCount).toBe(1);
+    expect(mockTelegram.messages.has(962)).toBe(false);
   });
 });

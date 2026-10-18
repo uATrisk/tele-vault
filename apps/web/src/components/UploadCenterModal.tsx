@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
 import {
   uploadManager,
   UploadQueueItem,
@@ -550,38 +551,49 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
               )}
 
               {uploadingItems.length > 0 || waitingItems.length > 0 ? (
-                !confirmCancelAll ? (
+                <>
                   <button
                     type="button"
                     onClick={() => setConfirmCancelAll(true)}
-                    className="px-2 py-1 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer text-[11px]"
+                    className="px-2.5 py-1 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer text-xs font-medium"
                   >
                     Cancel all
                   </button>
-                ) : (
-                  <div className="flex items-center gap-1 bg-red-500/10 px-2 py-0.5 rounded-lg border border-red-500/20">
-                    <span className="text-[10px] text-red-600 font-semibold">
-                      Cancel all?
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        uploadManager.cancelAll();
-                        setConfirmCancelAll(false);
-                      }}
-                      className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold text-[10px] cursor-pointer"
-                    >
-                      Yes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmCancelAll(false)}
-                      className="px-1 text-text-secondary hover:text-text-primary text-[10px] cursor-pointer"
-                    >
-                      No
-                    </button>
-                  </div>
-                )
+
+                  <Dialog
+                    isOpen={confirmCancelAll}
+                    onClose={() => setConfirmCancelAll(false)}
+                    title="Cancel all uploads?"
+                    actions={
+                      <>
+                        <Button
+                          variant="text"
+                          onClick={() => setConfirmCancelAll(false)}
+                        >
+                          Keep uploads
+                        </Button>
+                        <Button
+                          variant="danger"
+                          onClick={() => {
+                            uploadManager.cancelAll();
+                            setConfirmCancelAll(false);
+                          }}
+                        >
+                          Cancel all uploads
+                        </Button>
+                      </>
+                    }
+                  >
+                    <div className="space-y-2 text-sm">
+                      <p className="text-[14px] text-text-primary font-normal leading-relaxed">
+                        {uploadingItems.length + waitingItems.length} active {uploadingItems.length + waitingItems.length === 1 ? "upload" : "uploads"} will be cancelled.
+                      </p>
+                      <p className="text-xs text-text-secondary/80">
+                        This can't be undone.
+                      </p>
+                    </div>
+                  </Dialog>
+                </>
               ) : null}
 
               {/* Export report */}

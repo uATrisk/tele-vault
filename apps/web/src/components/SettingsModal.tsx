@@ -15,6 +15,7 @@ import { idb } from "../db";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
+import { Dialog } from "./ui/Dialog";
 import { formatBytes } from "../utils/folderTree";
 import { getFileTypeMeta } from "../utils/fileType";
 import { processMediaFile } from "../upload/media";
@@ -77,6 +78,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(
     initialTab !== "general",
   );
+  // In-app help disclosure state (Part C.2)
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
 
   // Stats state
   const [stats, setStats] = useState<ApiStatsResponse["stats"] | null>(null);
@@ -518,16 +521,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const isWipeReady =
     hasFiles && check1Passed && check2Passed && check3Passed && check5Passed;
 
-  // Storage calculation
-  const totalSizeBytes = (allItems || []).reduce(
-    (sum, i) => (i.trashed ? sum : sum + (i.size || 0)),
-    0,
-  );
-  const STORAGE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024; // 10 GB
-  const storagePercent = Math.min(
-    100,
-    (totalSizeBytes / STORAGE_LIMIT_BYTES) * 100,
-  );
+  // Part C: Storage calculation showing only what is used (Photos, Videos, Other, Trash)
+  const storageBreakdown = React.useMemo(() => {
+    let photosBytes = 0;
+    let videosBytes = 0;
+    let otherBytes = 0;
+    let trashBytes = 0;
+
+    for (const item of allItems || []) {
+      const size = item.size || 0;
+      if (item.trashed) {
+        trashBytes += size;
+      } else if (item.kind === "folder") {
+        continue;
+      } else {
+        const meta = getFileTypeMeta(item.name, item.mime);
+        if (meta.category === "image") {
+          photosBytes += size;
+        } else if (meta.category === "video") {
+          videosBytes += size;
+        } else {
+          otherBytes += size;
+        }
+      }
+    }
+
+    const totalUsed = photosBytes + videosBytes + otherBytes + trashBytes;
+    const photoPct = totalUsed > 0 ? (photosBytes / totalUsed) * 100 : 0;
+    const videoPct = totalUsed > 0 ? (videosBytes / totalUsed) * 100 : 0;
+    const otherPct = totalUsed > 0 ? (otherBytes / totalUsed) * 100 : 0;
+    const trashPct = totalUsed > 0 ? (trashBytes / totalUsed) * 100 : 0;
+
+    return {
+      photosBytes,
+      videosBytes,
+      otherBytes,
+      trashBytes,
+      totalUsed,
+      photoPct,
+      videoPct,
+      otherPct,
+      trashPct,
+    };
+  }, [allItems]);
 
   return (
     <div
@@ -605,26 +641,89 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* ========================================================= */}
           {/* 2. STORAGE SUMMARY                                        */}
           {/* ========================================================= */}
-          <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-3.5">
+          <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-semibold text-text-primary">
                   Storage
                 </h3>
                 <p className="text-xs text-text-secondary mt-0.5">
-                  Your encrypted photos and files are stored safely in Telegram.
+                  Unlimited encrypted cloud storage powered by Telegram.
                 </p>
               </div>
-              <span className="text-xs font-semibold text-text-primary">
-                {formatBytes(totalSizeBytes)} of {formatBytes(STORAGE_LIMIT_BYTES)} used
+              <span className="text-sm font-semibold text-text-primary">
+                {formatBytes(storageBreakdown.totalUsed)} used
               </span>
             </div>
-            {/* Visual Storage Bar */}
-            <div className="w-full h-2.5 bg-surface-secondary rounded-full overflow-hidden border border-divider/20">
-              <div
-                className="h-full bg-accent rounded-full transition-all duration-300"
-                style={{ width: `${Math.max(2, storagePercent)}%` }}
-              />
+
+            {/* Visual Split Storage Bar (Photos, Videos, Other, Trash) */}
+            <div className="w-full h-3 bg-surface-secondary rounded-full overflow-hidden border border-divider/20 flex">
+              {storageBreakdown.totalUsed === 0 ? (
+                <div className="h-full w-full bg-divider/40" />
+              ) : (
+                <>
+                  {storageBreakdown.photoPct > 0 && (
+                    <div
+                      style={{ width: `${storageBreakdown.photoPct}%` }}
+                      className="h-full bg-blue-500 transition-all duration-300"
+                      title={`Photos: ${formatBytes(storageBreakdown.photosBytes)}`}
+                    />
+                  )}
+                  {storageBreakdown.videoPct > 0 && (
+                    <div
+                      style={{ width: `${storageBreakdown.videoPct}%` }}
+                      className="h-full bg-purple-500 transition-all duration-300"
+                      title={`Videos: ${formatBytes(storageBreakdown.videosBytes)}`}
+                    />
+                  )}
+                  {storageBreakdown.otherPct > 0 && (
+                    <div
+                      style={{ width: `${storageBreakdown.otherPct}%` }}
+                      className="h-full bg-amber-500 transition-all duration-300"
+                      title={`Other: ${formatBytes(storageBreakdown.otherBytes)}`}
+                    />
+                  )}
+                  {storageBreakdown.trashPct > 0 && (
+                    <div
+                      style={{ width: `${storageBreakdown.trashPct}%` }}
+                      className="h-full bg-red-500 transition-all duration-300"
+                      title={`Trash: ${formatBytes(storageBreakdown.trashBytes)}`}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Category Breakdown Badges */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-surface-secondary/40 border border-divider/20">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] text-text-secondary">Photos</div>
+                  <div className="font-semibold text-text-primary truncate">{formatBytes(storageBreakdown.photosBytes)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-surface-secondary/40 border border-divider/20">
+                <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] text-text-secondary">Videos</div>
+                  <div className="font-semibold text-text-primary truncate">{formatBytes(storageBreakdown.videosBytes)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-surface-secondary/40 border border-divider/20">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] text-text-secondary">Other</div>
+                  <div className="font-semibold text-text-primary truncate">{formatBytes(storageBreakdown.otherBytes)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-surface-secondary/40 border border-divider/20">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] text-text-secondary">Trash</div>
+                  <div className="font-semibold text-text-primary truncate">{formatBytes(storageBreakdown.trashBytes)}</div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -786,13 +885,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* ========================================================= */}
-          {/* 5. ABOUT TELEVAULT                                        */}
+          {/* 5. HELP & ABOUT TELEVAULT                                 */}
           {/* ========================================================= */}
           <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-semibold text-text-primary">
-                  About TeleVault
+                  Help & About
                 </h3>
                 <p className="text-xs text-text-secondary mt-0.5">
                   Private, end-to-end encrypted cloud storage powered by Telegram.
@@ -818,6 +917,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span className="px-3 py-1 rounded-full bg-surface-secondary border border-divider/20 font-medium">
                 Private Telegram Channel Storage
               </span>
+            </div>
+
+            {/* In-app Quick Help Guide (Part C.2: zero external links) */}
+            <div className="pt-2 border-t border-divider/30">
+              <button
+                type="button"
+                onClick={() => setIsHelpOpen(!isHelpOpen)}
+                className="w-full flex items-center justify-between py-1.5 text-xs font-semibold text-accent hover:underline cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Icon name="info" size={15} />
+                  In-App Help & Frequently Asked Questions
+                </span>
+                <Icon
+                  name="chevron_down"
+                  size={18}
+                  className={isHelpOpen ? "rotate-180 transition-transform duration-200" : "transition-transform duration-200"}
+                />
+              </button>
+              {isHelpOpen && (
+                <div className="mt-3 space-y-2.5 text-xs text-text-secondary bg-surface-secondary/50 p-4 rounded-xl border border-divider/20 animate-in fade-in duration-150">
+                  <div>
+                    <h4 className="font-semibold text-text-primary">How does encryption work?</h4>
+                    <p className="mt-0.5 leading-relaxed">
+                      Files are split and encrypted on your device with AES-256-GCM before uploading. Telegram only sees encrypted ciphertext chunks.
+                    </p>
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-text-primary">What happens if I forget my passphrase?</h4>
+                    <p className="mt-0.5 leading-relaxed">
+                      TeleVault has zero knowledge of your passphrase and cannot recover it. We strongly recommend saving your passphrase in a secure password manager.
+                    </p>
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-text-primary">What is the Telegram 48-hour limit?</h4>
+                    <p className="mt-0.5 leading-relaxed">
+                      Telegram only allows bot deletion of messages sent within the last 48 hours. When you cancel uploads, clean them up within 2 days to reclaim channel space.
+                    </p>
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-text-primary">Lock Vault vs Log Out</h4>
+                    <p className="mt-0.5 leading-relaxed">
+                      Locking clears encryption keys from memory while keeping your device authenticated. Logging out destroys this device's session completely.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1326,43 +1472,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               ))}
                             </div>
 
-                            {!cleanConfirmOpen ? (
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                disabled={cleaningOrphans}
-                                onClick={() => setCleanConfirmOpen(true)}
-                                className="text-xs font-medium cursor-pointer h-9 px-4"
-                              >
-                                Delete {orphanCount} unfinished piece(s) ({formatBytes(orphanSizeBytes)})
-                              </Button>
-                            ) : (
-                              <div className="p-3.5 rounded-xl bg-danger/10 border border-danger/30 space-y-2.5">
-                                <p className="text-xs font-semibold text-danger">
-                                  Permanently delete these {orphanCount} piece(s) ({formatBytes(orphanSizeBytes)})? This cannot be undone.
-                                </p>
-                                <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={cleaningOrphans}
+                              onClick={() => setCleanConfirmOpen(true)}
+                              className="text-xs font-medium cursor-pointer h-9 px-4"
+                            >
+                              Delete {orphanCount} unfinished piece(s) ({formatBytes(orphanSizeBytes)})
+                            </Button>
+
+                            <Dialog
+                              isOpen={cleanConfirmOpen}
+                              onClose={() => setCleanConfirmOpen(false)}
+                              title="Delete forever?"
+                              actions={
+                                <>
                                   <Button
-                                    size="sm"
-                                    variant="danger"
-                                    disabled={cleaningOrphans}
-                                    onClick={handleExecuteCleanup}
-                                    className="text-xs font-semibold cursor-pointer h-8 px-3"
-                                  >
-                                    {cleaningOrphans ? "Deleting..." : "Confirm delete"}
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
+                                    variant="text"
                                     disabled={cleaningOrphans}
                                     onClick={() => setCleanConfirmOpen(false)}
-                                    className="text-xs cursor-pointer h-8 px-3"
                                   >
                                     Cancel
                                   </Button>
-                                </div>
+                                  <Button
+                                    variant="danger"
+                                    disabled={cleaningOrphans}
+                                    onClick={handleExecuteCleanup}
+                                  >
+                                    {cleaningOrphans ? "Deleting..." : "Delete forever"}
+                                  </Button>
+                                </>
+                              }
+                            >
+                              <div className="space-y-2 text-sm">
+                                <p className="text-[14px] text-text-primary font-normal leading-relaxed">
+                                  {orphanCount} unfinished {orphanCount === 1 ? "piece" : "pieces"} ({formatBytes(orphanSizeBytes)}) will be deleted forever.
+                                </p>
+                                <p className="text-xs text-text-secondary/80">
+                                  This can't be undone.
+                                </p>
                               </div>
-                            )}
+                            </Dialog>
                           </div>
                         )}
                       </div>
