@@ -175,50 +175,42 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     expect(lockAcquired).toBe(true);
   });
 
-  test("6. 'Check my files' Completeness Proof Modal: verification and comparison report", async () => {
+  test("6. Part D: 'Check my files' and 'Ready to wipe' removed from website UI", async () => {
     // Open Settings Modal
     const avatarBtn = page.locator('button[aria-label="Account options"]').first();
     await expect(avatarBtn).toBeVisible({ timeout: 10000 });
     await avatarBtn.click();
+
+    // Verify neither Check my files nor Ready to wipe appear in profile menu
+    await expect(page.locator('text=Check my files')).not.toBeVisible();
+    await expect(page.locator('text=Ready to wipe')).not.toBeVisible();
+    await expect(page.locator('text=Before resetting your phone')).not.toBeVisible();
+
     await page.locator('button[role="menuitem"]:has-text("Settings")').click();
 
     const settingsModal = page.locator('[role="dialog"]').first();
     await expect(settingsModal).toBeVisible();
 
-    // Expand Advanced section
+    // Verify "Check my files" and "Ready to wipe" cards are not in Settings
+    await expect(settingsModal.locator('text=Check my files')).not.toBeVisible();
+    await expect(settingsModal.locator('text=Ready to wipe')).not.toBeVisible();
+    await expect(settingsModal.locator('text=Ready to Wipe')).not.toBeVisible();
+
+    // Expand Advanced section if present and re-verify
     const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
     if (await advancedBtn.isVisible().catch(() => false)) {
       await advancedBtn.click();
+      await expect(settingsModal.locator('text=Check my files')).not.toBeVisible();
+      await expect(settingsModal.locator('text=Ready to wipe')).not.toBeVisible();
+      await expect(settingsModal.locator('text=Not ready yet')).not.toBeVisible();
     }
 
-    // Open "Check my files"
-    const checkFilesBtn = settingsModal
-      .locator('button[title="Check my files"]')
-      .or(settingsModal.locator('button:has-text("Check my files")'))
-      .first();
-    await expect(checkFilesBtn).toBeVisible({ timeout: 10000 });
-    await checkFilesBtn.click();
-
-    const modal = page.locator('[role="dialog"]').last();
-    await expect(modal).toBeVisible();
-    await expect(
-      modal.locator("text=Check my files (Completeness Proof)"),
-    ).toBeVisible();
-
-    // Verify presence of Select Folder button and description
-    await expect(
-      modal.locator('button:has-text("Choose Folder to Check")'),
-    ).toBeVisible();
-    await expect(
-      modal.locator("text=/Select your original photos or folder/i"),
-    ).toBeVisible();
-
-    // Close modal
-    await modal.locator('button:has-text("Close")').click();
-    await expect(modal).not.toBeVisible();
+    // Close settings modal
+    await settingsModal.locator('button:has-text("Done"), button[aria-label="Close settings"]').first().click();
+    await expect(settingsModal).not.toBeVisible();
   });
 
-  test("7. 'Ready to wipe?' Verification Panel: 5 safety checks and green approval proof", async () => {
+  test("7. Part C: Unfinished Uploads automatic cleanup basic setting and 'Remove now' in Settings", async () => {
     // Open Settings Modal
     const avatarBtn = page.locator('button[aria-label="Account options"]').first();
     await expect(avatarBtn).toBeVisible({ timeout: 10000 });
@@ -228,98 +220,22 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     const settingsModal = page.locator('[role="dialog"]').first();
     await expect(settingsModal).toBeVisible();
 
-    // Expand Advanced section
-    const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
-    if (await advancedBtn.isVisible().catch(() => false)) {
-      await advancedBtn.click();
-    }
-
-    // Verify initial badge is "Not ready yet" (Problem 11)
-    await expect(settingsModal.locator("text=Not ready yet")).toBeVisible();
-
-    // Open "Ready to wipe?" checklist
-    const readyToWipeBtn = settingsModal
-      .locator('button[title="Ready to wipe?"]')
-      .or(settingsModal.locator('button:has-text("Ready to wipe checklist")'))
-      .or(settingsModal.locator('button:has-text("Ready to wipe")'))
-      .first();
-    await expect(readyToWipeBtn).toBeVisible({ timeout: 10000 });
-    await readyToWipeBtn.click();
-
-    const modal = page.locator('[role="dialog"]').last();
-    await expect(modal).toBeVisible();
+    // Verify main Settings page contains Part C setting
     await expect(
-      modal.locator("text=/Ready to Wipe.*Checklist/i"),
-    ).toBeVisible();
+      settingsModal.locator("text=Unfinished uploads are removed automatically within 2 days"),
+    ).toBeVisible({ timeout: 10000 });
 
-    // Initially, before all checks are completed, safety warning is displayed
+    // Verify "Remove now" button is visible
+    const removeNowBtn = settingsModal.locator('button:has-text("Remove now")').first();
+    await expect(removeNowBtn).toBeVisible();
+
+    // Verify leftover size line (e.g., "No unfinished uploads" or leftover bytes)
     await expect(
-      modal.locator("text=/DO NOT RESET YOUR PHONE YET/i"),
+      settingsModal.locator("text=/No unfinished uploads|unfinished pieces/i").first(),
     ).toBeVisible();
-
-    // Verify 5 checklist items
-    await expect(
-      modal.locator("text=/Full Folder Verification/i"),
-    ).toBeVisible();
-    await expect(
-      modal.locator("text=/Disaster Recovery Snapshot Rehearsal/i"),
-    ).toBeVisible();
-    await expect(
-      modal.locator("text=/Offline Recovery File Downloaded/i"),
-    ).toBeVisible();
-    await expect(modal.locator("text=/Owner Confirmations/i")).toBeVisible();
-    await expect(
-      modal.locator("text=/Sample Download & Decrypt Drill/i"),
-    ).toBeVisible();
-
-    // 1. Run Snapshot Rehearsal drill
-    const rehearsalBtn = modal.locator('button:has-text("Run Rehearsal")');
-    if (await rehearsalBtn.isVisible()) {
-      await rehearsalBtn.click();
-      await expect(
-        modal
-          .locator(
-            "text=/Passed at|verified intact|Rehearsal error|Re-rehearse/i",
-          )
-          .first(),
-      ).toBeVisible({ timeout: 25000 });
-    }
-
-    // 2. Download Independent Recovery File (.tvbackup)
-    const downloadPromise = page.waitForEvent("download");
-    const dlRecoveryBtn = modal.locator(
-      'button:has-text("Download .tvbackup")',
-    );
-    await dlRecoveryBtn.click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toContain("televault-backup-");
-    expect(download.suggestedFilename()).toContain(".tvbackup");
-
-    // 3. Run Sample Download Test
-    const runSampleBtn = modal.locator('button:has-text("Run Test")');
-    if (await runSampleBtn.isVisible()) {
-      await runSampleBtn.click();
-      await expect(
-        modal
-          .locator(
-            "text=/Passed|Re-test|Downloaded and verified|Sample test error|Failed to download|Vault has no items/i",
-          )
-          .first(),
-      ).toBeVisible({ timeout: 25000 });
-    }
-
-    // 4. Tick Owner Confirmations (Check 4)
-    const checkboxes = modal.locator('button[role="checkbox"]');
-    const checkboxCount = await checkboxes.count();
-    for (let c = 0; c < checkboxCount; c++) {
-      const cb = checkboxes.nth(c);
-      if ((await cb.getAttribute("data-state")) !== "checked") {
-        await cb.click();
-      }
-    }
 
     // Close modal
-    await modal.locator('button:has-text("Close")').click();
-    await expect(modal).not.toBeVisible();
+    await settingsModal.locator('button:has-text("Done"), button[aria-label="Close settings"]').first().click();
+    await expect(settingsModal).not.toBeVisible();
   });
 });

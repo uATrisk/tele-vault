@@ -7,7 +7,7 @@ import { ThemeSwitch } from "./ui/ThemeSwitch";
 import { FilterCategory, FilterModified } from "./DriveFilterChips";
 import { uploadManager, UploadQueueItem } from "../upload/uploader";
 
-export type SettingsTabName = "general" | "wipe_check" | "doctor" | "storage" | "passphrase";
+export type SettingsTabName = "general" | "doctor" | "storage" | "passphrase";
 
 interface DriveHeaderProps {
   searchQuery: string;
@@ -23,8 +23,6 @@ interface DriveHeaderProps {
   onThemeChange: (theme: "light" | "dark" | "system") => void;
   onToggleSidebar?: () => void;
   onOpenUploadCenter?: () => void;
-  onOpenCheckFiles?: () => void;
-  onOpenReadyToWipe?: () => void;
   uploadQueue?: UploadQueueItem[];
 }
 
@@ -42,8 +40,6 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   onThemeChange,
   onToggleSidebar,
   onOpenUploadCenter,
-  onOpenCheckFiles,
-  onOpenReadyToWipe,
   uploadQueue,
 }) => {
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -509,7 +505,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
           aria-label="Account options"
           aria-expanded={isAccountMenuOpen}
           onClick={() => setIsAccountMenuOpen((prev) => !prev)}
-          className="w-9 h-9 ml-1 sm:ml-1.5 rounded-full bg-accent text-white font-medium text-sm flex items-center justify-center hover:shadow transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent cursor-pointer"
+          className="w-9 h-9 ml-1 sm:ml-1.5 rounded-full bg-selected text-text-on-selected font-semibold text-sm flex items-center justify-center hover:opacity-90 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent cursor-pointer"
         >
           T
         </button>

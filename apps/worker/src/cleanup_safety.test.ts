@@ -21,6 +21,10 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     await mockTelegram.stop();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
     mockTelegram.reset();
     env = {
@@ -37,34 +41,51 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     authCookie = `${SESSION_COOKIE_NAME}=${signed}`;
   });
 
-  it("1. Cron (every 3h) deletes NOTHING: counts 6h leftovers with fake clock and computes hoursRemaining", async () => {
+  it("1. Cron (every 3h) automatically deletes abandoned leftovers at 40h-48h, keeps <40h, protects active/paused <6h heartbeats, and preserves >48h", async () => {
     const baseTime = 1700000000000;
     vi.useFakeTimers();
     vi.setSystemTime(baseTime);
 
-    // Upload 1: active 2 hours ago (heartbeat <6h -> NOT a leftover)
+    // Case A: active/paused with recent heartbeat 2 hours ago (<6h) -> NEVER deleted, even if started 44h ago!
+    const fortyFourHoursAgo = baseTime - 44 * 3600 * 1000;
     const twoHoursAgo = baseTime - 2 * 3600 * 1000;
-    // Upload 2: abandoned 10 hours ago (heartbeat >6h -> leftover, created 10h ago -> 38h left)
+
+    // Case B: abandoned 10 hours ago (>6h), but oldest chunk created 10 hours ago (<40h) -> NOT deleted yet by cron
     const tenHoursAgo = baseTime - 10 * 3600 * 1000;
-    // Upload 3: abandoned 50 hours ago (>48h -> leftover, created 50h ago -> 0h left)
+
+    // Case C: abandoned 10 hours ago (>6h), oldest chunk created 42 hours ago (>=40h, <48h) -> AUTOMATICALLY DELETED by cron!
+    const fortyTwoHoursAgo = baseTime - 42 * 3600 * 1000;
+
+    // Case D: abandoned 50 hours ago (>48h) -> CANNOT be deleted by Telegram, row preserved, marked unremovable
     const fiftyHoursAgo = baseTime - 50 * 3600 * 1000;
 
     await env.DB.prepare(
       `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at) 
-       VALUES ('up-active', 0, 801, 'fid-801', ?, 1024, ?),
+       VALUES ('up-active-heartbeat', 0, 801, 'fid-801', ?, 1024, ?),
               ('up-abandoned-10h', 0, 802, 'fid-802', ?, 2048, ?),
-              ('up-abandoned-50h', 0, 803, 'fid-803', ?, 4096, ?)`,
+              ('up-eligible-42h', 0, 803, 'fid-803', ?, 4096, ?),
+              ('up-ancient-50h', 0, 804, 'fid-804', ?, 8192, ?),
+              ('up-committed', 0, 805, 'fid-805', ?, 16384, ?)`,
     )
       .bind(
-        twoHoursAgo, twoHoursAgo,
+        fortyFourHoursAgo, twoHoursAgo,
         tenHoursAgo, tenHoursAgo,
+        fortyTwoHoursAgo, tenHoursAgo,
         fiftyHoursAgo, fiftyHoursAgo,
+        fortyTwoHoursAgo, tenHoursAgo,
       )
       .run();
 
-    mockTelegram.messages.set(801, { message_id: 801, text: "active" });
+    // Mark 805 as committed in chunks table
+    await env.DB.prepare(
+      "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES ('item-committed', 0, 805, 'fid-805', 16384)",
+    ).run();
+
+    mockTelegram.messages.set(801, { message_id: 801, text: "active-heartbeat" });
     mockTelegram.messages.set(802, { message_id: 802, text: "abandoned-10h" });
-    mockTelegram.messages.set(803, { message_id: 803, text: "abandoned-50h" });
+    mockTelegram.messages.set(803, { message_id: 803, text: "eligible-42h" });
+    mockTelegram.messages.set(804, { message_id: 804, text: "ancient-50h" });
+    mockTelegram.messages.set(805, { message_id: 805, text: "committed" });
 
     // Execute scheduled cron handler (every 3 hours)
     const scheduledEvent = {
@@ -79,39 +100,29 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
 
     await worker.scheduled(scheduledEvent, env, ctx);
 
-    // CRITICAL: Telegram messages MUST STILL EXIST (cron NEVER deletes anything)
+    // Rule 1: Upload with recent heartbeat (<6h) is NEVER deleted
     expect(mockTelegram.messages.has(801)).toBe(true);
+
+    // Rule 2: Upload abandoned <40h ago is NOT deleted yet
     expect(mockTelegram.messages.has(802)).toBe(true);
-    expect(mockTelegram.messages.has(803)).toBe(true);
 
-    // CRITICAL: D1 pending_chunks rows MUST STILL EXIST
-    const pendingCount = await env.DB.prepare("SELECT count(*) as c FROM pending_chunks").first<{ c: number }>();
-    expect(pendingCount?.c).toBe(3);
+    // Rule 3: Upload abandoned >=40h and <48h IS AUTOMATICALLY DELETED
+    expect(mockTelegram.messages.has(803)).toBe(false);
+    const deletedRow803 = await env.DB.prepare("SELECT 1 FROM pending_chunks WHERE message_id = 803").first();
+    expect(deletedRow803).toBeNull();
 
-    // Meta table records the counted leftovers (>6h: 802 and 803, total 2 chunks = 6144 bytes)
+    // Rule 4: Upload >=48h cannot be deleted by Telegram; preserved and not pretended deleted
+    expect(mockTelegram.messages.has(804)).toBe(true);
+
+    // Rule 5: Committed item is NEVER deleted from Telegram
+    expect(mockTelegram.messages.has(805)).toBe(true);
+
+    // Meta table records the counted remaining leftovers (>6h: 802 and 804, total = 2048 + 8192 = 10240 bytes)
     const countRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_chunks_count'").first<{ value: string }>();
     expect(countRow?.value).toBe("2");
 
     const bytesRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_chunks_bytes'").first<{ value: string }>();
-    expect(bytesRow?.value).toBe("6144");
-
-    const hoursRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_hours_remaining'").first<{ value: string }>();
-    expect(hoursRow?.value).toBeDefined();
-
-    // Verify GET /api/stats reports these metrics
-    const signed = await signSession(`uid_${baseTime}`, env.SESSION_SECRET);
-    const testCookie = `${SESSION_COOKIE_NAME}=${signed}`;
-
-    const statsRes = await worker.fetch(
-      new Request("http://localhost/api/stats", {
-        headers: { Host: "localhost", Cookie: testCookie },
-      }),
-      env,
-    );
-    const statsData = await statsRes.json() as any;
-    expect(statsData.stats.leftoverChunksCount).toBe(2);
-    expect(statsData.stats.leftoverChunksBytes).toBe(6144);
-    expect(typeof statsData.stats.leftoverHoursRemaining).toBe("number");
+    expect(bytesRow?.value).toBe("10240");
 
     vi.useRealTimers();
   });

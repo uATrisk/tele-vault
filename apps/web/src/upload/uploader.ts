@@ -59,6 +59,7 @@ export interface UploadQueueItem {
   parentId?: string | null;
   size: number;
   lastModified?: number;
+  createdAt?: number;
   progress: number; // 0 to 100
   bytesUploaded: number;
   totalChunks?: number;
@@ -495,6 +496,7 @@ export class UploadManager {
         parentId,
         size: file.size,
         lastModified: file.lastModified,
+        createdAt: Date.now(),
         progress: 0,
         bytesUploaded: 0,
         speed: 0,

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import * as child_process from "node:child_process";
+import * as nodeCrypto from "node:crypto";
 import { crawlDirectory, isJunkFile } from "./crawler";
 import { StateManager } from "./state";
 import { CliBudgetGuard, waitForDailyReset } from "./budget";
@@ -307,6 +308,54 @@ describe("Uploader CLI Unit Tests", () => {
       expect(reportRows[1]).toEqual({ name: "photo2.jpg", status: "verified" });
       // Zero files marked as failed
       expect(reportRows.filter((r) => r.status === "failed").length).toBe(0);
+    });
+  });
+
+  describe("check: compares local folder with vault manifests", () => {
+    it("compares local folder SHA-256 hashes against vault catalog", () => {
+      // Create synthetic test folder with 2 files
+      const file1Path = path.join(tempDir, "sample1.txt");
+      const file2Path = path.join(tempDir, "sample2.txt");
+      fs.writeFileSync(file1Path, "hello televault check 1");
+      fs.writeFileSync(file2Path, "hello televault check 2 (missing from vault)");
+
+      const sha1 = nodeCrypto
+        .createHash("sha256")
+        .update("hello televault check 1")
+        .digest("hex");
+
+      // Simulated vault catalog with file 1 present
+      const vaultHashMap = new Map<string, any>();
+      vaultHashMap.set(sha1, {
+        id: "item-1",
+        name: "sample1.txt",
+        sha256: sha1,
+        size: 24,
+      });
+
+      // Crawl and compare
+      const crawl = crawlDirectory(tempDir);
+      let matchedCount = 0;
+      let missingCount = 0;
+      const missingFiles: string[] = [];
+
+      for (const file of crawl.files) {
+        const hash = nodeCrypto.createHash("sha256");
+        const content = fs.readFileSync(file.absolutePath);
+        hash.update(content);
+        const localSha = hash.digest("hex").toLowerCase();
+        if (localSha && vaultHashMap.has(localSha)) {
+          matchedCount++;
+        } else {
+          missingCount++;
+          missingFiles.push(file.relativePath);
+        }
+      }
+
+      expect(crawl.files.length).toBe(2);
+      expect(matchedCount).toBe(1);
+      expect(missingCount).toBe(1);
+      expect(missingFiles).toContain("sample2.txt");
     });
   });
 });

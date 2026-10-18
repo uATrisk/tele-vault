@@ -139,7 +139,7 @@ export const DriveUploadingCard: React.FC<{
                 <Icon
                   name="lock"
                   size={11}
-                  className="animate-spin text-blue-300"
+                  className="animate-spin text-accent"
                 />
                 {item.subStatus === "hashing" ? "Hashing..." : "Encrypting..."}
               </>

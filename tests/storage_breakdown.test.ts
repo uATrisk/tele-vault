@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
-import { calculateStorageBreakdown } from "../apps/web/src/utils/storageBreakdown";
+import {
+  calculateStorageBreakdown,
+  calculateStorageBarFill,
+  formatStorageBarLabel,
+  INTERNAL_CAP_BYTES,
+} from "../apps/web/src/utils/storageBreakdown";
+import { formatBytes } from "../apps/web/src/utils/folderTree";
 import { ItemManifest } from "@televault/crypto";
 
 describe("STORAGE INDICATOR: Real storage calculations (Part E)", () => {
@@ -203,5 +208,51 @@ describe("STORAGE INDICATOR: Real storage calculations (Part E)", () => {
 
     // Total: 15 MB
     expect(breakdown.totalUsed).toBe(15_000_000);
+  });
+
+  describe("PART B: Sidebar Storage Bar math and labels", () => {
+    it("returns 0% fill for 0 B used (empty)", () => {
+      expect(calculateStorageBarFill(0)).toBe(0);
+      expect(calculateStorageBarFill(-100)).toBe(0);
+    });
+
+    it("returns 3% minimum fill when used > 0 so bar is never invisibly empty", () => {
+      const twoPointFourMB = 2.4 * 1024 * 1024;
+      const fill = calculateStorageBarFill(twoPointFourMB);
+      expect(fill).toBe(3);
+    });
+
+    it("scales appropriately and never hits 100% for normal storage sizes", () => {
+      // 50 GB
+      const fiftyGB = 50 * 1024 * 1024 * 1024;
+      const fill50GB = calculateStorageBarFill(fiftyGB);
+      expect(fill50GB).toBe(3); // (50 GB / 1000 TB is 0.005%, clamped to min 3%)
+
+      // 50 TB (5% of 1000 TB)
+      const fiftyTB = 50 * 1024 * 1024 * 1024 * 1024;
+      const fill50TB = calculateStorageBarFill(fiftyTB);
+      expect(fill50TB).toBeCloseTo(5, 1);
+
+      // Normal sizes never reach 100%
+      expect(calculateStorageBarFill(500 * 1024 * 1024 * 1024 * 1024)).toBe(50);
+      expect(calculateStorageBarFill(900 * 1024 * 1024 * 1024 * 1024)).toBe(90);
+    });
+
+    it("formats label as 'X used of ∞' with infinity symbol and never mentions '1000 TB'", () => {
+      const label0 = formatStorageBarLabel(0, formatBytes);
+      expect(label0).toBe("0 B used of ∞");
+      expect(label0).not.toContain("1000 TB");
+      expect(label0).not.toContain("1000TB");
+
+      const label2_4MB = formatStorageBarLabel(2.4 * 1024 * 1024, formatBytes);
+      expect(label2_4MB).toBe("2.4 MB used of ∞");
+      expect(label2_4MB).toContain("∞");
+      expect(label2_4MB).not.toContain("1000 TB");
+
+      const label50GB = formatStorageBarLabel(50 * 1024 * 1024 * 1024, formatBytes);
+      expect(label50GB).toBe("50 GB used of ∞");
+      expect(label50GB).toContain("∞");
+      expect(label50GB).not.toContain("1000 TB");
+    });
   });
 });

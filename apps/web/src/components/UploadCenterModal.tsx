@@ -389,7 +389,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
               onClick={() => setActiveTab("all")}
               className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                 activeTab === "all"
-                  ? "bg-accent text-white"
+                  ? "bg-accent text-white dark:text-[#001D35]"
                   : "bg-surface-secondary/70 text-text-secondary hover:text-text-primary"
               }`}
             >
@@ -402,8 +402,8 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 onClick={() => setActiveTab("uploading")}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                   activeTab === "uploading"
-                    ? "bg-blue-600 text-white"
-                    : "bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20"
+                    ? "bg-accent text-white dark:text-[#001D35]"
+                    : "bg-surface-secondary/70 text-text-secondary hover:text-text-primary"
                 }`}
               >
                 Uploading ({uploadingItems.length})
@@ -416,8 +416,8 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 onClick={() => setActiveTab("waiting")}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
                   activeTab === "waiting"
-                    ? "bg-amber-600 text-white"
-                    : "bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
+                    ? "bg-accent text-white dark:text-[#001D35]"
+                    : "bg-surface-secondary/70 text-text-secondary hover:text-text-primary"
                 }`}
               >
                 Waiting ({waitingItems.length})
@@ -717,6 +717,16 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                           </span>
                         )}
                       </div>
+
+                      {/* Part C.4 Warning: Paused uploads exceeding 48h Telegram limit */}
+                      {(isPaused || item.subStatus === "budget_paused") &&
+                        item.createdAt &&
+                        Date.now() - item.createdAt >= 48 * 3600 * 1000 && (
+                          <div className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                            <Icon name="warning" size={13} className="shrink-0" />
+                            <span>Some pieces can no longer be removed automatically.</span>
+                          </div>
+                        )}
 
                       {/* Progress Bar */}
                       {isUploading && (

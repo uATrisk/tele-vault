@@ -652,11 +652,8 @@ export async function runCheck(folderArg: string) {
   }
 
   console.log("\n--------------------------------------------------");
-  console.log("⚠️ IMPORTANT SAFETY REMINDER:");
-  console.log("This local CLI check is an informational pre-check.");
-  console.log("The website's 'Check my files' and 'Ready to wipe?' modal");
-  console.log("remains the authoritative verification requirement before");
-  console.log("deleting any local originals!");
+  console.log("ℹ️ TeleVault Local CLI Check completed.");
+  console.log("All local hashes were compared directly with vault manifests.");
   console.log("--------------------------------------------------\n");
 
   if (missingCount > 0) process.exit(1);

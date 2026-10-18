@@ -249,13 +249,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       const settingsModal = page.locator('[role="dialog"]').last();
       await expect(settingsModal).toBeVisible();
 
-      // Expand Advanced section to show "Before resetting your phone"
-      const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
-      if (await advancedBtn.isVisible().catch(() => false)) {
-        await advancedBtn.click();
-      }
+      // Settings shows Part C basic setting
       await expect(
-        settingsModal.locator("h3:has-text('Before resetting your phone')"),
+        settingsModal.locator("text=Unfinished uploads are removed automatically within 2 days"),
       ).toBeVisible();
       await page.waitForTimeout(400);
 
@@ -308,13 +304,10 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       }
 
       // 3. Mobile Upload Center (Empty State)
-      const avatarBtn = page
-        .locator('button[aria-label="Account options"]')
+      const uploadBtn = page
+        .locator('#header-upload-btn, button[title*="Upload Center"]')
         .first();
-      await avatarBtn.click();
-      await page
-        .locator('button[role="menuitem"]:has-text("Upload Center")')
-        .click();
+      await uploadBtn.click();
       const modal = page.locator('[role="dialog"]').last();
       await expect(modal).toBeVisible();
       await page.waitForTimeout(400);
@@ -390,7 +383,8 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       }
       await page.waitForTimeout(300);
 
-      // 6. Mobile Settings > "Before resetting your phone"
+      // 6. Mobile Settings
+      const avatarBtn = page.locator('button[aria-label="Account options"]').first();
       await avatarBtn.click();
       await page
         .locator('button[role="menuitem"]:has-text("Settings")')
@@ -398,13 +392,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       const settingsModal = page.locator('[role="dialog"]').last();
       await expect(settingsModal).toBeVisible();
 
-      // Expand Advanced section to show "Before resetting your phone"
-      const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
-      if (await advancedBtn.isVisible().catch(() => false)) {
-        await advancedBtn.click();
-      }
+      // Settings shows Part C basic setting
       await expect(
-        settingsModal.locator("h3:has-text('Before resetting your phone')"),
+        settingsModal.locator("text=Unfinished uploads are removed automatically within 2 days"),
       ).toBeVisible();
       await page.waitForTimeout(400);
 

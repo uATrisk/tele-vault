@@ -80,3 +80,28 @@ export function calculateStorageBreakdown(items: ItemManifest[]): StorageBreakdo
     totalUsed,
   };
 }
+
+/** Hidden internal cap: 1000 TB (never shown in UI) */
+export const INTERNAL_CAP_BYTES = 1000 * 1024 * 1024 * 1024 * 1024; // 1,099,511,627,776,000 bytes
+
+/**
+ * Calculates sidebar storage bar fill percentage using hidden internal 1000 TB cap.
+ * - 0 B -> 0% fill (empty)
+ * - >0 B -> min 3% fill so it never looks empty
+ * - normal sizes -> small fill, never 100%
+ */
+export function calculateStorageBarFill(usedBytes: number): number {
+  if (usedBytes <= 0) return 0;
+  const rawPct = (usedBytes / INTERNAL_CAP_BYTES) * 100;
+  return Math.min(100, Math.max(3, rawPct));
+}
+
+/**
+ * Formats the storage bar label: "X used of ∞" (∞ symbol, never exposes 1000 TB).
+ */
+export function formatStorageBarLabel(
+  usedBytes: number,
+  formatBytesFn: (b: number) => string,
+): string {
+  return `${formatBytesFn(usedBytes)} used of ∞`;
+}

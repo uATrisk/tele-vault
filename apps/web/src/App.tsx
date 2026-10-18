@@ -84,18 +84,7 @@ const UploadCenterModal = React.lazy(() =>
     default: m.UploadCenterModal,
   })),
 );
-const CheckFilesModal = React.lazy(() =>
-  import("./components/CheckFilesModal").then((m) => ({
-    default: m.CheckFilesModal,
-  })),
-);
-const ReadyToWipeModal = React.lazy(() =>
-  import("./components/ReadyToWipeModal").then((m) => ({
-    default: m.ReadyToWipeModal,
-  })),
-);
 import { InterruptedBanner } from "./components/InterruptedBanner";
-import type { CheckFilesResult } from "./utils/checkFiles";
 
 type AppState = "loading" | "login" | "setup" | "unlock" | "unlocked";
 
@@ -128,10 +117,6 @@ export const App: React.FC = () => {
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isUploadCenterOpen, setIsUploadCenterOpen] = useState(false);
-  const [isCheckFilesOpen, setIsCheckFilesOpen] = useState(false);
-  const [isReadyToWipeOpen, setIsReadyToWipeOpen] = useState(false);
-  const [latestCheckResult, setLatestCheckResult] =
-    useState<CheckFilesResult | null>(null);
 
   // Dialogs state
   const [renameTarget, setRenameTarget] = useState<ItemManifest | null>(null);
@@ -181,7 +166,7 @@ export const App: React.FC = () => {
 
   // Settings initial tab & Storage Modal & Fly Animation
   const [settingsInitialTab, setSettingsInitialTab] = useState<
-    "general" | "wipe_check" | "doctor" | "storage" | "passphrase"
+    "general" | "doctor" | "storage" | "passphrase"
   >("general");
   const [isStorageDetailsOpen, setIsStorageDetailsOpen] = useState(false);
   const [flyPayload, setFlyPayload] = useState<FlyAnimationPayload | null>(null);
@@ -1286,7 +1271,7 @@ export const App: React.FC = () => {
               uploadQueue={uploadQueue}
               onCancelUpload={(id) => uploadManager.cancel(id)}
               onOpenCleanup={() => {
-                setSettingsInitialTab("wipe_check");
+                setSettingsInitialTab("general");
                 setIsSettingsOpen(true);
               }}
               selectedIds={selectedIds}
@@ -1477,9 +1462,6 @@ export const App: React.FC = () => {
             }}
             theme={theme}
             onSetTheme={setTheme}
-            onOpenCheckFiles={() => setIsCheckFilesOpen(true)}
-            onOpenReadyToWipe={() => setIsReadyToWipeOpen(true)}
-            latestCheckResult={latestCheckResult}
             initialTab={settingsInitialTab}
           />
         </React.Suspense>
@@ -1618,29 +1600,6 @@ export const App: React.FC = () => {
             isOpen={isUploadCenterOpen}
             onClose={() => setIsUploadCenterOpen(false)}
             onUploadFiles={() => fileInputRef.current?.click()}
-          />
-        )}
-        {isCheckFilesOpen && (
-          <CheckFilesModal
-            isOpen={isCheckFilesOpen}
-            onClose={() => setIsCheckFilesOpen(false)}
-            vaultItems={items}
-            masterKey={masterKey}
-            onRunComparison={(res) => setLatestCheckResult(res)}
-          />
-        )}
-        {isReadyToWipeOpen && (
-          <ReadyToWipeModal
-            isOpen={isReadyToWipeOpen}
-            onClose={() => setIsReadyToWipeOpen(false)}
-            vaultHeader={header}
-            masterKey={masterKey}
-            vaultItems={items}
-            latestCheckResult={latestCheckResult}
-            onOpenCheckFiles={() => {
-              setIsReadyToWipeOpen(false);
-              setIsCheckFilesOpen(true);
-            }}
           />
         )}
       </React.Suspense>

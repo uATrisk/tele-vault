@@ -281,7 +281,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             aria-label="Download"
             data-testid="download-original-btn"
             onClick={handleDownload}
-            className="bg-blue-600 hover:bg-blue-500 text-white font-medium flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs shadow-md shrink-0"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs shadow-md shrink-0 font-medium"
           >
             <Icon name="download" size={15} />
             <span>Download original</span>

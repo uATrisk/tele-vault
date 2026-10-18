@@ -1495,9 +1495,94 @@ export default {
       await buildAndPinSnapshot(env.DB, env);
     }
 
-    // 2. PART D SAFETY: Cron does NOT delete anything automatically!
-    // It only counts leftover pending_chunks (>6h without heartbeat) and stores the count in meta for user notification.
-    const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
+    // 2. Part C Automatic Cleanup (Cron every 3 hours):
+    // Delete an upload's Telegram pieces and rows when:
+    // (a) Not active, paused, or waiting in any tab/CLI state
+    // (b) No heartbeat for 6 hours
+    // (c) Oldest chunk was sent 40 hours ago or more (and < 48 hours ago)
+    const now = Date.now();
+    const sixHoursAgo = now - 6 * 3600 * 1000;
+    const fortyHoursAgo = now - 40 * 3600 * 1000;
+    const fortyEightHoursAgo = now - 48 * 3600 * 1000;
+
+    const snapMeta = await env.DB.prepare(
+      "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
+    ).first<{ value: string }>();
+    const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+    const tg = new TelegramClient(env);
+
+    // Find uploads where oldest chunk was sent >= 40 hours ago and no heartbeat in 6 hours
+    const candidateUploads = await env.DB.prepare(
+      `SELECT p.upload_id, MIN(p.created_at) as oldest_created_at
+       FROM pending_chunks p
+       LEFT JOIN chunks c ON p.message_id = c.message_id
+       WHERE c.message_id IS NULL
+         AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
+       GROUP BY p.upload_id
+       HAVING MIN(p.created_at) <= ?`,
+    )
+      .bind(sixHoursAgo, fortyHoursAgo)
+      .all<{ upload_id: string; oldest_created_at: number }>();
+
+    for (const cand of candidateUploads.results) {
+      const uploadChunks = await env.DB.prepare(
+        `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, COALESCE(p.size_bytes, 16777216) as size_bytes
+         FROM pending_chunks p
+         LEFT JOIN chunks c ON p.message_id = c.message_id
+         WHERE p.upload_id = ? AND c.message_id IS NULL`,
+      )
+        .bind(cand.upload_id)
+        .all<{
+          upload_id: string;
+          idx: number;
+          message_id: number;
+          file_id: string;
+          created_at: number;
+          size_bytes: number;
+        }>();
+
+      for (const row of uploadChunks.results) {
+        // Safety: Never touch protected messages (255, snapshot)
+        if (isProtectedMessage(row.message_id, snapshotMsgId)) continue;
+
+        // Safety: Never touch committed items
+        const isCommitted = await env.DB.prepare(
+          "SELECT 1 FROM chunks WHERE message_id = ? LIMIT 1",
+        )
+          .bind(row.message_id)
+          .first();
+        if (isCommitted) {
+          await env.DB.prepare(
+            "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+          )
+            .bind(row.upload_id, row.idx)
+            .run();
+          continue;
+        }
+
+        // Chunks >= 48 hours cannot be deleted by Telegram bot API: skip delete, preserve row
+        if (row.created_at < fortyEightHoursAgo) {
+          continue;
+        }
+
+        // Delete from Telegram and D1
+        try {
+          await tg.deleteMessage(row.message_id);
+          await env.DB.prepare(
+            "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+          )
+            .bind(row.upload_id, row.idx)
+            .run();
+        } catch (err) {
+          console.error(
+            `[Cron Auto-Cleanup] Failed to delete chunk ${row.message_id}:`,
+            err,
+          );
+        }
+      }
+    }
+
+    // 3. Count remaining leftovers (>6h without heartbeat) and store in meta for UI reporting
     const leftoverRow = await env.DB.prepare(
       `SELECT count(*) as count,
               COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as size_bytes,
@@ -1507,14 +1592,24 @@ export default {
        WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
     )
       .bind(sixHoursAgo)
-      .first<{ count: number; size_bytes: number; oldest_created_at: number | null }>();
+      .first<{
+        count: number;
+        size_bytes: number;
+        oldest_created_at: number | null;
+      }>();
 
     const leftoverCount = leftoverRow?.count || 0;
     const leftoverBytes = leftoverRow?.size_bytes || 0;
     const oldestCreatedAt = leftoverRow?.oldest_created_at ?? null;
-    const hoursRemaining = oldestCreatedAt !== null
-      ? Math.max(0, Math.floor((48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000))
-      : 48;
+    const hoursRemaining =
+      oldestCreatedAt !== null
+        ? Math.max(
+            0,
+            Math.floor(
+              (48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000,
+            ),
+          )
+        : 48;
 
     await env.DB.batch([
       env.DB

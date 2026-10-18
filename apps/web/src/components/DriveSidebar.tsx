@@ -4,7 +4,11 @@ import { Menu, MenuItemProps } from "./ui/Menu";
 import { formatBytes } from "../utils/folderTree";
 import { BrandLogo } from "./ui/BrandLogo";
 import { motion } from "motion/react";
-import { StorageBreakdown } from "../utils/storageBreakdown";
+import {
+  StorageBreakdown,
+  calculateStorageBarFill,
+  formatStorageBarLabel,
+} from "../utils/storageBreakdown";
 
 export type NavRoute = "drive" | "photos" | "recent" | "starred" | "trash";
 
@@ -21,8 +25,6 @@ interface DriveSidebarProps {
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
   onOpenUploadCenter?: () => void;
-  onOpenCheckFiles?: () => void;
-  onOpenReadyToWipe?: () => void;
 }
 
 export const DriveSidebar: React.FC<DriveSidebarProps> = ({
@@ -38,30 +40,14 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   isOpenMobile = false,
   onCloseMobile,
   onOpenUploadCenter,
-  onOpenCheckFiles,
-  onOpenReadyToWipe,
 }) => {
   const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
   const [isMobileNewSheetOpen, setIsMobileNewSheetOpen] = useState(false);
   const newButtonRef = useRef<HTMLButtonElement>(null);
 
   const totalUsed = storageBreakdown?.totalUsed ?? usedBytes;
-  const photoPct =
-    totalUsed > 0 && storageBreakdown
-      ? (storageBreakdown.photos.bytes / totalUsed) * 100
-      : 0;
-  const videoPct =
-    totalUsed > 0 && storageBreakdown
-      ? (storageBreakdown.videos.bytes / totalUsed) * 100
-      : 0;
-  const otherPct =
-    totalUsed > 0 && storageBreakdown
-      ? (storageBreakdown.others.bytes / totalUsed) * 100
-      : 0;
-  const trashPct =
-    totalUsed > 0 && storageBreakdown
-      ? (storageBreakdown.trash.bytes / totalUsed) * 100
-      : 0;
+  const storageFillPct = calculateStorageBarFill(totalUsed);
+  const storageLabel = formatStorageBarLabel(totalUsed, formatBytes);
 
   const navItems: Array<{ route: NavRoute; label: string; icon: IconName }> = [
     { route: "drive", label: "My Drive", icon: "folder" },
@@ -177,7 +163,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
         </nav>
       </div>
 
-      {/* Storage Information (Part E) */}
+      {/* Storage Information (Part B) */}
       <div className="block md:hidden lg:block pt-3 border-t border-divider/30 px-1 mt-auto">
         <button
           type="button"
@@ -186,42 +172,16 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
           title="Click for storage details"
         >
           <div className="flex items-center justify-between text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors mb-1.5">
-            <span>
-              {totalUsed === 0
-                ? "0 B used • Unlimited"
-                : `${formatBytes(totalUsed)} used • Unlimited`}
-            </span>
+            <span>{storageLabel}</span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-zinc-700 flex overflow-hidden">
-            {totalUsed === 0 ? (
-              <div className="h-full w-full bg-slate-200 dark:bg-zinc-700" />
+            {storageFillPct > 0 ? (
+              <div
+                style={{ width: `${storageFillPct}%` }}
+                className="h-full bg-accent rounded-full transition-all duration-300"
+              />
             ) : (
-              <>
-                {photoPct > 0 && (
-                  <div
-                    style={{ width: `${photoPct}%` }}
-                    className="h-full bg-blue-500"
-                  />
-                )}
-                {videoPct > 0 && (
-                  <div
-                    style={{ width: `${videoPct}%` }}
-                    className="h-full bg-purple-500"
-                  />
-                )}
-                {otherPct > 0 && (
-                  <div
-                    style={{ width: `${otherPct}%` }}
-                    className="h-full bg-amber-500"
-                  />
-                )}
-                {trashPct > 0 && (
-                  <div
-                    style={{ width: `${trashPct}%` }}
-                    className="h-full bg-red-500"
-                  />
-                )}
-              </>
+              <div className="h-full w-0 bg-transparent" />
             )}
           </div>
         </button>
@@ -382,7 +342,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                 }}
                 className="flex items-center gap-4 p-3.5 rounded-2xl bg-card hover:bg-hover active:scale-[0.98] transition-all text-left cursor-pointer border border-divider/30"
               >
-                <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-selected text-text-on-selected flex items-center justify-center shrink-0">
                   <Icon name="upload" size={24} />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -405,7 +365,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                 }}
                 className="flex items-center gap-4 p-3.5 rounded-2xl bg-card hover:bg-hover active:scale-[0.98] transition-all text-left cursor-pointer border border-divider/30"
               >
-                <div className="w-11 h-11 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-selected text-text-on-selected flex items-center justify-center shrink-0">
                   <Icon name="image" size={24} />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -427,7 +387,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                 }}
                 className="flex items-center gap-4 p-3.5 rounded-2xl bg-card hover:bg-hover active:scale-[0.98] transition-all text-left cursor-pointer border border-divider/30"
               >
-                <div className="w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-selected text-text-on-selected flex items-center justify-center shrink-0">
                   <Icon name="folder" size={24} />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -449,7 +409,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                 }}
                 className="flex items-center gap-4 p-3.5 rounded-2xl bg-card hover:bg-hover active:scale-[0.98] transition-all text-left cursor-pointer border border-divider/30"
               >
-                <div className="w-11 h-11 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-selected text-text-on-selected flex items-center justify-center shrink-0">
                   <Icon name="drive_file_move" size={24} />
                 </div>
                 <div className="flex-1 min-w-0">

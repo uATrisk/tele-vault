@@ -138,13 +138,10 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     // Verify Popover Menu contents
     const menu = page.locator('div[role="menu"]');
     await expect(menu).toBeVisible();
-    await expect(menu.locator('text=TeleVault')).toBeVisible();
-    await expect(menu.locator('text=Session Active & Encrypted')).toBeVisible();
-    await expect(menu.locator('text=Dark theme')).toBeVisible();
-    await expect(menu.locator('text=Upload Center')).toBeVisible();
+    await expect(menu.locator('text=Signed in to TeleVault')).toBeVisible();
+    await expect(menu.locator('text=/Light mode|Dark mode/')).toBeVisible();
     await expect(menu.locator('text=Settings')).toBeVisible();
-    await expect(menu.locator('text=Before resetting your phone')).toBeVisible();
-    await expect(menu.locator('text=Lock Vault')).toBeVisible();
+    await expect(menu.locator('text=/Lock vault|Lock Vault/')).toBeVisible();
     await expect(menu.locator('text=Log out')).toBeVisible();
 
     await page.screenshot({
@@ -215,10 +212,10 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
       await closeUploadBtn.click();
     }
 
-    // Open profile menu and toggle Dark theme
+    // Open profile menu and toggle Dark mode
     const avatarBtn = page.locator('button[aria-label="Account options"]');
     await avatarBtn.click();
-    await page.locator('text=Dark theme').click();
+    await page.locator('text=/Light mode|Dark mode/').click();
 
     // Verify dark class applied to root
     const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
@@ -236,7 +233,7 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     // Close Upload Center and toggle back to light mode
     await closeUploadBtn.click();
     await avatarBtn.click();
-    await page.locator('text=Dark theme').click();
+    await page.locator('text=/Light mode|Dark mode/').click();
   });
 
   test("06 - Mobile Responsive View (Full Sheet Upload Center, Bottom Bar, Floating Action Button)", async ({

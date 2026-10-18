@@ -383,14 +383,16 @@ export const api = {
 
   async getOrphanUploads(
     excludeUploadIds: string[] = [],
-    includePaused36h = false,
+    includePausedRecent = false,
   ): Promise<{
     ok: boolean;
     orphanCount: number;
     orphanSizeBytes: number;
     over48HoursCount: number;
+    over48HoursBytes: number;
+    hoursRemaining?: number;
     cutoffMs: number;
-    includePaused36h?: boolean;
+    includePausedRecent?: boolean;
     orphans: Array<{
       uploadId: string;
       fileName: string;
@@ -406,7 +408,8 @@ export const api = {
       if (excludeUploadIds.length > 0) {
         params.set("exclude", excludeUploadIds.join(","));
       }
-      if (includePaused36h) {
+      if (includePausedRecent) {
+        params.set("includePausedRecent", "true");
         params.set("includePaused36h", "true");
       }
       const query = params.toString() ? `?${params.toString()}` : "";
@@ -417,7 +420,8 @@ export const api = {
           orphanCount: 0,
           orphanSizeBytes: 0,
           over48HoursCount: 0,
-          cutoffMs: 36 * 3600 * 1000,
+          over48HoursBytes: 0,
+          cutoffMs: 6 * 3600 * 1000,
           orphans: [],
         };
       }
@@ -428,7 +432,8 @@ export const api = {
         orphanCount: 0,
         orphanSizeBytes: 0,
         over48HoursCount: 0,
-        cutoffMs: 36 * 3600 * 1000,
+        over48HoursBytes: 0,
+        cutoffMs: 6 * 3600 * 1000,
         orphans: [],
       };
     }
@@ -436,7 +441,7 @@ export const api = {
 
   async cleanupOrphanUploads(
     excludeUploadIds: string[] = [],
-    includePaused36h = false,
+    includePausedRecent = false,
   ): Promise<{
     ok: boolean;
     deletedCount: number;
@@ -453,7 +458,12 @@ export const api = {
       const res = await fetch("/api/uploads/orphans/cleanup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ excludeUploadIds, includePaused36h }),
+        body: JSON.stringify({
+          excludeUploadIds,
+          includePausedRecent,
+          includeRecent: includePausedRecent,
+          includePaused36h: includePausedRecent,
+        }),
       });
       if (!res.ok) {
         return {

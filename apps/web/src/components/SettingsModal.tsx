@@ -26,9 +26,7 @@ import {
   CryptoSelfTestResult,
 } from "../utils/integrity";
 import { budgetGuard, CloudflarePlan } from "../utils/budgetGuard";
-import { snapshotRehearsalManager } from "../utils/snapshotRehearsal";
 import { recoveryFileManager } from "../utils/recoveryFile";
-import { sampleDownloadTestManager } from "../utils/sampleDownloadTest";
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -43,15 +41,11 @@ interface SettingsModalProps {
   onVaultUpdated: (newHeader: VaultHeader) => void;
   theme?: "light" | "dark" | "system";
   onSetTheme?: (theme: "light" | "dark" | "system") => void;
-  onOpenCheckFiles?: () => void;
-  onOpenReadyToWipe?: () => void;
-  latestCheckResult?: any;
   initialTab?: SettingsTab;
 }
 
 export type SettingsTab =
   | "general"
-  | "wipe_check"
   | "doctor"
   | "storage"
   | "passphrase";
@@ -69,9 +63,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onVaultUpdated,
   theme = "system",
   onSetTheme,
-  onOpenCheckFiles,
-  onOpenReadyToWipe,
-  latestCheckResult,
   initialTab = "general",
 }) => {
   // Collapsed Advanced section state (auto-expanded if opened with an advanced tab)
@@ -108,13 +99,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [passphraseSuccess, setPassphraseSuccess] = useState(false);
   const [plan, setPlanState] = useState<CloudflarePlan>(budgetGuard.getPlan());
 
-  // Part D: Orphan cleanup state with 36-hour rule and includePaused36h toggle
+  // Part C: Interrupted uploads automatic cleanup state
   const [orphanLoading, setOrphanLoading] = useState(false);
   const [orphanScanned, setOrphanScanned] = useState(false);
-  const [includePaused36h, setIncludePaused36h] = useState(false);
+  const [includePausedRecent, setIncludePausedRecent] = useState(false);
   const [orphanCount, setOrphanCount] = useState(0);
   const [orphanSizeBytes, setOrphanSizeBytes] = useState(0);
   const [over48HoursCount, setOver48HoursCount] = useState(0);
+  const [over48HoursBytes, setOver48HoursBytes] = useState(0);
+  const removableCount = Math.max(0, orphanCount - over48HoursCount);
+  const removableBytes = Math.max(0, orphanSizeBytes - over48HoursBytes);
   const [orphanList, setOrphanList] = useState<
     Array<{
       uploadId: string;
@@ -168,9 +162,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     loadStats();
+    handleScanOrphans();
     if (isAdvancedOpen) {
       loadDoctor();
-      handleScanOrphans();
     }
   }, [isAdvancedOpen]);
 
@@ -354,24 +348,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Sample Download Test state & handler
-  const [runningSampleTest, setRunningSampleTest] = useState(false);
-  const [sampleTestResult, setSampleTestResult] = useState<any | null>(null);
-
-  const handleRunSampleDownloadTest = async () => {
-    setRunningSampleTest(true);
-    setSampleTestResult(null);
-    try {
-      const items = allItems || [];
-      const result = await sampleDownloadTestManager.runSampleTest(items, masterKey);
-      setSampleTestResult(result);
-    } catch (err: any) {
-      setSampleTestResult({ passed: false, error: err.message || String(err) });
-    } finally {
-      setRunningSampleTest(false);
-    }
-  };
-
   // Download .tvbackup handler
   const [downloadingTvBackup, setDownloadingTvBackup] = useState(false);
   const handleDownloadTvBackup = async () => {
@@ -389,8 +365,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Orphan cleanup handlers (Part D)
-  const handleScanOrphans = async (overrideIncludePaused = includePaused36h) => {
+  // Orphan cleanup handlers (Part C)
+  const handleScanOrphans = async (overrideIncludePaused = includePausedRecent) => {
     setOrphanLoading(true);
     setCleanResult(null);
     try {
@@ -399,6 +375,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setOrphanCount(res.orphanCount);
         setOrphanSizeBytes(res.orphanSizeBytes);
         setOver48HoursCount(res.over48HoursCount);
+        setOver48HoursBytes(res.over48HoursBytes || 0);
         setOrphanList(res.orphans || []);
         setOrphanScanned(true);
       }
@@ -412,7 +389,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleExecuteCleanup = async () => {
     setCleaningOrphans(true);
     try {
-      const res = await api.cleanupOrphanUploads([], includePaused36h);
+      const res = await api.cleanupOrphanUploads([], includePausedRecent);
       if (res.ok) {
         setCleanResult(res);
         setCleanConfirmOpen(false);
@@ -483,43 +460,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Safety checks calculation for "Ready to wipe"
-  const lastUploadTime = (allItems || []).reduce((max, i) => {
-    const t = i.uploadedAt ? new Date(i.uploadedAt).getTime() : 0;
-    return Math.max(max, t);
-  }, 0);
 
-  const check1Passed = Boolean(
-    latestCheckResult &&
-      latestCheckResult.totalFiles > 0 &&
-      latestCheckResult.verifiedCount === latestCheckResult.totalFiles,
-  );
-  const rehearsal = snapshotRehearsalManager.getLastRehearsal();
-  const check2Passed = Boolean(
-    rehearsal &&
-      rehearsal.passed &&
-      (rehearsal.timestamp
-        ? new Date(rehearsal.timestamp).getTime() >= lastUploadTime
-        : false),
-  );
-  const lastRecoveryDownload = recoveryFileManager.getLastDownloadTime();
-  const check3Passed = Boolean(
-    lastRecoveryDownload && lastRecoveryDownload >= lastUploadTime,
-  );
-  const sampleTest = sampleDownloadTestManager.getLastTestResult();
-  const check5Passed = Boolean(
-    sampleTest &&
-      sampleTest.passed &&
-      sampleTest.testedItems &&
-      sampleTest.testedItems.length > 0 &&
-      (sampleTest.timestamp
-        ? new Date(sampleTest.timestamp).getTime() >= lastUploadTime
-        : false),
-  );
-
-  const hasFiles = Boolean(allItems && allItems.length > 0);
-  const isWipeReady =
-    hasFiles && check1Passed && check2Passed && check3Passed && check5Passed;
 
   // Part C: Storage calculation showing only what is used (Photos, Videos, Other, Trash)
   const storageBreakdown = React.useMemo(() => {
@@ -724,6 +665,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="font-semibold text-text-primary truncate">{formatBytes(storageBreakdown.trashBytes)}</div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* ========================================================= */}
+          {/* 3. UNFINISHED UPLOADS (AUTOMATIC CLEANUP)                 */}
+          {/* ========================================================= */}
+          <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-base font-semibold text-text-primary">
+                  Unfinished uploads
+                </h3>
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  Unfinished uploads are removed automatically within 2 days.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={orphanLoading || cleaningOrphans || (removableCount === 0 && over48HoursCount === 0)}
+                onClick={() => setCleanConfirmOpen(true)}
+                className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium"
+              >
+                {cleaningOrphans ? "Removing..." : "Remove now"}
+              </Button>
+            </div>
+
+            <div className="text-xs text-text-secondary pt-0.5">
+              {orphanLoading && !orphanScanned ? (
+                <span className="text-text-secondary/60">Checking unfinished uploads...</span>
+              ) : removableCount === 0 && over48HoursCount === 0 ? (
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                  <Icon name="check_circle" size={15} />
+                  No unfinished uploads
+                </span>
+              ) : (
+                <div className="space-y-1">
+                  {removableCount > 0 && (
+                    <div className="text-text-primary font-medium">
+                      {formatBytes(removableBytes)} of unfinished uploads
+                    </div>
+                  )}
+                  {over48HoursCount > 0 && (
+                    <div className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                      <Icon name="warning" size={14} />
+                      Can't be removed (older than 2 days): {formatBytes(over48HoursBytes)}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1201,27 +1192,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Recovery & Integrity Tools
                     </h4>
                     <p className="text-xs text-text-secondary mt-0.5">
-                      Verify vault file integrity and test downloading random file samples.
+                      Verify vault file integrity and run cryptographic self-tests.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleRunSampleDownloadTest}
-                      disabled={runningSampleTest}
-                      icon={
-                        runningSampleTest ? (
-                          <Icon name="refresh" size={14} className="animate-spin" />
-                        ) : (
-                          <Icon name="download" size={14} />
-                        )
-                      }
-                      className="h-9 px-4 text-xs font-medium cursor-pointer"
-                    >
-                      {runningSampleTest ? "Testing..." : "Test sample file download"}
-                    </Button>
                     <Button
                       variant="outline"
                       size="sm"
@@ -1241,20 +1216,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {runningSelfTest ? "Testing..." : "Run crypto self-tests"}
                     </Button>
                   </div>
-
-                  {sampleTestResult && (
-                    <div className="p-3 rounded-xl bg-surface-secondary border border-divider/20 text-xs">
-                      {sampleTestResult.passed ? (
-                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                          ✓ Sample download test passed! Tested {sampleTestResult.testedItems?.length || 0} random files byte-for-byte.
-                        </span>
-                      ) : (
-                        <span className="text-danger font-medium">
-                          ✕ Sample test failed: {sampleTestResult.error}
-                        </span>
-                      )}
-                    </div>
-                  )}
 
                   {selfTestResult && (
                     <div className="p-3 rounded-xl bg-surface-secondary border border-divider/20 text-xs">
@@ -1313,88 +1274,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* ADVANCED 6: BEFORE RESETTING YOUR PHONE */}
+                {/* ADVANCED 6: CLEAN UP UNFINISHED UPLOADS */}
                 <div className="pt-6 space-y-5">
-                  <div>
-                    <h3 className="text-sm font-semibold text-text-primary">
-                      Before resetting your phone
-                    </h3>
-                    <p className="text-xs text-text-secondary mt-0.5">
-                      Verify your files and backup keys before resetting or wiping your phone.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-3.5 sm:grid-cols-2">
-                    {/* Check my files */}
-                    <div className="p-4 rounded-2xl border border-divider/30 bg-surface flex flex-col justify-between space-y-3">
-                      <div>
-                        <h5 className="text-xs font-semibold text-text-primary">
-                          Check my files
-                        </h5>
-                        <p className="text-[11px] text-text-secondary mt-0.5 leading-relaxed">
-                          Compare your phone library against the vault to verify no files were missed.
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          onClose();
-                          onOpenCheckFiles?.();
-                        }}
-                        className="w-full text-xs font-medium cursor-pointer"
-                      >
-                        <Icon
-                          name="check_circle"
-                          size={15}
-                          className="mr-1.5 text-emerald-500"
-                        />
-                        Check my files
-                      </Button>
-                    </div>
-
-                    {/* Ready to wipe */}
-                    <div className="p-4 rounded-2xl border border-divider/30 bg-surface flex flex-col justify-between space-y-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h5 className="text-xs font-semibold text-text-primary">
-                            Ready to wipe?
-                          </h5>
-                          {/* CRITICAL FIX: whitespace-nowrap shrink-0 prevents badge text wrapping */}
-                          {isWipeReady ? (
-                            <span className="whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                              Ready to wipe
-                            </span>
-                          ) : (
-                            <span className="whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                              Not ready yet
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-text-secondary mt-0.5 leading-relaxed">
-                          Verify files, restore keys, and downloads before phone wipe.
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          onClose();
-                          onOpenReadyToWipe?.();
-                        }}
-                        className="w-full text-xs font-medium cursor-pointer"
-                      >
-                        <Icon
-                          name="security"
-                          size={15}
-                          className="mr-1.5 text-amber-500"
-                        />
-                        Ready to wipe checklist
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Clean up unfinished uploads (Part D) */}
                   <div className="p-4 sm:p-5 rounded-2xl border border-divider/30 bg-surface space-y-3.5">
                     <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                       <div>
@@ -1412,26 +1293,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         size="sm"
                         variant="outline"
                         disabled={orphanLoading || cleaningOrphans}
-                        onClick={() => handleScanOrphans(includePaused36h)}
+                        onClick={() => handleScanOrphans(includePausedRecent)}
                         className="text-xs shrink-0 cursor-pointer h-9 px-3.5"
                       >
                         {orphanLoading ? "Scanning..." : "Scan leftovers"}
                       </Button>
                     </div>
 
-                    {/* Part D.3 Option: Also include uploads paused in last 36 hours */}
+                    {/* Also include recently paused uploads */}
                     <label className="flex items-center gap-2 pt-1 text-xs text-text-primary cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={includePaused36h}
+                        checked={includePausedRecent}
                         onChange={(e) => {
                           const val = e.target.checked;
-                          setIncludePaused36h(val);
+                          setIncludePausedRecent(val);
                           handleScanOrphans(val);
                         }}
                         className="rounded border-divider/60 accent-accent cursor-pointer"
                       />
-                      <span>Also include uploads paused in the last 36 hours</span>
+                      <span>Also include recently paused uploads</span>
                     </label>
 
                     {/* Scan results */}
@@ -1475,11 +1356,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <Button
                               size="sm"
                               variant="danger"
-                              disabled={cleaningOrphans}
+                              disabled={cleaningOrphans || removableCount === 0}
                               onClick={() => setCleanConfirmOpen(true)}
                               className="text-xs font-medium cursor-pointer h-9 px-4"
                             >
-                              Delete {orphanCount} unfinished piece(s) ({formatBytes(orphanSizeBytes)})
+                              Delete {removableCount} unfinished piece(s) ({formatBytes(removableBytes)})
                             </Button>
 
                             <Dialog
@@ -1507,7 +1388,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             >
                               <div className="space-y-2 text-sm">
                                 <p className="text-[14px] text-text-primary font-normal leading-relaxed">
-                                  {orphanCount} unfinished {orphanCount === 1 ? "piece" : "pieces"} ({formatBytes(orphanSizeBytes)}) will be deleted forever.
+                                  {removableCount} unfinished {removableCount === 1 ? "piece" : "pieces"} ({formatBytes(removableBytes)}) will be deleted forever.
                                 </p>
                                 <p className="text-xs text-text-secondary/80">
                                   This can't be undone.
