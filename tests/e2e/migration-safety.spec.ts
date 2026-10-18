@@ -234,6 +234,14 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
       settingsModal.locator("text=/No unfinished uploads|unfinished pieces/i").first(),
     ).toBeVisible();
 
+    // Verify Advanced section does NOT contain duplicate "Scan leftovers" or "Also include recently paused uploads"
+    const advancedToggle = settingsModal.locator('button:has-text("Advanced")').first();
+    if (await advancedToggle.isVisible()) {
+      await advancedToggle.click();
+      await expect(settingsModal.locator('button:has-text("Scan leftovers")')).not.toBeVisible();
+      await expect(settingsModal.locator('text=Also include recently paused uploads')).not.toBeVisible();
+    }
+
     // Close modal
     await settingsModal.locator('button:has-text("Done"), button[aria-label="Close settings"]').first().click();
     await expect(settingsModal).not.toBeVisible();

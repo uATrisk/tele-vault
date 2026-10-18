@@ -102,24 +102,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Part C: Interrupted uploads automatic cleanup state
   const [orphanLoading, setOrphanLoading] = useState(false);
   const [orphanScanned, setOrphanScanned] = useState(false);
-  const [includePausedRecent, setIncludePausedRecent] = useState(false);
   const [orphanCount, setOrphanCount] = useState(0);
   const [orphanSizeBytes, setOrphanSizeBytes] = useState(0);
   const [over48HoursCount, setOver48HoursCount] = useState(0);
   const [over48HoursBytes, setOver48HoursBytes] = useState(0);
   const removableCount = Math.max(0, orphanCount - over48HoursCount);
   const removableBytes = Math.max(0, orphanSizeBytes - over48HoursBytes);
-  const [orphanList, setOrphanList] = useState<
-    Array<{
-      uploadId: string;
-      fileName: string;
-      chunkCount: number;
-      sizeBytes: number;
-      createdAt: number;
-      lastSeenAt: number;
-      isOver48Hours: boolean;
-    }>
-  >([]);
   const [cleanConfirmOpen, setCleanConfirmOpen] = useState(false);
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanResult, setCleanResult] = useState<{
@@ -366,17 +354,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   // Orphan cleanup handlers (Part C)
-  const handleScanOrphans = async (overrideIncludePaused = includePausedRecent) => {
+  const handleScanOrphans = async () => {
     setOrphanLoading(true);
     setCleanResult(null);
     try {
-      const res = await api.getOrphanUploads([], overrideIncludePaused);
+      const res = await api.getOrphanUploads([], false);
       if (res.ok) {
         setOrphanCount(res.orphanCount);
         setOrphanSizeBytes(res.orphanSizeBytes);
         setOver48HoursCount(res.over48HoursCount);
         setOver48HoursBytes(res.over48HoursBytes || 0);
-        setOrphanList(res.orphans || []);
         setOrphanScanned(true);
       }
     } catch (err) {
@@ -389,7 +376,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleExecuteCleanup = async () => {
     setCleaningOrphans(true);
     try {
-      const res = await api.cleanupOrphanUploads([], includePausedRecent);
+      const res = await api.cleanupOrphanUploads([], false);
       if (res.ok) {
         setCleanResult(res);
         setCleanConfirmOpen(false);
@@ -716,6 +703,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
             </div>
+
+            {cleanResult && (
+              <div className="p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-1 animate-in fade-in">
+                <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                  <Icon name="check_circle" size={15} />
+                  <span>
+                    Removed {cleanResult.deletedCount} piece(s) ({formatBytes(cleanResult.deletedBytes)}) from Telegram.
+                  </span>
+                </div>
+                {cleanResult.failedCount > 0 && (
+                  <div className="text-danger pt-1 text-[11px]">
+                    {cleanResult.failedCount} piece(s) could not be removed (exceeded 48h limit).
+                  </div>
+                )}
+              </div>
+            )}
+
+            <Dialog
+              isOpen={cleanConfirmOpen}
+              onClose={() => setCleanConfirmOpen(false)}
+              title="Delete forever?"
+              actions={
+                <>
+                  <Button
+                    variant="text"
+                    disabled={cleaningOrphans}
+                    onClick={() => setCleanConfirmOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    disabled={cleaningOrphans}
+                    onClick={handleExecuteCleanup}
+                  >
+                    {cleaningOrphans ? "Deleting..." : "Delete forever"}
+                  </Button>
+                </>
+              }
+            >
+              <div className="space-y-2 text-sm">
+                <p className="text-[14px] text-text-primary font-normal leading-relaxed">
+                  {removableCount} unfinished {removableCount === 1 ? "piece" : "pieces"} ({formatBytes(removableBytes)}) will be deleted forever.
+                </p>
+                <p className="text-xs text-text-secondary/80">
+                  This can't be undone.
+                </p>
+              </div>
+            </Dialog>
           </div>
 
           {/* ========================================================= */}
@@ -1274,147 +1310,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* ADVANCED 6: CLEAN UP UNFINISHED UPLOADS */}
-                <div className="pt-6 space-y-5">
-                  <div className="p-4 sm:p-5 rounded-2xl border border-divider/30 bg-surface space-y-3.5">
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                      <div>
-                        <h5 className="text-xs font-semibold text-text-primary">
-                          Clean up unfinished uploads
-                        </h5>
-                        <p className="text-[11px] text-text-secondary mt-0.5 leading-relaxed">
-                          Clean up leftover pieces from cancelled or interrupted uploads.
-                        </p>
-                        <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 font-medium">
-                          Clean up within 2 days, or Telegram won't let us remove them.
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={orphanLoading || cleaningOrphans}
-                        onClick={() => handleScanOrphans(includePausedRecent)}
-                        className="text-xs shrink-0 cursor-pointer h-9 px-3.5"
-                      >
-                        {orphanLoading ? "Scanning..." : "Scan leftovers"}
-                      </Button>
-                    </div>
-
-                    {/* Also include recently paused uploads */}
-                    <label className="flex items-center gap-2 pt-1 text-xs text-text-primary cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={includePausedRecent}
-                        onChange={(e) => {
-                          const val = e.target.checked;
-                          setIncludePausedRecent(val);
-                          handleScanOrphans(val);
-                        }}
-                        className="rounded border-divider/60 accent-accent cursor-pointer"
-                      />
-                      <span>Also include recently paused uploads</span>
-                    </label>
-
-                    {/* Scan results */}
-                    {orphanScanned && (
-                      <div className="pt-2 border-t border-divider/20 space-y-3">
-                        {orphanCount === 0 ? (
-                          <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                            <Icon name="check_circle" size={16} />
-                            <span>No unfinished upload pieces found.</span>
-                          </div>
-                        ) : (
-                          <div className="space-y-3">
-                            <div className="text-xs font-medium text-text-primary">
-                              Found <span className="text-accent font-bold">{orphanCount}</span> piece(s) ({formatBytes(orphanSizeBytes)}) to clean up.
-                            </div>
-
-                            {/* Table of leftover files */}
-                            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                              {orphanList.map((item) => (
-                                <div
-                                  key={item.uploadId}
-                                  className="p-2.5 rounded-xl bg-surface-secondary border border-divider/20 flex items-center justify-between text-xs"
-                                >
-                                  <div className="min-w-0 pr-2">
-                                    <div className="font-medium text-text-primary truncate">
-                                      {item.fileName}
-                                    </div>
-                                    <div className="text-[11px] text-text-secondary mt-0.5">
-                                      {formatBytes(item.sizeBytes)} • Last active {Math.max(1, Math.round((Date.now() - (item.lastSeenAt || item.createdAt)) / 3600000))}h ago
-                                    </div>
-                                  </div>
-                                  {item.isOver48Hours && (
-                                    <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                                      &gt;48h
-                                    </span>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              disabled={cleaningOrphans || removableCount === 0}
-                              onClick={() => setCleanConfirmOpen(true)}
-                              className="text-xs font-medium cursor-pointer h-9 px-4"
-                            >
-                              Delete {removableCount} unfinished piece(s) ({formatBytes(removableBytes)})
-                            </Button>
-
-                            <Dialog
-                              isOpen={cleanConfirmOpen}
-                              onClose={() => setCleanConfirmOpen(false)}
-                              title="Delete forever?"
-                              actions={
-                                <>
-                                  <Button
-                                    variant="text"
-                                    disabled={cleaningOrphans}
-                                    onClick={() => setCleanConfirmOpen(false)}
-                                  >
-                                    Cancel
-                                  </Button>
-                                  <Button
-                                    variant="danger"
-                                    disabled={cleaningOrphans}
-                                    onClick={handleExecuteCleanup}
-                                  >
-                                    {cleaningOrphans ? "Deleting..." : "Delete forever"}
-                                  </Button>
-                                </>
-                              }
-                            >
-                              <div className="space-y-2 text-sm">
-                                <p className="text-[14px] text-text-primary font-normal leading-relaxed">
-                                  {removableCount} unfinished {removableCount === 1 ? "piece" : "pieces"} ({formatBytes(removableBytes)}) will be deleted forever.
-                                </p>
-                                <p className="text-xs text-text-secondary/80">
-                                  This can't be undone.
-                                </p>
-                              </div>
-                            </Dialog>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {cleanResult && (
-                      <div className="p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-1">
-                        <div className="font-semibold text-text-primary flex items-center gap-1.5">
-                          <Icon name="check_circle" size={15} className="text-emerald-500" />
-                          <span>Removed {cleanResult.deletedCount} piece(s) ({formatBytes(cleanResult.deletedBytes)}) from Telegram.</span>
-                        </div>
-                        {cleanResult.failedCount > 0 && (
-                          <div className="text-danger pt-1 text-[11px]">
-                            {cleanResult.failedCount} piece(s) could not be removed (exceeded 48h limit).
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
               </div>
             )}
           </div>
