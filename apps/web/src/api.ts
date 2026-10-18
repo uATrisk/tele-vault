@@ -114,6 +114,7 @@ export const api = {
     status: number;
     header?: VaultHeader;
     rev?: number;
+    resetEpoch?: number;
     error?: string;
   }> {
     const res = await fetch("/api/vault");

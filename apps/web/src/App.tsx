@@ -262,6 +262,17 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Fresh Start / Reset Epoch detection: flush client cache if server epoch advanced
+      const serverEpoch = res.resetEpoch || 0;
+      const localEpoch = parseInt(localStorage.getItem("tv_reset_epoch") || "0", 10);
+      if (serverEpoch > localEpoch) {
+        await idb.clearAllCaches().catch(() => {});
+        uploadManager.cancelAll();
+        localStorage.removeItem("tv_failed_tg_deletes");
+        localStorage.removeItem("tv_cleanup_notice_dismissed");
+        localStorage.setItem("tv_reset_epoch", serverEpoch.toString());
+      }
+
       setHeader(res.header);
       const remembered = await idb.getRememberedKey();
       if (remembered) {

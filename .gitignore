@@ -37,3 +37,4 @@ televault-upload-report-*.csv
 *-report-*.csv
 tools/uploader/dist/
 tools/uploader/tsconfig.tsbuildinfo
+.fresh_start*

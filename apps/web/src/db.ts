@@ -225,4 +225,19 @@ export const idb = {
       req.onerror = () => reject(req.error);
     });
   },
+
+  async clearAllCaches(): Promise<void> {
+    const db = await openDB();
+    const stores = ["thumbCache", "uploadJobs", "fileHandles", "verificationCache"];
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, "readwrite");
+      for (const s of stores) {
+        if (db.objectStoreNames.contains(s)) {
+          tx.objectStore(s).clear();
+        }
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
 };

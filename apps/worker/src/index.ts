@@ -176,11 +176,16 @@ app.get("/api/vault", async (c) => {
     return c.json({ ok: false, error: "Vault not initialized" }, 404);
   }
 
+  const epochRow = await c.env.DB.prepare(
+    "SELECT value FROM meta WHERE key = 'reset_epoch'",
+  ).first<{ value: string }>();
+
   return c.json({
     ok: true,
     header: JSON.parse(row.header),
     rev: row.rev,
     createdAt: row.created_at,
+    resetEpoch: epochRow?.value ? parseInt(epochRow.value, 10) : 0,
   });
 });
 
