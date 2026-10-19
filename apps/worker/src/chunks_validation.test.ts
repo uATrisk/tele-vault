@@ -106,6 +106,52 @@ describe("SEC-chunks: Chunk route validation and access gating", () => {
       );
       expect(resOver.status).toBe(400);
     });
+
+    it("returns HTTP 429 with Retry-After header when Telegram rate limits", async () => {
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = async (input: any, init?: any) => {
+          const url = typeof input === "string" ? input : input.url;
+          if (url.includes("sendDocument")) {
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                error_code: 429,
+                description: "Too Many Requests: retry after 25",
+                parameters: { retry_after: 25 },
+              }),
+              {
+                status: 429,
+                headers: { "Content-Type": "application/json" },
+              },
+            );
+          }
+          return originalFetch(input, init);
+        };
+
+        const res = await worker.fetch(
+          new Request("http://localhost/api/chunks", {
+            method: "POST",
+            headers: {
+              Cookie: authCookie,
+              "Content-Length": "3",
+              "X-Upload-Id": "1234567890abcdef",
+              "X-Chunk-Index": "0",
+            },
+            body: new Uint8Array([1, 2, 3]),
+          }),
+          env,
+        );
+
+        expect(res.status).toBe(429);
+        expect(res.headers.get("Retry-After")).toBe("25");
+        const json = (await res.json()) as any;
+        expect(json.retryAfter).toBe(25);
+        expect(json.error).toContain("Telegram rate limited");
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 
   describe("GET /api/chunks/:fileId", () => {

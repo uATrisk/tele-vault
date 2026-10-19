@@ -136,28 +136,18 @@ export type UploadListener = (items: UploadQueueItem[]) => void;
 export class UploadManager {
   private queue: UploadQueueItem[] = [];
   private activeUploads = 0;
-  private maxConcurrentFiles = 2;
+  private maxConcurrentFiles = 1; // 1 concurrent file per Telegram chat prevents 429 collision
   private consecutiveSuccesses = 0;
   private readonly minConcurrency = 1;
-  private readonly maxConcurrency = 3;
+  private readonly maxConcurrency = 1;
 
   private recordSuccess() {
     this.consecutiveSuccesses++;
-    if (
-      this.consecutiveSuccesses >= 5 &&
-      this.maxConcurrentFiles < this.maxConcurrency
-    ) {
-      this.maxConcurrentFiles++;
-      this.consecutiveSuccesses = 0;
-    }
   }
 
   private recordBackoff() {
     this.consecutiveSuccesses = 0;
-    this.maxConcurrentFiles = Math.max(
-      this.minConcurrency,
-      Math.floor(this.maxConcurrentFiles / 2),
-    );
+    this.maxConcurrentFiles = 1;
   }
   private listeners: Set<UploadListener> = new Set();
   private masterKey: CryptoKey | null = null;
@@ -180,6 +170,15 @@ export class UploadManager {
 
   constructor() {
     if (typeof window !== "undefined") {
+      try {
+        const savedMode = localStorage.getItem("televault_upload_mode");
+        if (savedMode === "fast") {
+          this.verifyAfterUpload = false;
+        } else if (savedMode === "normal") {
+          this.verifyAfterUpload = true;
+        }
+      } catch {}
+
       setupBeforeUnloadGuard(() => this.hasActiveUploads());
       requestPersistentStorage().catch(() => {});
       webLockCoordinator.start();
@@ -226,6 +225,18 @@ export class UploadManager {
 
   public setVerifyAfterUpload(enabled: boolean) {
     this.verifyAfterUpload = enabled;
+  }
+
+  public getUploadMode(): "fast" | "normal" {
+    return this.verifyAfterUpload ? "normal" : "fast";
+  }
+
+  public setUploadMode(mode: "fast" | "normal") {
+    this.verifyAfterUpload = mode === "normal";
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("televault_upload_mode", mode);
+    }
+    this.notify();
   }
 
   public setJunkFilterEnabled(enabled: boolean) {
@@ -1011,10 +1022,28 @@ export class UploadManager {
         fileId: string;
         size: number;
       } | null = null;
-      let retries = 0;
-      const MAX_CHUNK_RETRIES = 5;
+      let networkRetries = 0;
+      let rateLimitRetries = 0;
+      const MAX_NETWORK_RETRIES = 5;
+      const MAX_RATE_LIMIT_RETRIES = 20;
+      let lastChunkError = "";
 
-      while (!uploadRes && retries < MAX_CHUNK_RETRIES) {
+      while (
+        !uploadRes &&
+        networkRetries < MAX_NETWORK_RETRIES &&
+        rateLimitRetries < MAX_RATE_LIMIT_RETRIES
+      ) {
+        if ((item.status as UploadStatus) === "paused") {
+          jobRecord.status = "paused";
+          await idb.saveUploadJob(jobRecord);
+          return;
+        }
+
+        if (!this.queue.some((q) => q.id === item.id)) {
+          api.cancelUpload(jobRecord.id).catch(() => {});
+          return;
+        }
+
         try {
           uploadRes = await api.uploadChunk(
             jobRecord.id,
@@ -1041,16 +1070,44 @@ export class UploadManager {
           );
           budgetGuard.record(1, 2);
         } catch (err: any) {
-          retries++;
-          if (err instanceof UploadNetworkError && err.isTemporary) {
-            const waitMs = Math.max(
-              2000 * retries,
-              (err.retryAfter || 2) * 1000,
-            );
-            item.subStatus =
-              err.status === 429 ? "rate_limited" : "waiting_connection";
+          lastChunkError = err?.message || String(err);
+          const isRateLimit =
+            err?.status === 429 ||
+            (err instanceof UploadNetworkError && err.status === 429) ||
+            /rate limit|429|too many requests|flood/i.test(lastChunkError);
+
+          if (isRateLimit) {
+            rateLimitRetries++;
+            let retryAfterSec = 5;
+            if (err?.retryAfter && typeof err.retryAfter === "number") {
+              retryAfterSec = err.retryAfter;
+            } else {
+              const match = lastChunkError.match(/retry after (\d+)/i);
+              if (match) {
+                retryAfterSec = parseInt(match[1], 10);
+              } else {
+                retryAfterSec = Math.min(
+                  60,
+                  Math.round(5 * Math.pow(1.3, rateLimitRetries)),
+                );
+              }
+            }
+
+            const waitMs = (retryAfterSec + 1) * 1000;
+            item.subStatus = "rate_limited";
+            item.speed = 0;
             this.throttledNotify(true);
             await new Promise((r) => setTimeout(r, waitMs));
+            item.subStatus = "uploading";
+            this.throttledNotify(true);
+          } else if (err instanceof UploadNetworkError && err.isTemporary) {
+            networkRetries++;
+            const waitMs = Math.min(30000, 2000 * Math.pow(2, networkRetries));
+            item.subStatus = "waiting_connection";
+            this.throttledNotify(true);
+            await new Promise((r) => setTimeout(r, waitMs));
+            item.subStatus = "uploading";
+            this.throttledNotify(true);
           } else {
             throw err;
           }
@@ -1059,7 +1116,7 @@ export class UploadManager {
 
       if (!uploadRes) {
         throw new Error(
-          `Chunk ${i} upload failed after ${MAX_CHUNK_RETRIES} attempts`,
+          `Chunk ${i} upload failed: ${lastChunkError || "Exceeded maximum retry attempts"}`,
         );
       }
 
@@ -1142,6 +1199,8 @@ export class UploadManager {
       modifiedAt: file.lastModified
         ? new Date(file.lastModified).toISOString()
         : null,
+      verifiedAt: this.verifyAfterUpload ? null : new Date().toISOString(),
+      verifyMethod: this.verifyAfterUpload ? null : "transport-tls",
       width: mediaMeta.width,
       height: mediaMeta.height,
       durationMs: mediaMeta.durationMs,

@@ -45,6 +45,15 @@ export class AdaptiveTelegramRateLimiter {
 
 export const globalTelegramRateLimiter = new AdaptiveTelegramRateLimiter();
 
+export class TelegramRateLimitError extends Error {
+  public retryAfter: number;
+  constructor(retryAfter: number, message: string) {
+    super(message);
+    this.name = "TelegramRateLimitError";
+    this.retryAfter = retryAfter;
+  }
+}
+
 export class TelegramClient {
   private botToken: string;
   private defaultChatId: string;
@@ -100,12 +109,19 @@ export class TelegramClient {
           };
           const retryAfterSec = body.parameters?.retry_after || 1;
           this.rateLimiter.recordRateLimit(retryAfterSec);
-          const waitMs = Math.min(
-            retryAfterSec * 1000 + Math.random() * 200,
-            10000,
+
+          // For small cooldowns (<= 2s) and remaining attempts, wait and retry internally
+          if (retryAfterSec <= 2 && attempts < maxRetries) {
+            await new Promise((r) => setTimeout(r, retryAfterSec * 1000 + 100));
+            continue;
+          }
+
+          // For larger cooldowns, throw TelegramRateLimitError so the worker can propagate
+          // HTTP 429 and Retry-After header directly to client
+          throw new TelegramRateLimitError(
+            retryAfterSec,
+            `Telegram rate limited: retry after ${retryAfterSec}s`,
           );
-          await new Promise((r) => setTimeout(r, waitMs));
-          continue;
         }
 
         if (res.status >= 500 && isIdempotent) {
@@ -120,6 +136,9 @@ export class TelegramClient {
 
         return res;
       } catch (err: any) {
+        if (err instanceof TelegramRateLimitError) {
+          throw err;
+        }
         if (!isIdempotent || attempts >= maxRetries) {
           throw new Error(
             `Telegram network request failed: ${this.sanitize(err.message || String(err))}`,

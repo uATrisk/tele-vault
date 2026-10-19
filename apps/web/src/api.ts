@@ -180,7 +180,7 @@ export const api = {
             }
           } else {
             const retryAfterHeader = xhr.getResponseHeader("Retry-After");
-            const retryAfter = retryAfterHeader
+            let retryAfter = retryAfterHeader
               ? parseInt(retryAfterHeader, 10)
               : undefined;
             const isTemporary =
@@ -193,6 +193,9 @@ export const api = {
             try {
               const err = JSON.parse(xhr.responseText);
               if (err.error) errorMsg = err.error;
+              if (err.retryAfter && !retryAfter) {
+                retryAfter = parseInt(err.retryAfter, 10);
+              }
             } catch {
               if (
                 xhr.responseText.includes("1015") ||
@@ -200,6 +203,11 @@ export const api = {
               ) {
                 errorMsg = "Cloudflare rate limit reached";
               }
+            }
+
+            if (!retryAfter && /retry after (\d+)/i.test(errorMsg)) {
+              const match = errorMsg.match(/retry after (\d+)/i);
+              if (match) retryAfter = parseInt(match[1], 10);
             }
 
             reject(
@@ -240,7 +248,7 @@ export const api = {
     });
     if (!res.ok) {
       const retryAfterHeader = res.headers.get("Retry-After");
-      const retryAfter = retryAfterHeader
+      let retryAfter = retryAfterHeader
         ? parseInt(retryAfterHeader, 10)
         : undefined;
       const text = await res.text().catch(() => "");
@@ -250,10 +258,17 @@ export const api = {
       try {
         const err = JSON.parse(text);
         if (err.error) errorMsg = err.error;
+        if (err.retryAfter && !retryAfter) {
+          retryAfter = parseInt(err.retryAfter, 10);
+        }
       } catch {
         if (text.includes("1015") || text.includes("rate limit")) {
           errorMsg = "Cloudflare rate limit reached";
         }
+      }
+      if (!retryAfter && /retry after (\d+)/i.test(errorMsg)) {
+        const match = errorMsg.match(/retry after (\d+)/i);
+        if (match) retryAfter = parseInt(match[1], 10);
       }
       throw new UploadNetworkError(
         errorMsg,

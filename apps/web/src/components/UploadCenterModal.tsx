@@ -58,6 +58,8 @@ export function getPlainStageText(item: UploadQueueItem): string {
   if (item.subStatus === "budget_paused")
     return "Waiting (Daily limit reset at 5:30 AM)";
   if (item.status === "paused") return "Paused";
+  if (item.subStatus === "rate_limited") return "Telegram cooling down…";
+  if (item.subStatus === "waiting_connection") return "Waiting for connection…";
 
   if (item.subStatus === "hashing" || item.status === "hashing")
     return "Preparing";
@@ -114,14 +116,24 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
   const [confirmCancelAll, setConfirmCancelAll] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState(uploadManager.cleanupNotice);
+  const [uploadMode, setUploadMode] = useState<"fast" | "normal">(() =>
+    uploadManager.getUploadMode(),
+  );
+
+  const handleModeChange = (mode: "fast" | "normal") => {
+    setUploadMode(mode);
+    uploadManager.setUploadMode(mode);
+  };
 
   useEffect(() => {
     setQueue(uploadManager.getQueue());
     setCleanupNotice(uploadManager.cleanupNotice);
+    setUploadMode(uploadManager.getUploadMode());
 
     const unsubsUpload = uploadManager.subscribe((items) => {
       setQueue([...items]);
       setCleanupNotice(uploadManager.cleanupNotice);
+      setUploadMode(uploadManager.getUploadMode());
     });
     const unsubsBudget = budgetGuard.subscribe((b) => {
       setBudget(b);
@@ -303,16 +315,50 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Panel Header */}
-        <div className="px-5 py-4 border-b border-divider/20 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center">
+        <div className="px-5 py-3.5 border-b border-divider/20 flex items-center justify-between shrink-0 gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center shrink-0">
               <Icon name="upload" size={18} />
             </span>
-            <div>
-              <div className="text-sm font-semibold tracking-tight text-text-primary">
-                Upload Center
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-semibold tracking-tight text-text-primary">
+                  Upload Center
+                </span>
+                {/* Upload Mode Pill Switch */}
+                <div
+                  className="inline-flex rounded-full bg-surface-secondary/80 p-0.5 border border-divider/40 text-[10px]"
+                  title={
+                    uploadMode === "fast"
+                      ? "Super Fast Mode: Pipelined streaming with TLS 1.3 verification (~6–10 MB/s)"
+                      : "Normal Mode: Strict read-back verification after every chunk (~2–4 MB/s)"
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange("fast")}
+                    className={`px-2 py-0.5 rounded-full font-medium transition-all cursor-pointer ${
+                      uploadMode === "fast"
+                        ? "bg-accent text-white dark:text-[#001D35] shadow-xs"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    ⚡ Super Fast
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange("normal")}
+                    className={`px-2 py-0.5 rounded-full font-medium transition-all cursor-pointer ${
+                      uploadMode === "normal"
+                        ? "bg-accent text-white dark:text-[#001D35] shadow-xs"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    🛡️ Normal
+                  </button>
+                </div>
               </div>
-              <div className="text-[11px] text-text-secondary truncate max-w-[340px]">
+              <div className="text-[11px] text-text-secondary truncate max-w-[320px]">
                 {summaryLine}
               </div>
             </div>
@@ -321,7 +367,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close Upload Center"
-            className="p-1.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-hover active:bg-hover transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-hover active:bg-hover transition-colors cursor-pointer shrink-0"
           >
             <Icon name="close" size={18} />
           </button>

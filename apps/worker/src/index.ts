@@ -1,6 +1,6 @@
 import { Hono, Context } from "hono";
 import { Env } from "./types";
-import { TelegramClient } from "./telegram";
+import { TelegramClient, TelegramRateLimitError } from "./telegram";
 import { runDoctor } from "./doctor";
 import {
   authMiddleware,
@@ -328,6 +328,35 @@ app.post("/api/chunks", async (c) => {
   try {
     tgResult = await tg.sendDocument(chunkBytes, randomFileName);
   } catch (err: any) {
+    if (err instanceof TelegramRateLimitError || err.retryAfter) {
+      const retryAfter = err.retryAfter || 5;
+      return c.json(
+        {
+          ok: false,
+          error: `Telegram rate limited: retry after ${retryAfter}s`,
+          retryAfter,
+        },
+        429,
+        {
+          "Retry-After": String(retryAfter),
+        },
+      );
+    }
+    const match = err.message?.match(/retry after (\d+)/i);
+    if (match) {
+      const retryAfter = parseInt(match[1], 10) || 5;
+      return c.json(
+        {
+          ok: false,
+          error: `Telegram rate limited: retry after ${retryAfter}s`,
+          retryAfter,
+        },
+        429,
+        {
+          "Retry-After": String(retryAfter),
+        },
+      );
+    }
     return c.json(
       {
         ok: false,
@@ -374,16 +403,23 @@ app.post("/api/chunks", async (c) => {
 
   // If a superseded message existed, clean it up from Telegram
   if (existingPending && existingPending.message_id !== tgResult.messageId) {
-    try {
-      await tg.deleteMessage(existingPending.message_id);
-    } catch {
+    const snapMeta = await c.env.DB.prepare(
+      "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
+    ).first<{ value: string }>();
+    const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+
+    if (!isProtectedMessage(existingPending.message_id, snapshotMsgId)) {
       try {
-        await c.env.DB.prepare(
-          "INSERT OR IGNORE INTO stray_messages (message_id, created_at) VALUES (?, ?)",
-        )
-          .bind(existingPending.message_id, now)
-          .run();
-      } catch {}
+        await tg.deleteMessage(existingPending.message_id);
+      } catch {
+        try {
+          await c.env.DB.prepare(
+            "INSERT OR IGNORE INTO stray_messages (message_id, created_at) VALUES (?, ?)",
+          )
+            .bind(existingPending.message_id, now)
+            .run();
+        } catch {}
+      }
     }
   }
 
@@ -741,6 +777,20 @@ app.get("/api/chunks/:fileId", async (c) => {
       },
     });
   } catch (err: any) {
+    if (err instanceof TelegramRateLimitError || err.retryAfter) {
+      const retryAfter = err.retryAfter || 5;
+      return c.json(
+        {
+          ok: false,
+          error: `Telegram rate limited: retry after ${retryAfter}s`,
+          retryAfter,
+        },
+        429,
+        {
+          "Retry-After": String(retryAfter),
+        },
+      );
+    }
     return c.json(
       { ok: false, error: tg.sanitize(err.message || "Chunk download failed") },
       404,
@@ -1157,6 +1207,22 @@ app.post("/api/messages/delete", async (c) => {
       });
       continue;
     }
+
+    // Safety guard: Verify message does not belong to an active committed file
+    const inActiveChunks = await c.env.DB.prepare(
+      "SELECT 1 FROM chunks WHERE message_id = ? LIMIT 1",
+    )
+      .bind(mid)
+      .first();
+    if (inActiveChunks) {
+      results.push({
+        messageId: mid,
+        ok: false,
+        error: "Cannot delete message: belongs to an active committed file",
+      });
+      continue;
+    }
+
     try {
       await tg.deleteMessage(mid);
       results.push({ messageId: mid, ok: true });
@@ -1331,6 +1397,44 @@ app.get("/api/stats", async (c) => {
   });
 });
 
+app.get("/api/budget", async (c) => {
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10);
+  const nextReset = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0),
+  );
+  const reqRow = await c.env.DB.prepare(
+    "SELECT count FROM rate_limits WHERE key = ?",
+  )
+    .bind(`global_daily_req:${dateStr}`)
+    .first<{ count: number }>();
+  const writeRow = await c.env.DB.prepare(
+    "SELECT count FROM rate_limits WHERE key = ?",
+  )
+    .bind(`global_daily_write:${dateStr}`)
+    .first<{ count: number }>();
+
+  const reqCount = reqRow?.count || 0;
+  const writeCount = writeRow?.count || 0;
+
+  return c.json({
+    ok: true,
+    requests: {
+      count: reqCount,
+      limit: 95_000,
+    },
+    writes: {
+      count: writeCount,
+      limit: 85_000,
+    },
+    requestsCount: reqCount,
+    writesCount: writeCount,
+    requestLimit: 95_000,
+    writeLimit: 85_000,
+    resetAt: nextReset.toISOString(),
+  });
+});
+
 app.get("/api/doctor", async (c) => {
   const tg = new TelegramClient(c.env);
   const report = await runDoctor(tg);
@@ -1442,23 +1546,16 @@ app.post("/api/restore", async (c) => {
     );
   }
 
-  if (isNotEmpty && body.force) {
-    await c.env.DB.batch([
-      c.env.DB.prepare("DELETE FROM items"),
-      c.env.DB.prepare("DELETE FROM chunks"),
-      c.env.DB.prepare("DELETE FROM pending_chunks"),
-      c.env.DB.prepare("DELETE FROM thumbs"),
-      c.env.DB.prepare("DELETE FROM tombstones"),
-      c.env.DB.prepare("DELETE FROM vault"),
-    ]);
-  }
-
+  // SAFE RESTORE: Do NOT wipe D1 pre-fetch. We pass body.force to restoreFromTelegram,
+  // which will only wipe existing tables AFTER the Telegram snapshot is
+  // successfully downloaded and cryptographically verified in memory.
   try {
     const res = await restoreFromTelegram(
       c.env.TELEGRAM_BOT_TOKEN,
       c.env.TELEGRAM_CHAT_ID,
       c.env.DB,
       c.env.TELEGRAM_API_BASE,
+      Boolean(body.force && isNotEmpty),
     );
     return c.json({
       ok: true,
