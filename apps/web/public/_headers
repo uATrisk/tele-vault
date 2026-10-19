@@ -17,3 +17,8 @@
 /favicon*.png
   Content-Type: image/png
   Cache-Control: public, max-age=86400
+
+/sw.js
+  Content-Type: application/javascript
+  Cache-Control: no-cache
+

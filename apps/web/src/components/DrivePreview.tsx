@@ -80,6 +80,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
+    let streamSessionCleanup: (() => void) | null = null;
     setIsLoading(true);
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -88,6 +89,34 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       if (!meta.previewable) {
         setIsLoading(false);
         return;
+      }
+
+      const isVideo = meta.category === "video" || item.preview?.kind === "video";
+
+      // 1. Instant Progressive Range Streaming for videos!
+      // Starts playing Part 1 in 1–2 seconds while subsequent parts decrypt in the background
+      if (isVideo) {
+        try {
+          const { createVideoStreamSession } = await import(
+            "../utils/videoStream"
+          );
+          const session = await createVideoStreamSession(
+            item,
+            masterKey,
+            false,
+          );
+          if (session && active) {
+            streamSessionCleanup = session.cleanup;
+            setMediaUrl(session.streamUrl);
+            setIsLoading(false);
+            return;
+          }
+        } catch (err) {
+          console.warn(
+            "Progressive stream session creation failed, using pipelined fallback:",
+            err,
+          );
+        }
       }
 
       try {
@@ -106,17 +135,31 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
         const fileKey = await deriveSubkey(masterKey, subkeyLabel);
         const fileIdBytes = hexToBytes(item.id);
-        const decryptedChunks: Uint8Array[] = [];
+        const decryptedChunks: Uint8Array[] = new Array(totalChunks);
         let totalBytes = 0;
+
+        // Pipelined concurrent chunk download (window of 3)
+        const downloadMap = new Map<number, Promise<Uint8Array>>();
+        const startDownload = (i: number) => {
+          if (i >= totalChunks || downloadMap.has(i)) return;
+          downloadMap.set(i, api.downloadChunk(chunksToLoad[i].fileId));
+        };
+
+        const windowSize = Math.min(3, totalChunks);
+        for (let w = 0; w < windowSize; w++) startDownload(w);
 
         for (let idx = 0; idx < totalChunks; idx++) {
           if (!active) return;
+          startDownload(idx + windowSize);
+
           const labelPrefix = isPreviewAvailable
             ? "Decrypting preview part"
             : "Decrypting part";
           setLoadProgress(`${labelPrefix} ${idx + 1}/${totalChunks}...`);
-          const c = chunksToLoad[idx];
-          const cipherBytes = await api.downloadChunk(c.fileId);
+
+          const cipherBytes = await downloadMap.get(idx)!;
+          downloadMap.delete(idx);
+
           const plainBytes = await decryptChunk(
             fileKey,
             fileIdBytes,
@@ -124,15 +167,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             totalChunks,
             cipherBytes,
           );
-          decryptedChunks.push(plainBytes);
+          decryptedChunks[idx] = plainBytes;
           totalBytes += plainBytes.byteLength;
         }
 
         const fullBuffer = new Uint8Array(totalBytes);
         let offset = 0;
         for (const chunk of decryptedChunks) {
-          fullBuffer.set(chunk, offset);
-          offset += chunk.byteLength;
+          if (chunk) {
+            fullBuffer.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
         }
 
         const blob = new Blob([fullBuffer], { type: targetMime });
@@ -159,6 +204,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     return () => {
       active = false;
       mediaBlobRef.current = null;
+      if (streamSessionCleanup) {
+        streamSessionCleanup();
+      }
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [item.id, item.preview, masterKey, meta.previewable]);
