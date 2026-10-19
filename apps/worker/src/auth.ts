@@ -396,7 +396,7 @@ export async function setSessionCookie(c: Context<{ Bindings: Env }>) {
     path: "/",
     httpOnly: true,
     secure: c.env.ENVIRONMENT !== "dev", // Secure in production
-    sameSite: "Strict",
+    sameSite: "Lax",
     maxAge: COOKIE_MAX_AGE,
   });
 }
@@ -406,6 +406,6 @@ export function clearSessionCookie(c: Context<{ Bindings: Env }>) {
     path: "/",
     httpOnly: true,
     secure: c.env.ENVIRONMENT !== "dev",
-    sameSite: "Strict",
+    sameSite: "Lax",
   });
 }
