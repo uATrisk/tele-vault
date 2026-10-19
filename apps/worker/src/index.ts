@@ -312,8 +312,8 @@ app.post("/api/chunks", async (c) => {
     );
   }
 
-  const chunkBytes = await c.req.arrayBuffer();
-  if (chunkBytes.byteLength > MAX_CHUNK_BYTES) {
+  const chunkBlob = await c.req.blob();
+  if (chunkBlob.size > MAX_CHUNK_BYTES) {
     return c.json(
       { ok: false, error: "Chunk body exceeds maximum allowed size (17 MiB)" },
       413,
@@ -326,7 +326,7 @@ app.post("/api/chunks", async (c) => {
 
   let tgResult: { messageId: number; fileId: string; size: number };
   try {
-    tgResult = await tg.sendDocument(chunkBytes, randomFileName);
+    tgResult = await tg.sendDocument(chunkBlob, randomFileName);
   } catch (err: any) {
     if (err instanceof TelegramRateLimitError || err.retryAfter) {
       const retryAfter = err.retryAfter || 5;
@@ -375,7 +375,7 @@ app.post("/api/chunks", async (c) => {
 
   // Record into pending_chunks
   const now = Date.now();
-  const chunkSizeBytes = chunkBytes.byteLength || 0;
+  const chunkSizeBytes = chunkBlob.size || 0;
   const fileNameHeader = c.req.header("x-file-name");
   let fileName: string | null = null;
   if (fileNameHeader) {

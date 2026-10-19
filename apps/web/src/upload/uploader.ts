@@ -825,13 +825,20 @@ export class UploadManager {
       await this.uploadFile(nextItem);
       this.recordSuccess();
     } catch (err: any) {
-      if (err instanceof UploadNetworkError && err.isTemporary) {
+      const isTemporary =
+        (err instanceof UploadNetworkError && err.isTemporary) ||
+        /500|502|503|504|timeout|network|offline|rate limit|429/i.test(
+          err?.message || "",
+        );
+
+      if (isTemporary && (nextItem.retryCount || 0) < 3) {
         this.recordBackoff();
         nextItem.status = "paused";
         nextItem.subStatus = "waiting_connection";
-        nextItem.error = err.message;
+        nextItem.error = formatPlainEnglishError(err);
+        nextItem.retryCount = (nextItem.retryCount || 0) + 1;
         // Schedule auto-retry with backoff
-        const delay = Math.max(3000, (err.retryAfter || 5) * 1000);
+        const delay = Math.max(3000, (err?.retryAfter || 5) * 1000);
         setTimeout(() => {
           if (
             nextItem.status === "paused" &&

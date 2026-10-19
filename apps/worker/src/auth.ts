@@ -8,31 +8,37 @@ export const SESSION_COOKIE_NAME = "tv_session";
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days in seconds
 
 /**
- * Constant-time comparison of two strings using HMAC-SHA256 digests.
+ * Constant-time comparison of two strings using bitwise XOR to prevent timing attacks.
  */
 export async function constantTimeCompare(
   a: string,
   b: string,
 ): Promise<boolean> {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+let cachedSecret: string | null = null;
+let cachedHmacKey: CryptoKey | null = null;
+
+async function getHmacKey(secret: string): Promise<CryptoKey> {
+  if (cachedHmacKey && cachedSecret === secret) {
+    return cachedHmacKey;
+  }
   const enc = new TextEncoder();
-  const dummyKey = await crypto.subtle.generateKey(
+  cachedHmacKey = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
-
-  const sigA = await crypto.subtle.sign("HMAC", dummyKey, enc.encode(a));
-  const sigB = await crypto.subtle.sign("HMAC", dummyKey, enc.encode(b));
-
-  const bufA = new Uint8Array(sigA);
-  const bufB = new Uint8Array(sigB);
-
-  if (bufA.length !== bufB.length) return false;
-  let diff = 0;
-  for (let i = 0; i < bufA.length; i++) {
-    diff |= bufA[i] ^ bufB[i];
-  }
-  return diff === 0;
+  cachedSecret = secret;
+  return cachedHmacKey;
 }
 
 /**
@@ -43,13 +49,7 @@ export async function signSession(
   secret: string,
 ): Promise<string> {
   const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
+  const key = await getHmacKey(secret);
   const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
   const sigHex = Array.from(new Uint8Array(sigBuf))
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -208,6 +208,102 @@ export async function checkGeneralRateLimit(
 }
 
 /**
+ * Global Daily Budget Limiter for Cloudflare Free Tier (100,000 requests/day, 85,000 writes/day).
+ * Automatically resets daily at 00:00 UTC (05:30 IST).
+ */
+export async function checkDailyBudgetLimit(
+  db: D1Database,
+  isWrite: boolean,
+  isDev = false,
+  dailyReqLimit = 95_000,
+  dailyWriteLimit = 85_000,
+): Promise<{ allowed: boolean; retryAfter?: number; error?: string }> {
+  if (isDev) return { allowed: true };
+
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10);
+  const nextReset = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0),
+  );
+  const retryAfterSec = Math.max(
+    1,
+    Math.ceil((nextReset.getTime() - now.getTime()) / 1000),
+  );
+
+  const reqKey = `global_daily_req:${dateStr}`;
+  const writeKey = `global_daily_write:${dateStr}`;
+
+  // 1. Check global daily request limit
+  const reqRow = await db
+    .prepare("SELECT count FROM rate_limits WHERE key = ?")
+    .bind(reqKey)
+    .first<{ count: number }>();
+
+  if ((reqRow?.count || 0) >= dailyReqLimit) {
+    return {
+      allowed: false,
+      retryAfter: retryAfterSec,
+      error: `Cloudflare Free Tier request limit reached (${dailyReqLimit.toLocaleString()}/day). Resumes at 00:00 UTC (05:30 IST).`,
+    };
+  }
+
+  // Increment request counter
+  const existingReq = await db
+    .prepare("SELECT count FROM rate_limits WHERE key = ?")
+    .bind(reqKey)
+    .first<{ count: number }>();
+  if (existingReq) {
+    await db
+      .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
+      .bind(reqKey)
+      .run();
+  } else {
+    await db
+      .prepare(
+        "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
+      )
+      .bind(reqKey, nextReset.getTime())
+      .run();
+  }
+
+  // 2. Check global daily write limit for state-changing operations
+  if (isWrite) {
+    const writeRow = await db
+      .prepare("SELECT count FROM rate_limits WHERE key = ?")
+      .bind(writeKey)
+      .first<{ count: number }>();
+
+    if ((writeRow?.count || 0) >= dailyWriteLimit) {
+      return {
+        allowed: false,
+        retryAfter: retryAfterSec,
+        error: `Cloudflare Free Tier D1 write budget reached (${dailyWriteLimit.toLocaleString()}/day). Uploads and modifications paused until 00:00 UTC (05:30 IST).`,
+      };
+    }
+
+    const existingWrite = await db
+      .prepare("SELECT count FROM rate_limits WHERE key = ?")
+      .bind(writeKey)
+      .first<{ count: number }>();
+    if (existingWrite) {
+      await db
+        .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
+        .bind(writeKey)
+        .run();
+    } else {
+      await db
+        .prepare(
+          "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
+        )
+        .bind(writeKey, nextReset.getTime())
+        .run();
+    }
+  }
+
+  return { allowed: true };
+}
+
+/**
  * Middleware: Enforces authentication and rate limiting on all protected routes.
  */
 export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
@@ -236,8 +332,8 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
     }
   }
 
-  // Allow public health and login routes after Origin check
-  if (path === "/api/health" || path === "/api/auth/login") {
+  // Allow public health, login, and budget diagnostics routes after Origin check
+  if (path === "/api/health" || path === "/api/auth/login" || path === "/api/budget") {
     return next();
   }
 
@@ -270,6 +366,22 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
     return c.json(
       { ok: false, error: "Unauthorized: invalid or expired session" },
       401,
+    );
+  }
+
+  // 4. Global Cloudflare Free Tier Daily Budget Guard (100k requests/day, 85k writes/day)
+  const isStateChanging = ["POST", "PUT", "DELETE", "PATCH"].includes(c.req.method);
+  const isDev = c.env.ENVIRONMENT === "dev";
+  const budgetCheck = await checkDailyBudgetLimit(c.env.DB, isStateChanging, isDev);
+  if (!budgetCheck.allowed) {
+    c.header("Retry-After", String(budgetCheck.retryAfter || 60));
+    return c.json(
+      {
+        ok: false,
+        error: budgetCheck.error,
+        retryAfter: budgetCheck.retryAfter,
+      },
+      429,
     );
   }
 
