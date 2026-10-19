@@ -113,8 +113,17 @@ export async function createVideoStreamSession(
       ? `file/${item.id}/preview`
       : `file/${item.id}`;
 
-    const fileKey = await deriveSubkey(masterKey, subkeyLabel);
-    const rawKeyBuf = await crypto.subtle.exportKey("raw", fileKey);
+    const HKDF_SALT = new TextEncoder().encode("tv1");
+    const rawKeyBuf = await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: HKDF_SALT,
+        info: new TextEncoder().encode(subkeyLabel),
+      },
+      masterKey,
+      256,
+    );
     const rawKey = Array.from(new Uint8Array(rawKeyBuf));
     const fileIdBytes = Array.from(hexToBytes(item.id));
 

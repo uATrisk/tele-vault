@@ -45,5 +45,36 @@ describe("Progressive Video Streaming & Decryption", () => {
     const decryptedChunk1 = await decryptChunk(fileKey, fileIdBytes, 1, 2, chunk1Cipher);
     expect(decryptedChunk1.length).toBe(chunk1Plain.length);
     expect(decryptedChunk1).toEqual(chunk1Plain);
+
+    // Test deriveBits export to Service Worker:
+    const subkeyLabel = `file/${fileIdHex}`;
+    const rawKeyBuf = await crypto.subtle.deriveBits(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: new TextEncoder().encode("tv1"),
+        info: new TextEncoder().encode(subkeyLabel),
+      },
+      masterKey,
+      256,
+    );
+    expect(rawKeyBuf.byteLength).toBe(32);
+
+    const importedKey = await crypto.subtle.importKey(
+      "raw",
+      rawKeyBuf,
+      { name: "AES-GCM" },
+      false,
+      ["decrypt"],
+    );
+
+    const decryptedByImported = await decryptChunk(
+      importedKey,
+      fileIdBytes,
+      0,
+      2,
+      chunk0Cipher,
+    );
+    expect(decryptedByImported).toEqual(chunk0Plain);
   });
 });

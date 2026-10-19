@@ -217,7 +217,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [item.id, item.preview, masterKey, meta.previewable]);
+  }, [item.id, item.preview, masterKey, meta.previewable, streamFailed]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
