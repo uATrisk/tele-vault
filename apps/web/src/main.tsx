@@ -10,8 +10,13 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 );
 
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
+  const registerSW = () => {
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-  });
+  };
+  if (document.readyState === "complete") {
+    registerSW();
+  } else {
+    window.addEventListener("load", registerSW);
+  }
 }
 

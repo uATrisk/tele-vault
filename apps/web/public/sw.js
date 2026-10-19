@@ -6,7 +6,7 @@ self.addEventListener("install", () => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(Promise.all([self.clients.claim(), self.skipWaiting()]));
 });
 
 const CHUNK_AAD_PREFIX = new TextEncoder().encode("tv1/chunk");
@@ -35,14 +35,31 @@ const streamSessions = new Map();
 self.addEventListener("message", async (event) => {
   if (!event.data || !event.data.type) return;
 
+  if (event.data.type === "CLAIM_CLIENTS") {
+    try {
+      await self.clients.claim();
+      event.ports[0]?.postMessage({ ok: true, controlled: true });
+    } catch (e) {
+      event.ports[0]?.postMessage({ ok: false, error: String(e) });
+    }
+    return;
+  }
+
   if (event.data.type === "PING") {
+    try {
+      await self.clients.claim();
+    } catch (_) {}
     event.ports[0]?.postMessage({ ok: true, active: true });
     return;
   }
 
   if (event.data.type === "REGISTER_STREAM") {
-    const { id, mime, size, chunkSize, chunks, rawKey } = event.data;
+    const { id, mime, size, chunkSize, chunks, rawKey, fileIdBytes: passedFileIdBytes } = event.data;
     try {
+      try {
+        await self.clients.claim();
+      } catch (_) {}
+
       const fileKey = await crypto.subtle.importKey(
         "raw",
         new Uint8Array(rawKey),
@@ -50,7 +67,10 @@ self.addEventListener("message", async (event) => {
         false,
         ["decrypt"],
       );
-      const fileIdBytes = hexToBytes(id);
+      const fileIdBytes = passedFileIdBytes
+        ? new Uint8Array(passedFileIdBytes)
+        : hexToBytes(id);
+
       streamSessions.set(id, {
         id,
         mime: mime || "video/mp4",
@@ -65,6 +85,7 @@ self.addEventListener("message", async (event) => {
     } catch (err) {
       event.ports[0]?.postMessage({ ok: false, error: String(err) });
     }
+    return;
   }
 
   if (event.data.type === "UNREGISTER_STREAM") {
@@ -74,8 +95,55 @@ self.addEventListener("message", async (event) => {
       session.chunkCache.clear();
       streamSessions.delete(id);
     }
+    return;
   }
 });
+
+async function resolveSession(id) {
+  let session = streamSessions.get(id);
+  if (session) return session;
+
+  try {
+    const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of clientList) {
+      const response = await new Promise((resolve) => {
+        const channel = new MessageChannel();
+        const timeout = setTimeout(() => resolve(null), 1000);
+        channel.port1.onmessage = (e) => {
+          clearTimeout(timeout);
+          resolve(e.data);
+        };
+        client.postMessage({ type: "REQUEST_STREAM_SESSION", id }, [channel.port2]);
+      });
+
+      if (response && response.ok && response.session) {
+        const s = response.session;
+        const fileKey = await crypto.subtle.importKey(
+          "raw",
+          new Uint8Array(s.rawKey),
+          { name: "AES-GCM" },
+          false,
+          ["decrypt"],
+        );
+        const restored = {
+          id: s.id,
+          mime: s.mime || "video/mp4",
+          size: s.size,
+          chunkSize: s.chunkSize || 16 * 1024 * 1024,
+          chunks: s.chunks,
+          fileKey,
+          fileIdBytes: new Uint8Array(s.fileIdBytes),
+          chunkCache: new Map(),
+        };
+        streamSessions.set(id, restored);
+        return restored;
+      }
+    }
+  } catch (err) {
+    console.warn("Session recovery failed:", err);
+  }
+  return undefined;
+}
 
 async function getDecryptedChunk(session, chunkIndex) {
   if (chunkIndex < 0 || chunkIndex >= session.chunks.length) {
@@ -88,7 +156,13 @@ async function getDecryptedChunk(session, chunkIndex) {
 
   const promise = (async () => {
     const chunkInfo = session.chunks[chunkIndex];
-    const res = await fetch(`/api/chunks/${encodeURIComponent(chunkInfo.fileId)}`);
+    if (!chunkInfo) {
+      throw new Error(`Chunk ${chunkIndex} not found in session manifest`);
+    }
+
+    const res = await fetch(`/api/chunks/${encodeURIComponent(chunkInfo.fileId)}`, {
+      credentials: "include",
+    });
     if (!res.ok) {
       throw new Error(`Failed to download chunk ${chunkIndex}: HTTP ${res.status}`);
     }
@@ -114,7 +188,10 @@ async function getDecryptedChunk(session, chunkIndex) {
     );
 
     return new Uint8Array(plainBuf);
-  })();
+  })().catch((err) => {
+    session.chunkCache.delete(chunkIndex);
+    throw err;
+  });
 
   session.chunkCache.set(chunkIndex, promise);
 
@@ -136,9 +213,21 @@ function prefetchNextChunk(session, chunkIndex) {
 }
 
 async function handleStreamRequest(request, session) {
-  const rangeHeader = request.headers.get("range");
   const totalSize = session.size;
 
+  if (request.method === "HEAD") {
+    return new Response(null, {
+      status: 200,
+      headers: {
+        "Content-Type": session.mime,
+        "Content-Length": String(totalSize),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache, no-store",
+      },
+    });
+  }
+
+  const rangeHeader = request.headers.get("range");
   let start = 0;
   let end = totalSize - 1;
 
@@ -149,8 +238,8 @@ async function handleStreamRequest(request, session) {
       if (matches[2]) {
         end = parseInt(matches[2], 10);
       } else {
-        // Open-ended request: bound to max 2 chunks (32 MiB) so response arrives quickly
-        end = Math.min(start + (32 * 1024 * 1024) - 1, totalSize - 1);
+        // Open-ended request: bound to 1 chunk (16 MiB) so response arrives in <1.5s
+        end = Math.min(start + session.chunkSize - 1, totalSize - 1);
       }
     }
   } else {
@@ -211,15 +300,17 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin === self.location.origin && url.pathname.startsWith("/stream/")) {
     const id = url.pathname.slice("/stream/".length).split("/")[0].split("?")[0];
-    const session = streamSessions.get(id);
-
-    if (session) {
-      event.respondWith(
-        handleStreamRequest(event.request, session).catch((err) => {
-          console.error("Stream request error:", err);
-          return new Response(`Stream error: ${err.message}`, { status: 500 });
-        }),
-      );
-    }
+    event.respondWith(
+      (async () => {
+        const session = await resolveSession(id);
+        if (!session) {
+          return new Response(`Stream session not found for ${id}`, { status: 404 });
+        }
+        return handleStreamRequest(event.request, session);
+      })().catch((err) => {
+        console.error("Stream request error:", err);
+        return new Response(`Stream error: ${err.message}`, { status: 500 });
+      }),
+    );
   }
 });

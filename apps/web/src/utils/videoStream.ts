@@ -1,40 +1,81 @@
-import { ItemManifest, deriveSubkey } from "@televault/crypto";
+import { ItemManifest, deriveSubkey, hexToBytes, ChunkInfo } from "@televault/crypto";
 
-let swRegistered = false;
+export interface StoredSessionData {
+  id: string;
+  mime: string;
+  size: number;
+  chunkSize: number;
+  chunks: ChunkInfo[];
+  rawKey: number[];
+  fileIdBytes: number[];
+}
+
+const activeSessionsStore = new Map<string, StoredSessionData>();
+
+// Respond to Service Worker recovery requests if the worker restarts in background
+if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data?.type === "REQUEST_STREAM_SESSION") {
+      const id = event.data.id;
+      const sessionData = activeSessionsStore.get(id);
+      if (sessionData) {
+        event.ports[0]?.postMessage({ ok: true, session: sessionData });
+      } else {
+        event.ports[0]?.postMessage({ ok: false });
+      }
+    }
+  });
+}
 
 export async function ensureServiceWorkerRegistered(): Promise<boolean> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
     return false;
   }
 
-  if (swRegistered && navigator.serviceWorker.controller) {
-    return true;
-  }
-
   try {
     const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-    await navigator.serviceWorker.ready;
-    swRegistered = true;
+    const readyReg = await navigator.serviceWorker.ready;
+    let worker =
+      navigator.serviceWorker.controller ||
+      readyReg.active ||
+      readyReg.waiting ||
+      readyReg.installing;
 
-    // Check if controller is immediately active
-    if (navigator.serviceWorker.controller) {
-      return true;
+    if (!worker) {
+      return false;
+    }
+
+    // If controller is null (e.g. after refresh), instruct worker to claim this window client
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>((resolve) => {
+        const ch = new MessageChannel();
+        const t = setTimeout(resolve, 1500);
+        ch.port1.onmessage = () => {
+          clearTimeout(t);
+          resolve();
+        };
+        worker.postMessage({ type: "CLAIM_CLIENTS" }, [ch.port2]);
+      });
     }
 
     // Wait briefly for controllerchange if activating for the first time
-    return new Promise<boolean>((resolve) => {
-      const timeout = setTimeout(() => resolve(Boolean(navigator.serviceWorker.controller)), 1000);
-      navigator.serviceWorker.addEventListener(
-        "controllerchange",
-        () => {
-          clearTimeout(timeout);
-          resolve(true);
-        },
-        { once: true },
-      );
-    });
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 2000);
+        navigator.serviceWorker.addEventListener(
+          "controllerchange",
+          () => {
+            clearTimeout(timeout);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    }
+
+    return Boolean(navigator.serviceWorker.controller || readyReg.active || worker);
   } catch (err) {
-    console.warn("Service Worker registration failed:", err);
+    console.warn("Service Worker registration check failed:", err);
     return false;
   }
 }
@@ -50,9 +91,13 @@ export async function createVideoStreamSession(
   usePreview = false,
 ): Promise<VideoStreamSession | null> {
   const swReady = await ensureServiceWorkerRegistered();
-  const controller = navigator.serviceWorker?.controller;
+  const readyReg = await navigator.serviceWorker?.ready;
+  const targetWorker =
+    navigator.serviceWorker?.controller ||
+    readyReg?.active ||
+    readyReg?.waiting;
 
-  if (!swReady || !controller) {
+  if (!swReady || !targetWorker) {
     return null;
   }
 
@@ -63,6 +108,7 @@ export async function createVideoStreamSession(
 
     const chunks = isPreviewAvailable ? item.preview!.chunks : item.chunks;
     const mime = isPreviewAvailable ? item.preview!.mime : item.mime;
+    const size = isPreviewAvailable ? item.preview!.size : item.size;
     const subkeyLabel = isPreviewAvailable
       ? `file/${item.id}/preview`
       : `file/${item.id}`;
@@ -70,12 +116,24 @@ export async function createVideoStreamSession(
     const fileKey = await deriveSubkey(masterKey, subkeyLabel);
     const rawKeyBuf = await crypto.subtle.exportKey("raw", fileKey);
     const rawKey = Array.from(new Uint8Array(rawKeyBuf));
+    const fileIdBytes = Array.from(hexToBytes(item.id));
+
+    const sessionData: StoredSessionData = {
+      id: item.id,
+      mime: mime || "video/mp4",
+      size,
+      chunkSize: item.chunkSize || 16 * 1024 * 1024,
+      chunks,
+      rawKey,
+      fileIdBytes,
+    };
+    activeSessionsStore.set(item.id, sessionData);
 
     return new Promise((resolve) => {
       const channel = new MessageChannel();
       const timeout = setTimeout(() => {
         resolve(null);
-      }, 1500);
+      }, 4000);
 
       channel.port1.onmessage = (event) => {
         clearTimeout(timeout);
@@ -83,32 +141,31 @@ export async function createVideoStreamSession(
           resolve({
             streamUrl: `/stream/${item.id}?t=${Date.now()}`,
             cleanup: () => {
-              controller.postMessage({
+              activeSessionsStore.delete(item.id);
+              const worker = navigator.serviceWorker?.controller || targetWorker;
+              worker?.postMessage({
                 type: "UNREGISTER_STREAM",
                 id: item.id,
               });
             },
           });
         } else {
+          activeSessionsStore.delete(item.id);
           resolve(null);
         }
       };
 
-      controller.postMessage(
+      targetWorker.postMessage(
         {
           type: "REGISTER_STREAM",
-          id: item.id,
-          mime: mime || "video/mp4",
-          size: item.size,
-          chunkSize: item.chunkSize || 16 * 1024 * 1024,
-          chunks,
-          rawKey,
+          ...sessionData,
         },
         [channel.port2],
       );
     });
   } catch (err) {
     console.warn("Failed to create video stream session:", err);
+    activeSessionsStore.delete(item.id);
     return null;
   }
 }

@@ -61,9 +61,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const dragStartRef = useRef({ x: 0, y: 0 });
   const mediaBlobRef = useRef<Blob | null>(null);
 
+  const [streamFailed, setStreamFailed] = useState(false);
+
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
+
+  // Reset stream error state on item change
+  useEffect(() => {
+    setStreamFailed(false);
+  }, [item.id]);
 
   const previewLabel = useMemo(() => {
     if (!item.preview) return null;
@@ -95,7 +102,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
       // 1. Instant Progressive Range Streaming for videos!
       // Starts playing Part 1 in 1–2 seconds while subsequent parts decrypt in the background
-      if (isVideo) {
+      if (isVideo && !streamFailed) {
+        setLoadProgress("Connecting stream (Part 1)...");
         try {
           const { createVideoStreamSession } = await import(
             "../utils/videoStream"
@@ -481,6 +489,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               autoPlay
               playsInline
               className="max-h-[80vh] max-w-[90vw] rounded-lg shadow-2xl"
+              onError={(e) => {
+                if (mediaUrl.startsWith("/stream/")) {
+                  console.warn("Stream playback failed, reverting to blob loader:", e);
+                  setStreamFailed(true);
+                }
+              }}
             />
           ) : (
             <div
