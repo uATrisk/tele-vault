@@ -366,20 +366,26 @@ export const api = {
 
   async cancelUpload(
     uploadId: string,
+    limit?: number,
   ): Promise<{
     ok: boolean;
     deletedCount?: number;
     deletedBytes?: number;
+    remainingCount?: number;
     failedCount?: number;
     failedMessages?: Array<{ messageId: number; error: string }>;
+    over48HoursCount?: number;
+    over48HoursMessages?: Array<{ messageId: number; error: string }>;
+    error?: string;
   }> {
     try {
-      const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`, {
+      const query = limit ? `?limit=${limit}` : "";
+      const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}${query}`, {
         method: "DELETE",
       });
-      return await res.json().catch(() => ({ ok: false }));
-    } catch {
-      return { ok: false };
+      return await res.json().catch(() => ({ ok: false, error: "Invalid JSON response" }));
+    } catch (err: any) {
+      return { ok: false, error: err.message || "Network error" };
     }
   },
 
@@ -406,6 +412,7 @@ export const api = {
     orphanSizeBytes: number;
     over48HoursCount: number;
     over48HoursBytes: number;
+    over48HoursMessageIds?: number[];
     hoursRemaining?: number;
     cutoffMs: number;
     includePausedRecent?: boolean;
@@ -458,20 +465,28 @@ export const api = {
   async cleanupOrphanUploads(
     excludeUploadIds: string[] = [],
     includePausedRecent = false,
+    limit?: number,
   ): Promise<{
     ok: boolean;
     deletedCount: number;
     deletedBytes: number;
+    remainingCount?: number;
     failedCount: number;
     failedList: Array<{
       messageId: number;
       error: string;
       over48Hours: boolean;
     }>;
+    over48HoursCount?: number;
+    over48HoursList?: Array<{
+      messageId: number;
+      error: string;
+    }>;
     notice: string | null;
   }> {
     try {
-      const res = await fetch("/api/uploads/orphans/cleanup", {
+      const query = limit ? `?limit=${limit}` : "";
+      const res = await fetch(`/api/uploads/orphans/cleanup${query}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -479,6 +494,7 @@ export const api = {
           includePausedRecent,
           includeRecent: includePausedRecent,
           includePaused36h: includePausedRecent,
+          limit,
         }),
       });
       if (!res.ok) {
@@ -501,6 +517,21 @@ export const api = {
         failedList: [],
         notice: err.message || "Failed to execute cleanup",
       };
+    }
+  },
+
+  async pruneStalePendingChunks(
+    messageIds: number[],
+  ): Promise<{ ok: boolean; prunedCount: number }> {
+    try {
+      const res = await fetch("/api/cleanup/stale-records", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageIds }),
+      });
+      return await res.json().catch(() => ({ ok: false, prunedCount: 0 }));
+    } catch {
+      return { ok: false, prunedCount: 0 };
     }
   },
 

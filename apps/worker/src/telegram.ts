@@ -33,7 +33,7 @@ export class AdaptiveTelegramRateLimiter {
   }
 
   public recordRateLimit(retryAfterSec = 2) {
-    // Multiplicative decrease / backoff honoring retry_after
+    // Multiplicative decrease / backoff honoring full retry_after without artificial 10s ceiling
     const backoffMs = retryAfterSec * 1000;
     this.intervalMs = Math.min(
       this.maxIntervalMs,

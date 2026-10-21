@@ -199,9 +199,15 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     if (activeTab === "cancelled" && cancelledItems.length === 0) setActiveTab("all");
   }, [activeTab, uploadingItems.length, waitingItems.length, failedItems.length, verifiedItems.length, skippedItems.length, cancelledItems.length]);
 
-  // Overall speed and ETA
-  const currentSpeed = queue.find((i) => i.speed > 0)?.speed || 0;
-  const activeEta = queue.find((i) => i.etaSeconds)?.etaSeconds;
+  // Overall speed and ETA (Fix 8b & Fix 9: Aggregate active uploading speeds)
+  const currentSpeed = uploadingItems.reduce(
+    (sum, i) => sum + (i.speed || 0),
+    0,
+  );
+  const activeEta =
+    uploadingItems.length > 0
+      ? Math.max(...uploadingItems.map((i) => i.etaSeconds || 0))
+      : undefined;
 
   // Filtered queue based on active tab and search query
   const filteredQueue = useMemo(() => {
@@ -220,24 +226,34 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     return list;
   }, [queue, activeTab, searchQuery, uploadingItems, waitingItems, failedItems, verifiedItems, skippedItems, cancelledItems]);
 
-  // Summary line text
+  // Summary line text (Fix 8a & Fix 8c: Accurate counts without false completion)
   const summaryLine = useMemo(() => {
     if (queue.length === 0) return "No uploads in queue";
 
     const parts: string[] = [];
     if (uploadingItems.length > 0) {
-      const currentIdx = verifiedItems.length + failedItems.length + 1;
-      parts.push(`Uploading ${currentIdx} of ${queue.length}`);
+      if (uploadingItems.length === 1) {
+        const currentIdx = verifiedItems.length + failedItems.length + 1;
+        parts.push(`Uploading ${currentIdx} of ${queue.length}`);
+      } else {
+        parts.push(
+          `Uploading ${uploadingItems.length} files (${verifiedItems.length} of ${queue.length} done)`,
+        );
+      }
     } else if (waitingItems.length > 0) {
       parts.push(`${waitingItems.length} waiting`);
+    } else if (failedItems.length > 0) {
+      parts.push(
+        `Uploads finished with errors (${failedItems.length} failed, ${verifiedItems.length} verified)`,
+      );
     } else {
       parts.push(`All ${queue.length} completed`);
     }
 
-    if (verifiedItems.length > 0) {
+    if (verifiedItems.length > 0 && uploadingItems.length > 0) {
       parts.push(`${verifiedItems.length} verified`);
     }
-    if (failedItems.length > 0) {
+    if (failedItems.length > 0 && uploadingItems.length > 0) {
       parts.push(`${failedItems.length} failed`);
     }
     if (currentSpeed > 0 && uploadingItems.length > 0) {
@@ -394,14 +410,42 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
               {cleanupNotice.failedUploadId && (
                 <button
                   type="button"
+                  disabled={cleanupNotice.isRetrying}
                   onClick={() =>
                     uploadManager.retryCleanup(cleanupNotice.failedUploadId!)
                   }
-                  className="px-2 py-0.5 rounded bg-red-600 text-white font-medium hover:bg-red-700 text-[11px] cursor-pointer"
+                  className={`px-2 py-0.5 rounded font-medium text-[11px] cursor-pointer flex items-center gap-1 ${
+                    cleanupNotice.isRetrying
+                      ? "bg-red-400 text-white opacity-70 cursor-not-allowed"
+                      : "bg-red-600 text-white hover:bg-red-700"
+                  }`}
                 >
-                  Retry
+                  {cleanupNotice.isRetrying ? (
+                    <>
+                      <Icon name="refresh" size={11} className="animate-spin" />
+                      <span>Retrying...</span>
+                    </>
+                  ) : (
+                    "Retry"
+                  )}
                 </button>
               )}
+              {cleanupNotice.unremovableMessageIds &&
+                cleanupNotice.unremovableMessageIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(
+                        cleanupNotice.unremovableMessageIds!.join(", "),
+                      );
+                      toast.success("Copied message IDs to clipboard");
+                    }}
+                    className="px-2 py-0.5 rounded bg-surface-secondary border border-divider/40 text-text-primary hover:bg-hover text-[11px] cursor-pointer"
+                    title="Copy Telegram message IDs"
+                  >
+                    Copy IDs
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => {
@@ -691,7 +735,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
             </div>
           ) : (
             filteredQueue.map((item) => {
-              const meta = getFileTypeMeta(item.name);
+              const meta = getFileTypeMeta(item.file?.type || "", "file", item.name);
               const isFailed = item.status === "failed" || item.status === "error";
               const isUploading =
                 item.status === "uploading" ||
@@ -822,11 +866,11 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => uploadManager.dismiss(item.id)}
-                            title="Dismiss failed file"
-                            className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer"
+                            onClick={() => uploadManager.cancel(item.id)}
+                            title="Cancel & clean uploaded pieces from Telegram"
+                            className="p-1.5 rounded-lg text-text-secondary hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
                           >
-                            <Icon name="close" size={15} />
+                            <Icon name="close" size={16} />
                           </button>
                         </>
                       )}

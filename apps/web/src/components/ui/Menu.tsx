@@ -172,7 +172,8 @@ export const Menu: React.FC<MenuProps> = ({
                 type="button"
                 role="menuitem"
                 disabled={item.disabled}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   if (item.disabled) return;
                   item.onClick?.();
                   if (item.closeOnClick !== false) {
@@ -261,7 +262,8 @@ export const Menu: React.FC<MenuProps> = ({
             type="button"
             role="menuitem"
             disabled={item.disabled}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               if (item.disabled) return;
               item.onClick?.();
               if (item.closeOnClick !== false) {

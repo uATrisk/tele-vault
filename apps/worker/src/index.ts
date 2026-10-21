@@ -524,6 +524,7 @@ app.get("/api/uploads/orphans", async (c) => {
   let totalSizeBytes = 0;
   let over48HoursCount = 0;
   let over48HoursBytes = 0;
+  const over48HoursMessageIds: number[] = [];
   let oldestCreatedAt: number | null = null;
 
   for (const r of orphanRows.results) {
@@ -543,6 +544,7 @@ app.get("/api/uploads/orphans", async (c) => {
     if (isOver48) {
       over48HoursCount++;
       over48HoursBytes += chunkBytes;
+      over48HoursMessageIds.push(r.message_id);
     }
     oldestCreatedAt = oldestCreatedAt === null ? r.created_at : Math.min(oldestCreatedAt, r.created_at);
 
@@ -581,6 +583,7 @@ app.get("/api/uploads/orphans", async (c) => {
     orphanSizeBytes: totalSizeBytes,
     over48HoursCount,
     over48HoursBytes,
+    over48HoursMessageIds,
     hoursRemaining,
     cutoffMs,
     includePausedRecent: includeRecent,
@@ -599,6 +602,10 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     body?.includePausedRecent || body?.includeRecent || body?.includePaused36h,
   );
 
+  const queryLimit = c.req.query("limit");
+  const rawLimit = queryLimit || body?.limit;
+  const limit = Math.min(Math.max(1, parseInt(rawLimit?.toString() || "15", 10)), 25);
+
   // Part D: By default exclude anything with a heartbeat in the last 6 hours (not 36),
   // unless user ticks "Also include recently paused uploads"
   const cutoffMs = includeRecent ? 5 * 60 * 1000 : 6 * 3600 * 1000;
@@ -612,6 +619,18 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   ).first<{ value: string }>();
   const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
 
+  // 1. Get total eligible count before this batch
+  const countRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) as total_count
+     FROM pending_chunks p
+     LEFT JOIN chunks c ON p.message_id = c.message_id
+     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
+  )
+    .bind(cutoffTime)
+    .first<{ total_count: number }>();
+  const totalEligible = countRow?.total_count || 0;
+
+  // 2. Fetch batch of orphan rows
   const orphanRows = await c.env.DB.prepare(
     `SELECT p.upload_id, p.idx, p.message_id, p.file_id, p.created_at, 
             COALESCE(p.size_bytes, 0) as size_bytes,
@@ -619,9 +638,10 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
      FROM pending_chunks p
      LEFT JOIN chunks c ON p.message_id = c.message_id
      WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
-     ORDER BY p.created_at ASC`,
+     ORDER BY p.created_at ASC
+     LIMIT ?`,
   )
-    .bind(cutoffTime)
+    .bind(cutoffTime, limit)
     .all<{
       upload_id: string;
       idx: number;
@@ -638,6 +658,10 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     messageId: number;
     error: string;
     over48Hours: boolean;
+  }> = [];
+  const over48HoursList: Array<{
+    messageId: number;
+    error: string;
   }> = [];
 
   for (const row of orphanRows.results) {
@@ -668,10 +692,15 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     // Part D.5: Leftovers already older than 48 hours cannot be removed by Telegram bot API.
     // Show them as "Can't be removed (older than 2 days)" and NEVER pretend they were deleted.
     if (row.created_at < fortyEightHoursAgo) {
-      failedList.push({
+      const errItem = {
         messageId: row.message_id,
         error: "Can't be removed (older than 2 days)",
         over48Hours: true,
+      };
+      failedList.push(errItem);
+      over48HoursList.push({
+        messageId: row.message_id,
+        error: "Can't be removed (older than 2 days)",
       });
       continue;
     }
@@ -694,12 +723,17 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     }
   }
 
+  const remainingCount = Math.max(0, totalEligible - deletedCount - over48HoursList.length);
+
   return c.json({
     ok: true,
     deletedCount,
     deletedBytes,
+    remainingCount,
     failedCount: failedList.length,
     failedList,
+    over48HoursCount: over48HoursList.length,
+    over48HoursList,
     notice:
       failedList.length > 0
         ? "Telegram Bot API prevents deleting messages older than 48 hours."
@@ -709,6 +743,36 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
 
 app.post("/api/uploads/orphans/cleanup", handleOrphanCleanup);
 app.post("/api/cleanup/pending-chunks", handleOrphanCleanup);
+
+// Prune stale >48h records from database metadata ONLY after user confirmation (Fix 6)
+app.post("/api/cleanup/stale-records", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    messageIds?: number[];
+    pruneAllOver48h?: boolean;
+  };
+  const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
+  let prunedCount = 0;
+
+  if (body.pruneAllOver48h) {
+    const res = await c.env.DB.prepare(
+      "DELETE FROM pending_chunks WHERE created_at < ?",
+    )
+      .bind(fortyEightHoursAgo)
+      .run();
+    prunedCount = res.meta.changes || 0;
+  } else if (Array.isArray(body.messageIds) && body.messageIds.length > 0) {
+    for (const mid of body.messageIds) {
+      const res = await c.env.DB.prepare(
+        "DELETE FROM pending_chunks WHERE message_id = ? AND created_at < ?",
+      )
+        .bind(mid, fortyEightHoursAgo)
+        .run();
+      prunedCount += res.meta.changes || 0;
+    }
+  }
+
+  return c.json({ ok: true, prunedCount });
+});
 
 // --- Upload Session Status & Resume (Section 5.1) ---
 app.get("/api/uploads/:uploadId", async (c) => {
@@ -809,8 +873,14 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
     return c.json({ ok: false, error: "Invalid upload ID" }, 400);
   }
 
+  const queryLimit = c.req.query("limit");
+  const body = await c.req.json().catch(() => ({}));
+  const rawLimit = queryLimit || body?.limit;
+  const limit = Math.min(Math.max(1, parseInt(rawLimit?.toString() || "15", 10)), 25);
+
   const tg = new TelegramClient(c.env);
   const prevUploadId = `${uploadId}_prev`;
+  const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
 
   // Protected messages safety invariant: never touch message 255 or current snapshot messages
   const snapMeta = await c.env.DB.prepare(
@@ -818,16 +888,25 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
   ).first<{ value: string }>();
   const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
 
-  // 1. Fetch pending chunks for this upload (including preview chunks)
-  const pendingRows = await c.env.DB.prepare(
-    "SELECT upload_id, idx, message_id, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? OR upload_id = ?",
+  // 0. Total pending count before batch
+  const countRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) as count FROM pending_chunks WHERE upload_id = ? OR upload_id = ?",
   )
     .bind(uploadId, prevUploadId)
-    .all<{ upload_id: string; idx: number; message_id: number; size_bytes: number }>();
+    .first<{ count: number }>();
+  const totalCount = countRow?.count || 0;
+
+  // 1. Fetch pending chunks for this upload (including preview chunks) capped at batch limit
+  const pendingRows = await c.env.DB.prepare(
+    "SELECT upload_id, idx, message_id, created_at, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? OR upload_id = ? ORDER BY idx ASC LIMIT ?",
+  )
+    .bind(uploadId, prevUploadId, limit)
+    .all<{ upload_id: string; idx: number; message_id: number; created_at: number; size_bytes: number }>();
 
   let deletedCount = 0;
   let deletedBytes = 0;
   const failedList: Array<{ messageId: number; error: string }> = [];
+  const over48HoursList: Array<{ messageId: number; error: string }> = [];
 
   for (const row of pendingRows.results) {
     // Invariant protection: never delete pinned snapshot or setup message 255
@@ -848,6 +927,16 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
       continue;
     }
 
+    if (row.created_at && row.created_at < fortyEightHoursAgo) {
+      const errItem = {
+        messageId: row.message_id,
+        error: "Can't be removed from Telegram (older than 2 days)",
+      };
+      failedList.push(errItem);
+      over48HoursList.push(errItem);
+      continue;
+    }
+
     try {
       await tg.deleteMessage(row.message_id);
       await c.env.DB.prepare(
@@ -865,12 +954,17 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
     }
   }
 
+  const remainingCount = Math.max(0, totalCount - deletedCount - over48HoursList.length);
+
   return c.json({
-    ok: failedList.length === 0,
+    ok: failedList.length === 0 || deletedCount > 0,
     deletedCount,
     deletedBytes,
+    remainingCount,
     failedCount: failedList.length,
     failedMessages: failedList,
+    over48HoursCount: over48HoursList.length,
+    over48HoursMessages: over48HoursList,
   });
 };
 

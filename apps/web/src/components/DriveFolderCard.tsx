@@ -105,6 +105,9 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
       ];
 
   const handleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button, [role="menuitem"]')) {
+      return;
+    }
     const isTouch =
       typeof window !== "undefined" &&
       ("ontouchstart" in window ||

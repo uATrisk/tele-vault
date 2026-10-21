@@ -92,6 +92,31 @@ export interface UploadQueueItem {
   fileHandle?: any;
 }
 
+export function formatDetailedTechnicalError(err: any, retryCount?: number): string {
+  const parts: string[] = [];
+  if (err?.status) {
+    parts.push(`HTTP Status: ${err.status}`);
+  }
+  if (err?.retryAfter) {
+    parts.push(`Retry-After: ${err.retryAfter}s`);
+  }
+  if (retryCount !== undefined) {
+    parts.push(`Retry Attempts: ${retryCount}`);
+  }
+  const sanitize = (text: string): string => {
+    return text
+      .replace(/[0-9]{8,12}:[a-zA-Z0-9_-]{25,50}/g, "[REDACTED_BOT_TOKEN]")
+      .replace(/\/bot[^\/\s?#]+/g, "/bot[REDACTED_BOT_TOKEN]");
+  };
+  const cleanMsg = sanitize(String(err?.message || err || ""));
+  parts.push(`Error: ${cleanMsg}`);
+  if (err?.stack) {
+    const cleanStack = sanitize(String(err.stack));
+    parts.push(`Stack: ${cleanStack}`);
+  }
+  return parts.join("\n");
+}
+
 export function formatPlainEnglishError(err: any): string {
   const msg = (err?.message || String(err || "")).toLowerCase();
   if (
@@ -604,6 +629,9 @@ export class UploadManager {
     type: "success" | "warning";
     message: string;
     failedUploadId?: string;
+    unremovableMessageIds?: number[];
+    isRetrying?: boolean;
+    remainingCount?: number;
   } | null = null;
 
   public async cancel(id: string) {
@@ -611,32 +639,63 @@ export class UploadManager {
     if (idx !== -1) {
       const item = this.queue[idx];
       item.status = "cancelled";
-      item.subStatus = undefined;
-      await idb.deleteUploadJob(id).catch(() => {});
-      await idb.deleteFileHandle(id).catch(() => {});
+      item.subStatus = "cleaning" as any;
       this.notify();
       this.processQueue();
 
+      let totalDeleted = 0;
+      let totalBytes = 0;
+      let totalFailed = 0;
+      const unremovableIds: number[] = [];
+      const failedReasons: string[] = [];
+      let remaining = 1;
+
       try {
-        const res = await api.cancelUpload(id);
-        if (res.ok) {
-          const mb = ((res.deletedBytes || 0) / (1024 * 1024)).toFixed(1);
-          this.cleanupNotice = {
-            type: "success",
-            message: `Cancelled — ${mb} MB removed from Telegram`,
-          };
-        } else {
-          this.cleanupNotice = {
-            type: "warning",
-            message: "Cleanup incomplete — retry",
-            failedUploadId: id,
-          };
+        while (remaining > 0) {
+          const res = await api.cancelUpload(id, 15);
+          totalDeleted += res.deletedCount || 0;
+          totalBytes += res.deletedBytes || 0;
+          if (res.failedMessages) {
+            totalFailed += res.failedMessages.length;
+            res.failedMessages.forEach((f) => {
+              if (!unremovableIds.includes(f.messageId)) unremovableIds.push(f.messageId);
+              if (!failedReasons.includes(f.error)) failedReasons.push(f.error);
+            });
+          }
+          if (res.over48HoursMessages) {
+            res.over48HoursMessages.forEach((o) => {
+              if (!unremovableIds.includes(o.messageId)) unremovableIds.push(o.messageId);
+              if (!failedReasons.includes(o.error)) failedReasons.push(o.error);
+            });
+          }
+          remaining = res.remainingCount ?? 0;
+          if ((res.deletedCount || 0) === 0) {
+            break;
+          }
         }
-      } catch {
+      } catch (err: any) {
+        failedReasons.push(err.message || "Network error");
+      }
+
+      await idb.deleteUploadJob(id).catch(() => {});
+      await idb.deleteFileHandle(id).catch(() => {});
+      item.subStatus = undefined;
+
+      if (totalFailed === 0 && unremovableIds.length === 0 && remaining === 0) {
+        const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+        this.cleanupNotice = {
+          type: "success",
+          message: `Cancelled — ${mb} MB removed from Telegram`,
+        };
+      } else {
+        const reasonStr = failedReasons.length > 0 ? `: ${failedReasons.join("; ")}` : "";
+        const idListStr = unremovableIds.length > 0 ? ` (Message IDs: ${unremovableIds.slice(0, 5).join(", ")}${unremovableIds.length > 5 ? "..." : ""})` : "";
         this.cleanupNotice = {
           type: "warning",
-          message: "Cleanup incomplete — retry",
+          message: `Cleanup incomplete — ${remaining || totalFailed || unremovableIds.length} piece(s) could not be removed${reasonStr}${idListStr}`,
           failedUploadId: id,
+          unremovableMessageIds: unremovableIds,
+          remainingCount: remaining || totalFailed || unremovableIds.length,
         };
       }
       this.notify();
@@ -703,25 +762,63 @@ export class UploadManager {
   }
 
   public async retryCleanup(id: string) {
+    if (this.cleanupNotice) {
+      this.cleanupNotice.isRetrying = true;
+      this.notify();
+    }
+
+    let totalDeleted = 0;
+    let totalBytes = 0;
+    let totalFailed = 0;
+    const unremovableIds: number[] = [];
+    const failedReasons: string[] = [];
+    let remaining = 1;
+
     try {
-      const res = await api.cancelUpload(id);
-      if (res.ok) {
-        const mb = ((res.deletedBytes || 0) / (1024 * 1024)).toFixed(1);
+      while (remaining > 0) {
+        const res = await api.cancelUpload(id, 15);
+        totalDeleted += res.deletedCount || 0;
+        totalBytes += res.deletedBytes || 0;
+        if (res.failedMessages) {
+          totalFailed += res.failedMessages.length;
+          res.failedMessages.forEach((f) => {
+            if (!unremovableIds.includes(f.messageId)) unremovableIds.push(f.messageId);
+            if (!failedReasons.includes(f.error)) failedReasons.push(f.error);
+          });
+        }
+        if (res.over48HoursMessages) {
+          res.over48HoursMessages.forEach((o) => {
+            if (!unremovableIds.includes(o.messageId)) unremovableIds.push(o.messageId);
+            if (!failedReasons.includes(o.error)) failedReasons.push(o.error);
+          });
+        }
+        remaining = res.remainingCount ?? 0;
+        if ((res.deletedCount || 0) === 0) {
+          break;
+        }
+      }
+
+      if (totalFailed === 0 && unremovableIds.length === 0 && remaining === 0) {
+        const mb = (totalBytes / (1024 * 1024)).toFixed(1);
         this.cleanupNotice = {
           type: "success",
-          message: `Cancelled — ${mb} MB removed from Telegram`,
+          message: `Cleaned up — ${mb} MB removed from Telegram`,
         };
       } else {
+        const reasonStr = failedReasons.length > 0 ? `: ${failedReasons.join("; ")}` : "";
+        const idListStr = unremovableIds.length > 0 ? ` (Message IDs: ${unremovableIds.slice(0, 5).join(", ")}${unremovableIds.length > 5 ? "..." : ""})` : "";
         this.cleanupNotice = {
           type: "warning",
-          message: "Cleanup incomplete — retry",
+          message: `Still failed${reasonStr}, ${remaining || totalFailed || unremovableIds.length} piece(s) left${idListStr}`,
           failedUploadId: id,
+          unremovableMessageIds: unremovableIds,
+          remainingCount: remaining || totalFailed || unremovableIds.length,
         };
       }
-    } catch {
+    } catch (err: any) {
       this.cleanupNotice = {
         type: "warning",
-        message: "Cleanup incomplete — retry",
+        message: `Still failed: ${err.message || "Network error"}, ${this.cleanupNotice?.remainingCount || 1} piece(s) left`,
         failedUploadId: id,
       };
     }
@@ -852,7 +949,10 @@ export class UploadManager {
         nextItem.status = "failed";
         nextItem.failedAt = Date.now();
         nextItem.retryCount = (nextItem.retryCount || 0) + 1;
-        nextItem.technicalError = err.stack || err.message || String(err);
+        nextItem.technicalError = formatDetailedTechnicalError(
+          err,
+          nextItem.retryCount,
+        );
         nextItem.error = formatPlainEnglishError(err);
         idb
           .getUploadJobs()
@@ -967,6 +1067,9 @@ export class UploadManager {
     );
 
     // 4. Single-Pass Read, Incremental Hashing, Encryption & Uploading (Section 5.3)
+    // Rolling window for accurate real-time upload speed calculation (Fix 9)
+    const rollingSamples: Array<{ time: number; bytes: number }> = [];
+
     for (let i = 0; i < totalChunks; i++) {
       if ((item.status as UploadStatus) === "paused") {
         jobRecord.status = "paused";
@@ -1032,7 +1135,7 @@ export class UploadManager {
       let networkRetries = 0;
       let rateLimitRetries = 0;
       const MAX_NETWORK_RETRIES = 5;
-      const MAX_RATE_LIMIT_RETRIES = 20;
+      const MAX_RATE_LIMIT_RETRIES = 60; // Allow sufficient rate-limit cooldowns without dropping upload
       let lastChunkError = "";
 
       while (
@@ -1063,13 +1166,25 @@ export class UploadManager {
                 98,
                 Math.round((item.bytesUploaded / file.size) * 100),
               );
-              const elapsedSec = (Date.now() - startTime) / 1000;
-              if (elapsedSec > 0.4) {
-                item.speed = Math.round(item.bytesUploaded / elapsedSec);
-                const remainingBytes = file.size - item.bytesUploaded;
-                item.etaSeconds = Math.round(
-                  remainingBytes / Math.max(1, item.speed),
-                );
+
+              // Real-time rolling window speed calculation (recent 3.5s window)
+              const now = Date.now();
+              rollingSamples.push({ time: now, bytes: totalSent });
+              const cutoff = now - 3500;
+              while (rollingSamples.length > 2 && rollingSamples[0].time < cutoff) {
+                rollingSamples.shift();
+              }
+              if (rollingSamples.length >= 2) {
+                const earliest = rollingSamples[0];
+                const dt = (now - earliest.time) / 1000;
+                const db = totalSent - earliest.bytes;
+                if (dt >= 0.3 && db >= 0) {
+                  item.speed = Math.round(db / dt);
+                  const remainingBytes = file.size - item.bytesUploaded;
+                  item.etaSeconds = Math.round(
+                    remainingBytes / Math.max(1, item.speed),
+                  );
+                }
               }
               this.throttledNotify();
             },
@@ -1085,6 +1200,8 @@ export class UploadManager {
 
           if (isRateLimit) {
             rateLimitRetries++;
+            rollingSamples.length = 0; // Reset rolling speed during rate-limit cooldown
+            item.speed = 0;
             let retryAfterSec = 5;
             if (err?.retryAfter && typeof err.retryAfter === "number") {
               retryAfterSec = err.retryAfter;
@@ -1102,7 +1219,6 @@ export class UploadManager {
 
             const waitMs = (retryAfterSec + 1) * 1000;
             item.subStatus = "rate_limited";
-            item.speed = 0;
             this.throttledNotify(true);
             await new Promise((r) => setTimeout(r, waitMs));
             item.subStatus = "uploading";

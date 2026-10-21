@@ -353,7 +353,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Orphan cleanup handlers (Part C)
+  // Orphan cleanup handlers (Part C & Fix 5, Fix 6)
+  const [over48HoursMessageIds, setOver48HoursMessageIds] = useState<number[]>([]);
+  const [cleanupProgress, setCleanupProgress] = useState<{
+    deleted: number;
+    total: number;
+  } | null>(null);
+  const [confirmPruneStaleOpen, setConfirmPruneStaleOpen] = useState(false);
+  const [pruningStale, setPruningStale] = useState(false);
+
   const handleScanOrphans = async () => {
     setOrphanLoading(true);
     setCleanResult(null);
@@ -364,6 +372,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setOrphanSizeBytes(res.orphanSizeBytes);
         setOver48HoursCount(res.over48HoursCount);
         setOver48HoursBytes(res.over48HoursBytes || 0);
+        setOver48HoursMessageIds(res.over48HoursMessageIds || []);
         setOrphanScanned(true);
       }
     } catch (err) {
@@ -375,20 +384,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleExecuteCleanup = async () => {
     setCleaningOrphans(true);
+    setCleanResult(null);
+    const initialTotal = removableCount;
+    let totalDeleted = 0;
+    let totalBytes = 0;
+    const allFailed: any[] = [];
+    const allOver48: any[] = [];
+    let remaining = 1;
+
     try {
-      const res = await api.cleanupOrphanUploads([], false);
-      if (res.ok) {
-        setCleanResult(res);
-        setCleanConfirmOpen(false);
-        handleScanOrphans();
-        loadStats();
-      } else {
-        alert(res.notice || "Cleanup encountered an error.");
+      while (remaining > 0) {
+        const res = await api.cleanupOrphanUploads([], false, 15);
+        totalDeleted += res.deletedCount || 0;
+        totalBytes += res.deletedBytes || 0;
+        if (res.failedList) allFailed.push(...res.failedList);
+        if (res.over48HoursList) allOver48.push(...res.over48HoursList);
+        remaining = res.remainingCount ?? 0;
+        setCleanupProgress({
+          deleted: totalDeleted,
+          total: initialTotal || totalDeleted + remaining,
+        });
+        if ((res.deletedCount || 0) === 0) {
+          break;
+        }
       }
+
+      setCleanResult({
+        ok: true,
+        deletedCount: totalDeleted,
+        deletedBytes: totalBytes,
+        failedCount: allFailed.length,
+        failedList: allFailed,
+        over48HoursList: allOver48,
+        notice:
+          allFailed.length > 0
+            ? "Telegram Bot API prevents deleting messages older than 48 hours."
+            : null,
+      });
+      setCleanConfirmOpen(false);
+      await handleScanOrphans();
+      loadStats();
     } catch (err: any) {
       alert(`Cleanup failed: ${err.message || String(err)}`);
     } finally {
       setCleaningOrphans(false);
+      setCleanupProgress(null);
+    }
+  };
+
+  const handlePruneStaleRecords = async () => {
+    setPruningStale(true);
+    try {
+      const res = await api.pruneStalePendingChunks(over48HoursMessageIds);
+      if (res.ok) {
+        setConfirmPruneStaleOpen(false);
+        await handleScanOrphans();
+        loadStats();
+      } else {
+        alert("Failed to prune stale database records");
+      }
+    } catch (err: any) {
+      alert(`Failed to prune records: ${err.message || String(err)}`);
+    } finally {
+      setPruningStale(false);
     }
   };
 
@@ -463,7 +521,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       } else if (item.kind === "folder") {
         continue;
       } else {
-        const meta = getFileTypeMeta(item.name, item.mime);
+        const meta = getFileTypeMeta(item.mime, item.kind, item.name);
         if (meta.category === "image") {
           photosBytes += size;
         } else if (meta.category === "video") {
@@ -679,7 +737,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </Button>
             </div>
 
-            <div className="text-xs text-text-secondary pt-0.5">
+            <div className="text-xs text-text-secondary pt-0.5 space-y-2">
               {orphanLoading && !orphanScanned ? (
                 <span className="text-text-secondary/60">Checking unfinished uploads...</span>
               ) : removableCount === 0 && over48HoursCount === 0 ? (
@@ -688,16 +746,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   No unfinished uploads
                 </span>
               ) : (
-                <div className="space-y-1">
+                <div className="space-y-2">
                   {removableCount > 0 && (
                     <div className="text-text-primary font-medium">
-                      {formatBytes(removableBytes)} of unfinished uploads
+                      {formatBytes(removableBytes)} of unfinished uploads ({removableCount} piece{removableCount === 1 ? "" : "s"})
                     </div>
                   )}
+
+                  {/* Progress bar during automatic batch deletion (Fix 5) */}
+                  {cleaningOrphans && cleanupProgress && (
+                    <div className="space-y-1.5 p-3 rounded-xl bg-surface-secondary border border-divider/30">
+                      <div className="flex justify-between text-[11px] font-medium text-text-primary">
+                        <span>Deleting unfinished pieces from Telegram...</span>
+                        <span>
+                          {cleanupProgress.deleted} of {cleanupProgress.total} deleted
+                        </span>
+                      </div>
+                      <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
+                        <div
+                          className="bg-accent h-1.5 transition-all duration-200"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (cleanupProgress.deleted /
+                                  Math.max(1, cleanupProgress.total)) *
+                                  100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {over48HoursCount > 0 && (
-                    <div className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5">
-                      <Icon name="warning" size={14} />
-                      Can't be removed (older than 2 days): {formatBytes(over48HoursBytes)}
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-2">
+                      <div className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                        <Icon name="warning" size={15} />
+                        <span>
+                          {over48HoursCount} piece{over48HoursCount === 1 ? "" : "s"} ({formatBytes(over48HoursBytes)}) cannot be removed by Telegram bot (older than 2 days).
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-text-secondary leading-relaxed">
+                        Telegram prohibits bots from deleting messages after 48 hours. You can copy the message IDs below and delete them manually from your channel.
+                      </p>
+                      {over48HoursMessageIds.length > 0 && (
+                        <div className="p-2 rounded-lg bg-surface border border-divider/30 font-mono text-[11px] break-all select-all text-text-primary max-h-24 overflow-y-auto">
+                          Telegram Message IDs: {over48HoursMessageIds.join(", ")}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {over48HoursMessageIds.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              navigator.clipboard.writeText(over48HoursMessageIds.join(", "));
+                              toast.success("Copied Telegram message IDs to clipboard");
+                            }}
+                            className="text-[11px] h-7 px-2.5 font-medium cursor-pointer"
+                          >
+                            Copy Message IDs
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => setConfirmPruneStaleOpen(true)}
+                          className="text-[11px] h-7 px-2.5 font-medium cursor-pointer"
+                        >
+                          Remove records from database
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -705,7 +826,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {cleanResult && (
-              <div className="p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-1 animate-in fade-in">
+              <div className="p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-1.5 animate-in fade-in">
                 <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                   <Icon name="check_circle" size={15} />
                   <span>
@@ -713,8 +834,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </span>
                 </div>
                 {cleanResult.failedCount > 0 && (
-                  <div className="text-danger pt-1 text-[11px]">
-                    {cleanResult.failedCount} piece(s) could not be removed (exceeded 48h limit).
+                  <div className="text-danger pt-1 text-[11px] space-y-1">
+                    <div>
+                      {cleanResult.failedCount} piece(s) could not be removed automatically from Telegram.
+                    </div>
+                    {cleanResult.failedList && cleanResult.failedList.length > 0 && (
+                      <div className="p-1.5 rounded bg-surface border border-divider/20 font-mono text-[10px] select-all break-all text-text-primary max-h-20 overflow-y-auto">
+                        Failed IDs: {cleanResult.failedList.map((f: any) => f.messageId).join(", ")}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -748,7 +876,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {removableCount} unfinished {removableCount === 1 ? "piece" : "pieces"} ({formatBytes(removableBytes)}) will be deleted forever.
                 </p>
                 <p className="text-xs text-text-secondary/80">
-                  This can't be undone.
+                  This can't be undone. The app will automatically clean all pieces in batches.
+                </p>
+              </div>
+            </Dialog>
+
+            {/* Dialog for pruning stale >48h records (Fix 6) */}
+            <Dialog
+              isOpen={confirmPruneStaleOpen}
+              onClose={() => setConfirmPruneStaleOpen(false)}
+              title="Remove stale database records?"
+              actions={
+                <>
+                  <Button
+                    variant="text"
+                    disabled={pruningStale}
+                    onClick={() => setConfirmPruneStaleOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="danger"
+                    disabled={pruningStale}
+                    onClick={handlePruneStaleRecords}
+                  >
+                    {pruningStale ? "Removing..." : "Remove records"}
+                  </Button>
+                </>
+              }
+            >
+              <div className="space-y-2 text-sm">
+                <p className="text-[14px] text-text-primary font-normal leading-relaxed">
+                  Are you sure you want to remove {over48HoursCount} stale record{over48HoursCount === 1 ? "" : "s"} from the database?
+                </p>
+                <p className="text-xs text-text-secondary/80">
+                  Telegram Bot API cannot delete messages older than 48 hours. Please make sure you have copied the Telegram Message IDs to delete them manually from your channel if desired.
                 </p>
               </div>
             </Dialog>
