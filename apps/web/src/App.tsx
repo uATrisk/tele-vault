@@ -51,6 +51,8 @@ import {
 import {
   calculateStorageBreakdown,
   StorageBreakdown,
+  isPhotoItem,
+  isVideoItem,
 } from "./utils/storageBreakdown";
 import { StorageDetailsModal } from "./components/StorageDetailsModal";
 import {
@@ -211,6 +213,9 @@ export const App: React.FC = () => {
     const hash = window.location.hash || "#/drive";
     if (hash === "#/photos") {
       setCurrentRoute("photos");
+      setCurrentFolderId(null);
+    } else if (hash === "#/videos") {
+      setCurrentRoute("videos");
       setCurrentFolderId(null);
     } else if (hash === "#/recent") {
       setCurrentRoute("recent");
@@ -509,11 +514,14 @@ export const App: React.FC = () => {
           )
           .slice(0, 200);
       } else if (currentRoute === "photos") {
-        // Photos view shows all images and videos regardless of folder
+        // Photos view shows all images regardless of folder
         result = result.filter(
-          (i) =>
-            i.kind !== "folder" &&
-            (i.mime.startsWith("image/") || i.mime.startsWith("video/")),
+          (i) => i.kind !== "folder" && isPhotoItem(i.mime, i.name),
+        );
+      } else if (currentRoute === "videos") {
+        // Videos view shows only videos regardless of folder
+        result = result.filter(
+          (i) => i.kind !== "folder" && isVideoItem(i.mime, i.name),
         );
       } else if (currentRoute === "drive") {
         // Only items in current folder unless searching or filtering
@@ -1259,7 +1267,7 @@ export const App: React.FC = () => {
             onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
             onOpenFolderPicker={() => folderInputRef.current?.click()}
           />
-          {currentRoute === "photos" ? (
+          {currentRoute === "photos" || currentRoute === "videos" ? (
             <TimelineGrid
               items={filteredViewItems}
               thumbKey={thumbKey}
@@ -1267,7 +1275,7 @@ export const App: React.FC = () => {
               onToggleSelect={handleToggleSelect}
               onItemClick={(item) => setPreviewItem(item)}
               onDropFiles={handleDropFiles}
-              filterLabel="Photos"
+              filterLabel={currentRoute === "photos" ? "Photos" : "Videos"}
               uploadQueue={uploadQueue}
               onCancelUpload={(id) => uploadManager.cancel(id)}
             />

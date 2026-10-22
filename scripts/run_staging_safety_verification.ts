@@ -274,7 +274,7 @@ async function main() {
               "X-Chunk-Index": i.toString(),
               "X-File-Name": `test_b_${uploadIdHex}.bin`,
             },
-            body: encChunk,
+            body: encChunk as any,
           });
 
           if (res.status === 429) {

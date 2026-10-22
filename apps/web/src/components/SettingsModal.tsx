@@ -16,6 +16,7 @@ import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { Dialog } from "./ui/Dialog";
+import { toast } from "./ui/Toaster";
 import { formatBytes } from "../utils/folderTree";
 import { getFileTypeMeta } from "../utils/fileType";
 import { processMediaFile } from "../upload/media";
@@ -115,6 +116,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     deletedBytes: number;
     failedCount: number;
     failedList: Array<{
+      messageId: number;
+      error: string;
+      over48Hours: boolean;
+    }>;
+    over48HoursList?: Array<{
       messageId: number;
       error: string;
       over48Hours: boolean;
@@ -410,7 +416,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
 
       setCleanResult({
-        ok: true,
         deletedCount: totalDeleted,
         deletedBytes: totalBytes,
         failedCount: allFailed.length,

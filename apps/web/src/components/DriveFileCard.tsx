@@ -123,7 +123,11 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
 
   const handleClick = (e: React.MouseEvent) => {
     // If clicking checkbox, more menu, or an interactive child, let their handler execute
-    if ((e.target as HTMLElement).closest('button, input, [role="checkbox"]')) {
+    if (
+      (e.target as HTMLElement).closest(
+        'button, input, [role="checkbox"], [role="menuitem"]',
+      )
+    ) {
       return;
     }
     // If holding modifier keys, toggle selection

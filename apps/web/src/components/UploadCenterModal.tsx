@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { toast } from "./ui/Toaster";
 import {
   uploadManager,
   UploadQueueItem,
@@ -199,14 +200,18 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     if (activeTab === "cancelled" && cancelledItems.length === 0) setActiveTab("all");
   }, [activeTab, uploadingItems.length, waitingItems.length, failedItems.length, verifiedItems.length, skippedItems.length, cancelledItems.length]);
 
-  // Overall speed and ETA (Fix 8b & Fix 9: Aggregate active uploading speeds)
+  // Overall speed and ETA (Fix 8b & Fix 9: Aggregate active uploading speeds and composite remaining time)
   const currentSpeed = uploadingItems.reduce(
     (sum, i) => sum + (i.speed || 0),
     0,
   );
+  const totalRemainingBytes = uploadingItems.reduce((sum, i) => {
+    const uploaded = i.bytesUploaded ?? (i.size * (i.progress || 0)) / 100;
+    return sum + Math.max(0, i.size - uploaded);
+  }, 0);
   const activeEta =
-    uploadingItems.length > 0
-      ? Math.max(...uploadingItems.map((i) => i.etaSeconds || 0))
+    currentSpeed > 0 && totalRemainingBytes > 0
+      ? Math.round(totalRemainingBytes / currentSpeed)
       : undefined;
 
   // Filtered queue based on active tab and search query
@@ -232,39 +237,48 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
     const parts: string[] = [];
     if (uploadingItems.length > 0) {
-      if (uploadingItems.length === 1) {
-        const currentIdx = verifiedItems.length + failedItems.length + 1;
-        parts.push(`Uploading ${currentIdx} of ${queue.length}`);
-      } else {
-        parts.push(
-          `Uploading ${uploadingItems.length} files (${verifiedItems.length} of ${queue.length} done)`,
-        );
+      parts.push(`Uploading ${uploadingItems.length} of ${queue.length}`);
+      if (verifiedItems.length > 0) {
+        parts.push(`${verifiedItems.length} verified`);
+      }
+      if (failedItems.length > 0) {
+        parts.push(`${failedItems.length} failed`);
+      }
+      if (currentSpeed > 0) {
+        parts.push(formatSpeed(currentSpeed));
+      }
+      if (activeEta && activeEta > 0) {
+        parts.push(`about ${formatEta(activeEta)} left`);
       }
     } else if (waitingItems.length > 0) {
       parts.push(`${waitingItems.length} waiting`);
+      if (verifiedItems.length > 0) {
+        parts.push(`${verifiedItems.length} verified`);
+      }
+      if (failedItems.length > 0) {
+        parts.push(`${failedItems.length} failed`);
+      }
     } else if (failedItems.length > 0) {
+      parts.push(`${verifiedItems.length} verified, ${failedItems.length} failed`);
+    } else if (cancelledItems.length > 0) {
       parts.push(
-        `Uploads finished with errors (${failedItems.length} failed, ${verifiedItems.length} verified)`,
+        `${verifiedItems.length} verified, ${cancelledItems.length} cancelled`,
       );
     } else {
       parts.push(`All ${queue.length} completed`);
     }
 
-    if (verifiedItems.length > 0 && uploadingItems.length > 0) {
-      parts.push(`${verifiedItems.length} verified`);
-    }
-    if (failedItems.length > 0 && uploadingItems.length > 0) {
-      parts.push(`${failedItems.length} failed`);
-    }
-    if (currentSpeed > 0 && uploadingItems.length > 0) {
-      parts.push(formatSpeed(currentSpeed));
-    }
-    if (activeEta && activeEta > 0 && uploadingItems.length > 0) {
-      parts.push(`about ${formatEta(activeEta)} left`);
-    }
-
     return parts.join(" • ");
-  }, [queue.length, uploadingItems.length, verifiedItems.length, failedItems.length, waitingItems.length, currentSpeed, activeEta]);
+  }, [
+    queue.length,
+    uploadingItems.length,
+    verifiedItems.length,
+    failedItems.length,
+    waitingItems.length,
+    cancelledItems.length,
+    currentSpeed,
+    activeEta,
+  ]);
 
   // Export report as CSV or JSON
   const handleExportReport = (format: "csv" | "json") => {

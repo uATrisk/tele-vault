@@ -133,6 +133,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <CommandItem
             onSelect={() => {
               onClose();
+              onNavigateRoute("videos");
+            }}
+          >
+            <Icon name="video" size={16} />
+            <span>Videos</span>
+          </CommandItem>
+          <CommandItem
+            onSelect={() => {
+              onClose();
               onNavigateRoute("recent");
             }}
           >

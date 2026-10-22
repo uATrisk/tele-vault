@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Icon, IconName } from "./Icon";
 
 export interface MenuItemProps {
@@ -139,7 +140,7 @@ export const Menu: React.FC<MenuProps> = ({
 
   // Render Mobile Bottom Sheet
   if (isMobile) {
-    return (
+    const mobileSheet = (
       <div className="fixed inset-0 z-50 flex flex-col justify-end">
         {/* Backdrop overlay */}
         <div
@@ -215,6 +216,10 @@ export const Menu: React.FC<MenuProps> = ({
         </div>
       </div>
     );
+
+    return typeof document !== "undefined"
+      ? createPortal(mobileSheet, document.body)
+      : mobileSheet;
   }
 
   // Desktop Menu: compute bounds & position
@@ -241,7 +246,7 @@ export const Menu: React.FC<MenuProps> = ({
     };
   }
 
-  return (
+  const desktopMenu = (
     <div
       ref={menuRef}
       style={style}
@@ -304,4 +309,8 @@ export const Menu: React.FC<MenuProps> = ({
       ))}
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(desktopMenu, document.body)
+    : desktopMenu;
 };

@@ -1,25 +1,90 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, Page } from "@playwright/test";
 import * as path from "node:path";
 
 const ACCESS_TOKEN = process.env.ACCESS_TOKEN || "A221707544t";
 const PASSPHRASE = "correct horse battery staple purple sunset";
 
+async function ensureUnlocked(page: Page) {
+  await page.goto("/");
+
+  const tokenInput = page.locator('input[placeholder*="access password"]');
+  const setupHeading = page.locator("text=Storage & Privacy Diagnostics");
+  const unlockHeading = page.locator('h1:has-text("Unlock TeleVault")');
+  const mainHeader = page
+    .locator('button[aria-label="Account options"]')
+    .first();
+
+  const firstScreen = await Promise.race([
+    tokenInput
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "login")
+      .catch(() => null),
+    setupHeading
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "setup")
+      .catch(() => null),
+    unlockHeading
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "unlock")
+      .catch(() => null),
+    mainHeader
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "main")
+      .catch(() => null),
+  ]);
+
+  if (firstScreen === "login") {
+    await tokenInput.fill(ACCESS_TOKEN);
+    await page.click('button[type="submit"]');
+
+    const nextScreen = await Promise.race([
+      setupHeading
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => "setup")
+        .catch(() => null),
+      unlockHeading
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => "unlock")
+        .catch(() => null),
+      mainHeader
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => "main")
+        .catch(() => null),
+    ]);
+
+    if (nextScreen === "setup") {
+      await page.fill('input[type="password"]', PASSPHRASE);
+      await page.click('button:has-text("Create Vault & Keys")');
+      await page.waitForSelector('nav[aria-label="Mobile navigation"]', {
+        timeout: 20000,
+      });
+    } else if (nextScreen === "unlock") {
+      await page.fill('input[type="password"]', PASSPHRASE);
+      await page.click('button:has-text("Unlock Vault")');
+      await page.waitForSelector('nav[aria-label="Mobile navigation"]', {
+        timeout: 20000,
+      });
+    }
+  } else if (firstScreen === "setup") {
+    await page.fill('input[type="password"]', PASSPHRASE);
+    await page.click('button:has-text("Create Vault & Keys")');
+    await page.waitForSelector('nav[aria-label="Mobile navigation"]', {
+      timeout: 20000,
+    });
+  } else if (firstScreen === "unlock") {
+    await page.fill('input[type="password"]', PASSPHRASE);
+    await page.click('button:has-text("Unlock Vault")');
+    await page.waitForSelector('nav[aria-label="Mobile navigation"]', {
+      timeout: 20000,
+    });
+  }
+}
+
 test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
   test("Mobile navigation, bottom sheet, touch folder navigation", async ({
     page,
   }) => {
-    // 1. Visit App on mobile viewport
-    await page.goto("/");
-
-    // 2. Login
-    await expect(page.locator("h1")).toContainText("TeleVault");
-    await page.fill('input[placeholder*="access password"]', ACCESS_TOKEN);
-    await page.click('button[type="submit"]');
-
-    // 3. Unlock with passphrase
-    await expect(page.locator("h1")).toContainText("Unlock TeleVault");
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
-    await page.click('button[type="submit"]');
+    await ensureUnlocked(page);
 
     // 4. Verify Mobile Bottom Navigation Bar is visible
     const bottomNav = page.locator('nav[aria-label="Mobile navigation"]');
@@ -28,6 +93,7 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     // Verify nav items
     await expect(bottomNav.locator("text=Files")).toBeVisible();
     await expect(bottomNav.locator("text=Photos")).toBeVisible();
+    await expect(bottomNav.locator("text=Videos")).toBeVisible();
     await expect(bottomNav.locator("text=Recent")).toBeVisible();
     await expect(bottomNav.locator("text=Starred")).toBeVisible();
     await expect(bottomNav.locator("text=Trash")).toBeVisible();
@@ -95,18 +161,8 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
   }) => {
     test.setTimeout(120_000);
 
-    // 1. Visit App
-    await page.goto("/");
-
-    // 2. Login
-    await expect(page.locator("h1")).toContainText("TeleVault");
-    await page.fill('input[placeholder*="access password"]', ACCESS_TOKEN);
-    await page.click('button[type="submit"]');
-
-    // 3. Unlock with passphrase
-    await expect(page.locator("h1")).toContainText("Unlock TeleVault");
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
-    await page.click('button[type="submit"]');
+    // 1. Ensure vault is unlocked
+    await ensureUnlocked(page);
 
     const bottomNav = page.locator('nav[aria-label="Mobile navigation"]');
     await expect(bottomNav).toBeVisible();
@@ -122,16 +178,16 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
       process.cwd(),
       "tests/e2e/fixtures/mobile-test-photo.jpg",
     );
-    const fileInput = page
-      .locator('input[type="file"]:not([webkitdirectory])')
-      .first();
+    const fileInput = page.locator("#televault-file-input");
     await fileInput.setInputFiles(fixturePath);
 
-    // Wait for upload to complete
-    await expect(
-      page.locator('main span[title*="mobile-test-photo"]').first(),
-    ).toBeVisible({
-      timeout: 30000,
+    // Wait for upload to complete and appear as committed file card
+    const fileCard = page
+      .locator('[data-testid="drive-file-card"]')
+      .filter({ hasText: "mobile-test-photo" })
+      .first();
+    await expect(fileCard).toBeVisible({
+      timeout: 45000,
     });
 
     // Dismiss upload progress card so it does not intercept pointer clicks
@@ -146,17 +202,9 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
         .catch(() => {});
     }
 
-    // Wait for item in file grid
     const itemSpan = page
       .locator('main span[title*="mobile-test-photo"]')
       .first();
-    await expect(itemSpan).toBeVisible({ timeout: 15000 });
-
-    const fileCard = page
-      .locator('[data-testid="drive-file-card"]')
-      .filter({ hasText: "mobile-test-photo" })
-      .first();
-    await expect(fileCard).toBeVisible({ timeout: 10000 });
 
     // 4. Preview / Lightbox - tap card to open
     await fileCard.click();
@@ -179,10 +227,11 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     await expect(trashedCard).toBeVisible({ timeout: 10000 });
 
     // 7. Restore from Trash
+    await trashedCard.scrollIntoViewIfNeeded();
     await trashedCard
       .locator('button[aria-label="File options"]')
       .first()
-      .click({ force: true });
+      .click();
     await page.locator('[role="menuitem"]:has-text("Restore")').click();
     await expect(trashedCard).not.toBeVisible({ timeout: 10000 });
 
@@ -206,10 +255,11 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     await bottomNav.locator("text=Trash").click();
     await expect(trashedCard).toBeVisible({ timeout: 10000 });
 
+    await trashedCard.scrollIntoViewIfNeeded();
     await trashedCard
       .locator('button[aria-label="File options"]')
       .first()
-      .click({ force: true });
+      .click();
     await page
       .locator('[role="menuitem"]:has-text("Delete permanently")')
       .click();

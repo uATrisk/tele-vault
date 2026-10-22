@@ -10,7 +10,13 @@ import {
   formatStorageBarLabel,
 } from "../utils/storageBreakdown";
 
-export type NavRoute = "drive" | "photos" | "recent" | "starred" | "trash";
+export type NavRoute =
+  | "drive"
+  | "photos"
+  | "videos"
+  | "recent"
+  | "starred"
+  | "trash";
 
 interface DriveSidebarProps {
   currentRoute: NavRoute;
@@ -52,6 +58,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   const navItems: Array<{ route: NavRoute; label: string; icon: IconName }> = [
     { route: "drive", label: "My Drive", icon: "folder" },
     { route: "photos", label: "Photos", icon: "image" },
+    { route: "videos", label: "Videos", icon: "video" },
     { route: "recent", label: "Recent", icon: "refresh" },
     { route: "starred", label: "Starred", icon: "star" },
     { route: "trash", label: "Trash", icon: "trash" },
@@ -64,6 +71,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
   }> = [
     { route: "drive", label: "Files", icon: "folder" },
     { route: "photos", label: "Photos", icon: "image" },
+    { route: "videos", label: "Videos", icon: "video" },
     { route: "recent", label: "Recent", icon: "refresh" },
     { route: "starred", label: "Starred", icon: "star" },
     { route: "trash", label: "Trash", icon: "trash" },

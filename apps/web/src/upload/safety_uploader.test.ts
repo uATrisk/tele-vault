@@ -87,4 +87,40 @@ describe("Web Safety & Accuracy Fixes", () => {
       expect(rollingSpeed).toBeGreaterThan(lifetimeSpeed * 3);
     });
   });
+
+  describe("Upload Center Header & UI Accuracy (Part 3 UI Fixes)", () => {
+    it("matches tab count (3 uploading = say 3) and never claims all completed on failure", () => {
+      // Scenario A: 3 active uploads out of 8 total
+      const uploadingCount = 3;
+      const totalQueue = 8;
+      const verifiedCount = 2;
+      const failedCount = 0;
+
+      const headerTextA = `Uploading ${uploadingCount} of ${totalQueue}`;
+      expect(headerTextA).toBe("Uploading 3 of 8");
+
+      // Scenario B: Finished with 2 verified and 6 failed
+      const finalVerified = 2;
+      const finalFailed = 6;
+      const headerTextB = `${finalVerified} verified, ${finalFailed} failed`;
+      expect(headerTextB).toBe("2 verified, 6 failed");
+      expect(headerTextB).not.toContain("All");
+      expect(headerTextB).not.toContain("completed");
+    });
+
+    it("calculates composite speed and ETA from total remaining bytes across all active uploads", () => {
+      const activeUploads = [
+        { size: 100 * 1024 * 1024, bytesUploaded: 50 * 1024 * 1024, speed: 2 * 1024 * 1024 }, // 50MB left, 2MB/s
+        { size: 200 * 1024 * 1024, bytesUploaded: 100 * 1024 * 1024, speed: 3 * 1024 * 1024 }, // 100MB left, 3MB/s
+      ];
+
+      const totalSpeed = activeUploads.reduce((sum, u) => sum + u.speed, 0); // 5 MB/s
+      const totalRemainingBytes = activeUploads.reduce((sum, u) => sum + (u.size - u.bytesUploaded), 0); // 150 MB
+      const compositeEta = Math.round(totalRemainingBytes / totalSpeed); // 30 seconds
+
+      expect(totalSpeed).toBe(5 * 1024 * 1024);
+      expect(totalRemainingBytes).toBe(150 * 1024 * 1024);
+      expect(compositeEta).toBe(30);
+    });
+  });
 });

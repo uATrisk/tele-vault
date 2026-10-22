@@ -85,8 +85,13 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
       ? Math.min(99, Math.round((uploadedBytes / totalBytes) * 100))
       : 0;
 
-  const currentSpeed = inProgressItems.find((q) => q.speed > 0)?.speed || 0;
-  const activeEta = inProgressItems.find((q) => q.etaSeconds)?.etaSeconds;
+  const currentSpeed = inProgressItems.reduce(
+    (acc, q) => acc + (q.speed || 0),
+    0,
+  );
+  const remainingBytes = Math.max(0, totalBytes - uploadedBytes);
+  const activeEta =
+    currentSpeed > 0 ? Math.round(remainingBytes / currentSpeed) : undefined;
 
   return (
     <div

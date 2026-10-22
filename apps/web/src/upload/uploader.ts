@@ -187,6 +187,15 @@ export class UploadManager {
     this.queue = items;
     this.notify();
   }
+
+  public setTestQueue(items: UploadQueueItem[]) {
+    this._setTestQueue(items);
+  }
+
+  public _setCleanupNotice(notice: any) {
+    this.cleanupNotice = notice;
+    this.notify();
+  }
   private lastNotifyTime = 0;
   private junkFilterEnabled = true;
   private verifyAfterUpload = true; // Section 6.1 (On by default)
@@ -1323,7 +1332,7 @@ export class UploadManager {
         ? new Date(file.lastModified).toISOString()
         : null,
       verifiedAt: this.verifyAfterUpload ? null : new Date().toISOString(),
-      verifyMethod: this.verifyAfterUpload ? null : "transport-tls",
+      verifyMethod: null,
       width: mediaMeta.width,
       height: mediaMeta.height,
       durationMs: mediaMeta.durationMs,

@@ -1649,7 +1649,6 @@ app.post("/api/restore", async (c) => {
       c.env.TELEGRAM_CHAT_ID,
       c.env.DB,
       c.env.TELEGRAM_API_BASE,
-      Boolean(body.force && isNotEmpty),
     );
     return c.json({
       ok: true,
