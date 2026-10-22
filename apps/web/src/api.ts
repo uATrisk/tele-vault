@@ -52,17 +52,25 @@ export class UploadNetworkError extends Error {
   public isTemporary: boolean;
   public retryAfter?: number;
   public status?: number;
+  public isTrueNetworkError?: boolean;
+  public isRateLimit?: boolean;
+  public isServerBusy?: boolean;
+
   constructor(
     message: string,
     isTemporary = true,
     status?: number,
     retryAfter?: number,
+    flags?: { isTrueNetworkError?: boolean; isRateLimit?: boolean; isServerBusy?: boolean },
   ) {
     super(message);
     this.name = "UploadNetworkError";
     this.isTemporary = isTemporary;
     this.status = status;
     this.retryAfter = retryAfter;
+    this.isTrueNetworkError = flags?.isTrueNetworkError;
+    this.isRateLimit = flags?.isRateLimit;
+    this.isServerBusy = flags?.isServerBusy;
   }
 }
 
@@ -210,21 +218,41 @@ export const api = {
               if (match) retryAfter = parseInt(match[1], 10);
             }
 
+            const isRateLimit =
+              xhr.status === 429 ||
+              /rate limit|429|busy|too many requests|retry after/i.test(errorMsg);
+            const isServerBusy = xhr.status >= 500 && xhr.status <= 599;
+            const isTrueNetwork =
+              xhr.status === 0 || (typeof navigator !== "undefined" && !navigator.onLine);
+
             reject(
               new UploadNetworkError(
                 errorMsg,
                 isTemporary,
                 xhr.status,
                 retryAfter,
+                {
+                  isTrueNetworkError: isTrueNetwork,
+                  isRateLimit,
+                  isServerBusy,
+                },
               ),
             );
           }
         };
 
-        xhr.onerror = () =>
+        xhr.onerror = () => {
+          const isTrueNetwork = typeof navigator !== "undefined" && !navigator.onLine;
           reject(
-            new UploadNetworkError("Network error uploading chunk", true, 0),
+            new UploadNetworkError(
+              "Network error uploading chunk",
+              true,
+              0,
+              undefined,
+              { isTrueNetworkError: isTrueNetwork },
+            ),
           );
+        };
         xhr.onabort = () =>
           reject(new UploadNetworkError("Upload aborted", false, 0));
 

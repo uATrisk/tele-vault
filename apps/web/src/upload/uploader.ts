@@ -76,12 +76,14 @@ export interface UploadQueueItem {
     | "verified"
     | "waiting_connection"
     | "rate_limited"
+    | "server_busy"
     | "budget_paused"
     | "done"
     | "failed";
   error?: string;
   failedAt?: number;
   retryCount?: number;
+  cooldownEndsAt?: number;
   technicalError?: string;
   isDuplicate?: boolean;
   ignoredReason?: string;
@@ -201,17 +203,16 @@ export class UploadManager {
   private verifyAfterUpload = true; // Section 6.1 (On by default)
   private isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
   private interruptedJobsLoaded = false;
+  private activeVerifications = new Set<string>();
 
   constructor() {
     if (typeof window !== "undefined") {
       try {
-        const savedMode = localStorage.getItem("televault_upload_mode");
-        if (savedMode === "fast") {
-          this.verifyAfterUpload = false;
-        } else if (savedMode === "normal") {
-          this.verifyAfterUpload = true;
-        }
+        // Requirement 1: Super Fast mode removed completely. Every upload must do read-back verification.
+        // If localStorage has televault_upload_mode = "fast", ignore it and reset it to normal.
+        localStorage.setItem("televault_upload_mode", "normal");
       } catch {}
+      this.verifyAfterUpload = true;
 
       setupBeforeUnloadGuard(() => this.hasActiveUploads());
       requestPersistentStorage().catch(() => {});
@@ -258,17 +259,18 @@ export class UploadManager {
   }
 
   public setVerifyAfterUpload(enabled: boolean) {
-    this.verifyAfterUpload = enabled;
+    // Read-back verification is mandatory for data safety
+    this.verifyAfterUpload = true;
   }
 
-  public getUploadMode(): "fast" | "normal" {
-    return this.verifyAfterUpload ? "normal" : "fast";
+  public getUploadMode(): "normal" {
+    return "normal";
   }
 
-  public setUploadMode(mode: "fast" | "normal") {
-    this.verifyAfterUpload = mode === "normal";
+  public setUploadMode(_mode?: string) {
+    this.verifyAfterUpload = true;
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem("televault_upload_mode", mode);
+      localStorage.setItem("televault_upload_mode", "normal");
     }
     this.notify();
   }
@@ -282,12 +284,15 @@ export class UploadManager {
   }
 
   public hasActiveUploads(): boolean {
-    return this.queue.some(
-      (q) =>
-        q.status === "uploading" ||
-        q.status === "hashing" ||
-        q.status === "committing" ||
-        q.status === "verifying",
+    return (
+      this.activeVerifications.size > 0 ||
+      this.queue.some(
+        (q) =>
+          q.status === "uploading" ||
+          q.status === "hashing" ||
+          q.status === "committing" ||
+          q.status === "verifying",
+      )
     );
   }
 
@@ -931,26 +936,80 @@ export class UploadManager {
       await this.uploadFile(nextItem);
       this.recordSuccess();
     } catch (err: any) {
-      const isTemporary =
-        (err instanceof UploadNetworkError && err.isTemporary) ||
-        /500|502|503|504|timeout|network|offline|rate limit|429/i.test(
+      const isRateLimit =
+        err?.status === 429 ||
+        Boolean(err?.isRateLimit) ||
+        /rate limit|429|busy|too many requests|retry after|flood/i.test(
           err?.message || "",
         );
 
-      if (isTemporary && (nextItem.retryCount || 0) < 3) {
+      const isServerBusy =
+        (err?.status >= 500 && err?.status <= 599) ||
+        Boolean(err?.isServerBusy) ||
+        /500|502|503|504|timeout|gateway|server/i.test(err?.message || "");
+
+      const isTrueNetwork =
+        (typeof navigator !== "undefined" && !navigator.onLine) ||
+        Boolean(err?.isTrueNetworkError) ||
+        /offline|failed to fetch|network/i.test(err?.message || "");
+
+      if (isRateLimit) {
+        // Requirement 4: Rate-limit (429) waits must NEVER count toward retryCount!
+        this.recordBackoff();
+        nextItem.status = "paused";
+        nextItem.subStatus = "rate_limited";
+        let retryAfterSec = 5;
+        if (err?.retryAfter && typeof err.retryAfter === "number") {
+          retryAfterSec = err.retryAfter;
+        } else {
+          const m = String(err?.message || "").match(/retry after (\d+)/i);
+          if (m) retryAfterSec = parseInt(m[1], 10);
+        }
+        nextItem.cooldownEndsAt = Date.now() + retryAfterSec * 1000;
+        nextItem.error = `Telegram cooling down — resuming in ${retryAfterSec}s`;
+        this.throttledNotify(true);
+        setTimeout(() => {
+          if (
+            nextItem.status === "paused" &&
+            nextItem.subStatus === "rate_limited"
+          ) {
+            nextItem.status = "queued";
+            nextItem.subStatus = undefined;
+            nextItem.cooldownEndsAt = undefined;
+            this.processQueue();
+          }
+        }, retryAfterSec * 1000);
+      } else if (isServerBusy && (nextItem.retryCount || 0) < 5) {
+        this.recordBackoff();
+        nextItem.status = "paused";
+        nextItem.subStatus = "server_busy";
+        nextItem.error = "Server busy — retrying";
+        nextItem.retryCount = (nextItem.retryCount || 0) + 1;
+        const delay = Math.min(30000, 2000 * Math.pow(1.5, nextItem.retryCount));
+        setTimeout(() => {
+          if (
+            nextItem.status === "paused" &&
+            nextItem.subStatus === "server_busy"
+          ) {
+            nextItem.status = "queued";
+            nextItem.subStatus = undefined;
+            this.processQueue();
+          }
+        }, delay);
+      } else if (isTrueNetwork && (nextItem.retryCount || 0) < 5) {
         this.recordBackoff();
         nextItem.status = "paused";
         nextItem.subStatus = "waiting_connection";
-        nextItem.error = formatPlainEnglishError(err);
+        nextItem.error = "Waiting for connection…";
         nextItem.retryCount = (nextItem.retryCount || 0) + 1;
-        // Schedule auto-retry with backoff
-        const delay = Math.max(3000, (err?.retryAfter || 5) * 1000);
+        const delay = Math.min(30000, 3000 * Math.pow(1.5, nextItem.retryCount));
         setTimeout(() => {
           if (
             nextItem.status === "paused" &&
             nextItem.subStatus === "waiting_connection"
           ) {
             nextItem.status = "queued";
+            nextItem.subStatus = undefined;
             this.processQueue();
           }
         }, delay);
@@ -1061,6 +1120,9 @@ export class UploadManager {
     const fileKey = await deriveSubkey(mk, `file/${fileIdHex}`);
     const manifestKey = await deriveSubkey(mk, "manifest");
     const thumbKey = await deriveSubkey(mk, "thumb");
+
+    // Requirement 7: Generate thumbnails early (off main thread / during chunk uploads) so files never freeze at 98%
+    const mediaMetaPromise = processMediaFile(file);
 
     item.status = "uploading";
     item.subStatus = "uploading";
@@ -1228,14 +1290,24 @@ export class UploadManager {
 
             const waitMs = (retryAfterSec + 1) * 1000;
             item.subStatus = "rate_limited";
+            item.cooldownEndsAt = Date.now() + waitMs;
             this.throttledNotify(true);
             await new Promise((r) => setTimeout(r, waitMs));
             item.subStatus = "uploading";
+            item.cooldownEndsAt = undefined;
             this.throttledNotify(true);
           } else if (err instanceof UploadNetworkError && err.isTemporary) {
             networkRetries++;
             const waitMs = Math.min(30000, 2000 * Math.pow(2, networkRetries));
-            item.subStatus = "waiting_connection";
+            if (
+              err.isServerBusy ||
+              (err.status && err.status >= 500 && err.status <= 599) ||
+              /500|502|503|504|server|busy|gateway/i.test(lastChunkError)
+            ) {
+              item.subStatus = "server_busy";
+            } else {
+              item.subStatus = "waiting_connection";
+            }
             this.throttledNotify(true);
             await new Promise((r) => setTimeout(r, waitMs));
             item.subStatus = "uploading";
@@ -1302,8 +1374,8 @@ export class UploadManager {
       return;
     }
 
-    // 6. Extract media metadata & thumbnail
-    const mediaMeta = await processMediaFile(file);
+    // 6. Extract media metadata & thumbnail (awaited from early promise)
+    const mediaMeta = await mediaMetaPromise;
 
     // 7. Encrypt Manifest & Thumbnail
     item.status = "committing";
@@ -1331,7 +1403,7 @@ export class UploadManager {
       modifiedAt: file.lastModified
         ? new Date(file.lastModified).toISOString()
         : null,
-      verifiedAt: this.verifyAfterUpload ? null : new Date().toISOString(),
+      verifiedAt: null, // Requirement 2: Never set verifiedAt before read-back verification succeeds
       verifyMethod: null,
       width: mediaMeta.width,
       height: mediaMeta.height,
@@ -1370,49 +1442,131 @@ export class UploadManager {
       1 + 3 + (encryptedThumb.length > 0 ? 2 : 0) + confirmedChunks.length * 3;
     budgetGuard.record(1, commitWrites);
 
-    // 9. Read-Back Verification (Invariant I1 & Section 6.1)
-    if (this.verifyAfterUpload && totalChunks > 0) {
-      item.status = "verifying";
-      item.subStatus = "verifying";
-      item.progress = 99;
+    // 9. Read-Back Verification (Invariant I1: Pipelined asynchronously so next file can upload)
+    this.verifyReadbackAsync(
+      item,
+      jobRecord,
+      manifest,
+      fileKey,
+      manifestKey,
+      finalSha256,
+      totalChunks,
+      mediaMeta.thumbnailBytes,
+    ).catch((err) => {
+      // Invariant I1: Any verification failure must be shown and retried, never hidden
+      this.activeVerifications.delete(item.id);
+      item.status = "failed";
+      item.subStatus = undefined;
+      item.failedAt = Date.now();
+      item.error = formatPlainEnglishError(err);
+      item.technicalError = formatDetailedTechnicalError(err, item.retryCount);
       this.throttledNotify(true);
+    });
+  }
 
-      const readbackHasher = createIncrementalSha256();
+  private async verifyReadbackAsync(
+    item: UploadQueueItem,
+    jobRecord: UploadJobRecord,
+    manifest: ItemManifest,
+    fileKey: CryptoKey,
+    manifestKey: CryptoKey,
+    finalSha256: string,
+    totalChunks: number,
+    thumbnailBytes: Uint8Array,
+  ) {
+    this.activeVerifications.add(item.id);
+    item.status = "verifying";
+    item.subStatus = "verifying";
+    item.progress = 99;
+    this.throttledNotify(true);
 
-      for (let cIdx = 0; cIdx < confirmedChunks.length; cIdx++) {
-        const c = confirmedChunks[cIdx];
-        const downloadedBytes = await api.downloadChunk(c.fileId);
-        budgetGuard.recordRequest(1);
+    if (totalChunks > 0) {
+      let verifyAttempts = 0;
+      const maxVerifyAttempts = 3;
+      let lastErr: any = null;
 
-        const decryptedChunk = await decryptChunk(
-          fileKey,
-          hexToBytes(jobRecord.fileIdHex),
-          c.idx,
-          totalChunks,
-          downloadedBytes,
-        );
+      while (verifyAttempts < maxVerifyAttempts) {
+        verifyAttempts++;
+        try {
+          const readbackHasher = createIncrementalSha256();
 
-        readbackHasher.update(decryptedChunk);
+          for (let cIdx = 0; cIdx < jobRecord.confirmedChunks.length; cIdx++) {
+            const c = jobRecord.confirmedChunks[cIdx];
+            const downloadedBytes = await api.downloadChunk(c.fileId);
+            budgetGuard.recordRequest(1);
+
+            let decryptedChunk: Uint8Array;
+            try {
+              decryptedChunk = await decryptChunk(
+                fileKey,
+                hexToBytes(jobRecord.fileIdHex),
+                c.idx,
+                totalChunks,
+                downloadedBytes,
+              );
+            } catch (decErr: any) {
+              throw new Error(
+                `Read-back mismatch on chunk ${c.idx} - expected valid chunk, got corrupt payload (${decErr?.message || "integrity check failed"})`,
+              );
+            }
+
+            readbackHasher.update(decryptedChunk);
+          }
+
+          const readbackSha256 = readbackHasher.digestHex();
+          if (readbackSha256 !== finalSha256) {
+            throw new Error(
+              `Read-back mismatch on chunk 0 - expected ${finalSha256.slice(0, 8)}... got ${readbackSha256.slice(0, 8)}...`,
+            );
+          }
+
+          // Update manifest with verifiedAt (rev bump 1 -> 2)
+          manifest.verifiedAt = new Date().toISOString();
+          manifest.verifyMethod = "readback";
+
+          const updatedEncryptedManifest = await encryptManifest(
+            manifestKey,
+            hexToBytes(jobRecord.itemId),
+            2,
+            manifest,
+          );
+
+          await api.updateItem(
+            jobRecord.itemId,
+            bytesToHex(updatedEncryptedManifest),
+            1,
+          );
+          budgetGuard.record(1, 2);
+          lastErr = null;
+          break;
+        } catch (err: any) {
+          lastErr = err;
+          // If mismatch or non-retryable error, fail immediately
+          if (
+            String(err?.message || "").includes("Verification mismatch") ||
+            String(err?.message || "").includes("Read-back mismatch")
+          ) {
+            break;
+          }
+          if (verifyAttempts < maxVerifyAttempts) {
+            await new Promise((r) => setTimeout(r, 2000 * verifyAttempts));
+          }
+        }
       }
 
-      const readbackSha256 = readbackHasher.digestHex();
-      if (readbackSha256 !== finalSha256) {
-        throw new Error(
-          `Verification mismatch: readback SHA-256 (${readbackSha256}) did not match source (${finalSha256})`,
-        );
+      if (lastErr) {
+        throw lastErr;
       }
-
-      // Update manifest with verifiedAt (rev bump 1 -> 2)
+    } else {
+      // 0-byte file: verified without chunks
       manifest.verifiedAt = new Date().toISOString();
       manifest.verifyMethod = "readback";
-
       const updatedEncryptedManifest = await encryptManifest(
         manifestKey,
         hexToBytes(jobRecord.itemId),
         2,
         manifest,
       );
-
       await api.updateItem(
         jobRecord.itemId,
         bytesToHex(updatedEncryptedManifest),
@@ -1426,14 +1580,15 @@ export class UploadManager {
     await idb.deleteFileHandle(jobRecord.id).catch(() => {});
 
     // Cache thumbnail locally
-    await idb.setCachedThumb(jobRecord.itemId, mediaMeta.thumbnailBytes);
+    await idb.setCachedThumb(jobRecord.itemId, thumbnailBytes);
 
     item.status = "verified";
     item.subStatus = "verified";
     item.progress = 100;
-    item.bytesUploaded = file.size;
-    item.verifiedAt = new Date().toISOString();
+    item.bytesUploaded = item.size;
+    item.verifiedAt = manifest.verifiedAt || undefined;
     this.existingHashes.add(finalSha256);
+    this.activeVerifications.delete(item.id);
     this.throttledNotify(true);
 
     if (this.onItemCommittedCallback) {

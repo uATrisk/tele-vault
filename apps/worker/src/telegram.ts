@@ -1,10 +1,21 @@
 import { Env } from "./types";
 
 export class AdaptiveTelegramRateLimiter {
-  private intervalMs: number = 1000; // Starts at ~1 msg/sec (Telegram channel baseline)
-  private minIntervalMs: number = 200; // Allows up to 5 msgs/sec when healthy
-  private maxIntervalMs: number = 10000; // Capped backoff
+  private intervalMs: number;
+  private minIntervalMs: number;
+  private maxIntervalMs: number;
+  private consecutiveSuccesses: number = 0;
   private lastDispatchTime: number = 0;
+
+  constructor(
+    intervalMs: number = 3000,
+    minIntervalMs: number = 2600,
+    maxIntervalMs: number = 60000,
+  ) {
+    this.intervalMs = intervalMs;
+    this.minIntervalMs = minIntervalMs;
+    this.maxIntervalMs = maxIntervalMs;
+  }
 
   public getIntervalMs(): number {
     return this.intervalMs;
@@ -28,12 +39,16 @@ export class AdaptiveTelegramRateLimiter {
   }
 
   public recordSuccess() {
-    // Additive increase in throughput while healthy: reduce interval by 50ms
-    this.intervalMs = Math.max(this.minIntervalMs, this.intervalMs - 50);
+    this.consecutiveSuccesses++;
+    if (this.consecutiveSuccesses >= 25) {
+      // Safe pacing: speed up by 50 ms only after 25 consecutive successes without 429
+      this.intervalMs = Math.max(this.minIntervalMs, this.intervalMs - 50);
+      this.consecutiveSuccesses = 0;
+    }
   }
 
   public recordRateLimit(retryAfterSec = 2) {
-    // Multiplicative decrease / backoff honoring full retry_after without artificial 10s ceiling
+    this.consecutiveSuccesses = 0;
     const backoffMs = retryAfterSec * 1000;
     this.intervalMs = Math.min(
       this.maxIntervalMs,
@@ -43,7 +58,8 @@ export class AdaptiveTelegramRateLimiter {
   }
 }
 
-export const globalTelegramRateLimiter = new AdaptiveTelegramRateLimiter();
+// Steady safe channel pacing: starts at ~1 msg / 3s, floor at 2.6s (safe for Telegram's ~20 msg/min channel limit)
+export const globalTelegramRateLimiter = new AdaptiveTelegramRateLimiter(3000, 2600, 60000);
 
 export class TelegramRateLimitError extends Error {
   public retryAfter: number;
@@ -68,6 +84,14 @@ export class TelegramClient {
     // Honor TELEGRAM_API_BASE ONLY when ENVIRONMENT=dev
     if (env.ENVIRONMENT === "dev" && env.TELEGRAM_API_BASE) {
       this.baseUrl = env.TELEGRAM_API_BASE.replace(/\/+$/, "");
+      if (
+        rateLimiter === globalTelegramRateLimiter &&
+        (process.env.NODE_ENV === "test" ||
+          env.TELEGRAM_API_BASE.includes("127.0.0.1") ||
+          env.TELEGRAM_API_BASE.includes("localhost"))
+      ) {
+        this.rateLimiter = new AdaptiveTelegramRateLimiter(0, 0, 1000);
+      }
     } else {
       this.baseUrl = "https://api.telegram.org";
     }

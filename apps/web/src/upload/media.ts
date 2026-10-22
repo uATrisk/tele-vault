@@ -46,10 +46,10 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
       thumbnailBytes = videoResult.thumbnailBytes;
       thumbHash = videoResult.thumbHash;
     } catch {
-      thumbnailBytes = generatePlaceholderThumb(file.name);
+      thumbnailBytes = generatePlaceholderThumb(file.name, true);
     }
   } else {
-    thumbnailBytes = generatePlaceholderThumb(file.name);
+    thumbnailBytes = generatePlaceholderThumb(file.name, false);
   }
 
   return {
@@ -88,19 +88,27 @@ function processVideoFrame(file: File): Promise<{
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
-    video.preload = "metadata";
+    video.preload = "auto";
     video.muted = true;
     video.playsInline = true;
+
+    // Timeout safety: if video metadata never loads within 8s, reject and use placeholder
+    const timeout = setTimeout(() => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Video frame processing timeout"));
+    }, 8000);
 
     video.onloadedmetadata = () => {
       const width = video.videoWidth;
       const height = video.videoHeight;
       const durationMs = Math.round((video.duration || 0) * 1000);
 
-      video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
+      // Seek to ~10% of duration (max 3s, min 0.1s) instead of 0.5s to bypass black intro frames
+      const seekTime = Math.min(3.0, Math.max(0.1, (video.duration || 1) * 0.1));
 
-      video.onseeked = async () => {
+      const captureFrame = async () => {
         try {
+          clearTimeout(timeout);
           const res = await renderThumbnailCanvas(video, width, height);
           URL.revokeObjectURL(url);
           resolve({
@@ -111,13 +119,29 @@ function processVideoFrame(file: File): Promise<{
             thumbHash: res.thumbHash,
           });
         } catch (err) {
+          clearTimeout(timeout);
           URL.revokeObjectURL(url);
           reject(err);
         }
       };
+
+      const hasRvfc = typeof (video as any).requestVideoFrameCallback === "function";
+      if (hasRvfc) {
+        // Chromium / modern WebKit: ensure decoded video frame is rendered before canvas capture
+        (video as any).requestVideoFrameCallback(() => {
+          captureFrame();
+        });
+        video.currentTime = seekTime;
+      } else {
+        video.onseeked = () => {
+          captureFrame();
+        };
+        video.currentTime = seekTime;
+      }
     };
 
     video.onerror = () => {
+      clearTimeout(timeout);
       URL.revokeObjectURL(url);
       reject(new Error("Video metadata decode error"));
     };
@@ -213,23 +237,58 @@ async function renderThumbnailCanvas(
   return { thumbnailBytes: new Uint8Array(buf), thumbHash };
 }
 
-function generatePlaceholderThumb(fileName: string): Uint8Array {
+function generatePlaceholderThumb(fileName: string, isVideo = false): Uint8Array {
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
-  canvas.height = 160;
+  canvas.width = 320;
+  canvas.height = 240;
   const ctx = canvas.getContext("2d");
   if (!ctx) return new Uint8Array(0);
 
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(0, 0, 160, 160);
+  if (isVideo) {
+    // Rich indigo-violet gradient for video files rather than solid black box
+    const grad = ctx.createLinearGradient(0, 0, 320, 240);
+    grad.addColorStop(0, "#1e1b4b");
+    grad.addColorStop(1, "#312e81");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 320, 240);
 
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "bold 14px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
+    // Centered translucent circle
+    ctx.beginPath();
+    ctx.arc(160, 105, 30, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-  const ext = fileName.split(".").pop()?.toUpperCase() || "FILE";
-  ctx.fillText(ext.substring(0, 5), 80, 80);
+    // Centered white play triangle
+    ctx.beginPath();
+    ctx.moveTo(153, 93);
+    ctx.lineTo(173, 105);
+    ctx.lineTo(153, 117);
+    ctx.closePath();
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+
+    // Clean video badge
+    const ext = fileName.split(".").pop()?.toUpperCase() || "VIDEO";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.font = "bold 13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`VIDEO • ${ext}`, 160, 160);
+  } else {
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(0, 0, 320, 240);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 16px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const ext = fileName.split(".").pop()?.toUpperCase() || "FILE";
+    ctx.fillText(ext.substring(0, 6), 160, 120);
+  }
 
   // Return minimal data URL converted to bytes
   const dataUrl = canvas.toDataURL("image/jpeg", 0.6);

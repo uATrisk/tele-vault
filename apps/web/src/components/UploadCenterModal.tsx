@@ -58,9 +58,16 @@ export function getPlainStageText(item: UploadQueueItem): string {
   if (item.status === "verified" || item.status === "done") return "Verified";
   if (item.subStatus === "budget_paused")
     return "Waiting (Daily limit reset at 5:30 AM)";
-  if (item.status === "paused") return "Paused";
-  if (item.subStatus === "rate_limited") return "Telegram cooling down…";
+
+  if (item.subStatus === "rate_limited") {
+    const sec = item.cooldownEndsAt
+      ? Math.max(1, Math.ceil((item.cooldownEndsAt - Date.now()) / 1000))
+      : 5;
+    return `Telegram cooling down — resuming in ${sec}s`;
+  }
+  if (item.subStatus === "server_busy") return "Server busy — retrying";
   if (item.subStatus === "waiting_connection") return "Waiting for connection…";
+  if (item.status === "paused") return "Paused";
 
   if (item.subStatus === "hashing" || item.status === "hashing")
     return "Preparing";
@@ -68,9 +75,9 @@ export function getPlainStageText(item: UploadQueueItem): string {
   if (item.subStatus === "uploading" || item.status === "uploading") {
     return `Uploading (${item.progress}%)`;
   }
-  if (item.subStatus === "committing") return "Saving";
+  if (item.subStatus === "committing") return "Saving to Telegram…";
   if (item.subStatus === "verifying" || item.status === "verifying")
-    return "Checking upload…";
+    return "Verifying…";
 
   if (item.status === "queued") return "Waiting";
   if (item.status === "skipped") return "Skipped";
@@ -117,24 +124,27 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
   const [confirmCancelAll, setConfirmCancelAll] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState(uploadManager.cleanupNotice);
-  const [uploadMode, setUploadMode] = useState<"fast" | "normal">(() =>
-    uploadManager.getUploadMode(),
-  );
 
-  const handleModeChange = (mode: "fast" | "normal") => {
-    setUploadMode(mode);
-    uploadManager.setUploadMode(mode);
-  };
+  // Real-time tick for live countdowns (e.g. Telegram cooling down)
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const hasRateLimited = queue.some(
+      (i) => i.subStatus === "rate_limited" || Boolean(i.cooldownEndsAt),
+    );
+    if (!hasRateLimited) return;
+    const interval = setInterval(() => {
+      setTick((t) => t + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [queue]);
 
   useEffect(() => {
     setQueue(uploadManager.getQueue());
     setCleanupNotice(uploadManager.cleanupNotice);
-    setUploadMode(uploadManager.getUploadMode());
 
     const unsubsUpload = uploadManager.subscribe((items) => {
       setQueue([...items]);
       setCleanupNotice(uploadManager.cleanupNotice);
-      setUploadMode(uploadManager.getUploadMode());
     });
     const unsubsBudget = budgetGuard.subscribe((b) => {
       setBudget(b);
@@ -231,13 +241,37 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     return list;
   }, [queue, activeTab, searchQuery, uploadingItems, waitingItems, failedItems, verifiedItems, skippedItems, cancelledItems]);
 
-  // Summary line text (Fix 8a & Fix 8c: Accurate counts without false completion)
+  const totalBytes = useMemo(
+    () => queue.reduce((acc, i) => acc + (i.size || 0), 0),
+    [queue],
+  );
+  const totalBytesUploaded = useMemo(
+    () => queue.reduce((acc, i) => acc + (i.bytesUploaded || 0), 0),
+    [queue],
+  );
+  const remainingChunksCount = useMemo(() => {
+    return queue
+      .filter((i) => i.status !== "verified" && i.status !== "skipped" && i.status !== "ignored")
+      .reduce((acc, i) => acc + Math.max(1, (i.totalChunks || 1) - (i.uploadedChunks || 0)), 0);
+  }, [queue]);
+
+  // Summary line text (Requirement 12: Total progress in files and MB, total speed, honest ETA including Telegram pacing)
   const summaryLine = useMemo(() => {
     if (queue.length === 0) return "No uploads in queue";
 
     const parts: string[] = [];
-    if (uploadingItems.length > 0) {
-      parts.push(`Uploading ${uploadingItems.length} of ${queue.length}`);
+    const isOngoing = uploadingItems.length > 0 || waitingItems.length > 0;
+
+    if (isOngoing) {
+      if (uploadingItems.length > 0) {
+        parts.push(
+          `Uploading ${uploadingItems.length} of ${queue.length} (${formatBytes(totalBytesUploaded)} of ${formatBytes(totalBytes)})`,
+        );
+      } else {
+        parts.push(
+          `${waitingItems.length} waiting of ${queue.length} (${formatBytes(totalBytesUploaded)} of ${formatBytes(totalBytes)})`,
+        );
+      }
       if (verifiedItems.length > 0) {
         parts.push(`${verifiedItems.length} verified`);
       }
@@ -247,16 +281,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
       if (currentSpeed > 0) {
         parts.push(formatSpeed(currentSpeed));
       }
-      if (activeEta && activeEta > 0) {
-        parts.push(`about ${formatEta(activeEta)} left`);
-      }
-    } else if (waitingItems.length > 0) {
-      parts.push(`${waitingItems.length} waiting`);
-      if (verifiedItems.length > 0) {
-        parts.push(`${verifiedItems.length} verified`);
-      }
-      if (failedItems.length > 0) {
-        parts.push(`${failedItems.length} failed`);
+
+      // Honest ETA including Telegram 3.0s per-chunk pacing floor
+      const minPacingSeconds = remainingChunksCount * 3;
+      const bytesEta = currentSpeed > 0 ? (totalBytes - totalBytesUploaded) / currentSpeed : 0;
+      const honestEta = Math.round(Math.max(bytesEta, minPacingSeconds));
+      if (honestEta > 0) {
+        parts.push(`about ${formatEta(honestEta)} left`);
       }
     } else if (failedItems.length > 0) {
       parts.push(`${verifiedItems.length} verified, ${failedItems.length} failed`);
@@ -265,7 +296,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         `${verifiedItems.length} verified, ${cancelledItems.length} cancelled`,
       );
     } else {
-      parts.push(`All ${queue.length} completed`);
+      parts.push(`All ${queue.length} files verified (${formatBytes(totalBytes)})`);
     }
 
     return parts.join(" • ");
@@ -276,8 +307,10 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
     failedItems.length,
     waitingItems.length,
     cancelledItems.length,
+    totalBytes,
+    totalBytesUploaded,
+    remainingChunksCount,
     currentSpeed,
-    activeEta,
   ]);
 
   // Export report as CSV or JSON
@@ -355,38 +388,9 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 <span className="text-sm font-semibold tracking-tight text-text-primary">
                   Upload Center
                 </span>
-                {/* Upload Mode Pill Switch */}
-                <div
-                  className="inline-flex rounded-full bg-surface-secondary/80 p-0.5 border border-divider/40 text-[10px]"
-                  title={
-                    uploadMode === "fast"
-                      ? "Super Fast Mode: Pipelined streaming with TLS 1.3 verification (~6–10 MB/s)"
-                      : "Normal Mode: Strict read-back verification after every chunk (~2–4 MB/s)"
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleModeChange("fast")}
-                    className={`px-2 py-0.5 rounded-full font-medium transition-all cursor-pointer ${
-                      uploadMode === "fast"
-                        ? "bg-accent text-white dark:text-[#001D35] shadow-xs"
-                        : "text-text-secondary hover:text-text-primary"
-                    }`}
-                  >
-                    ⚡ Super Fast
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleModeChange("normal")}
-                    className={`px-2 py-0.5 rounded-full font-medium transition-all cursor-pointer ${
-                      uploadMode === "normal"
-                        ? "bg-accent text-white dark:text-[#001D35] shadow-xs"
-                        : "text-text-secondary hover:text-text-primary"
-                    }`}
-                  >
-                    🛡️ Normal
-                  </button>
-                </div>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
+                  <Icon name="verified" size={11} /> Verified Safe
+                </span>
               </div>
               <div className="text-[11px] text-text-secondary truncate max-w-[320px]">
                 {summaryLine}
@@ -800,11 +804,15 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                           className={`font-medium truncate ${
                             isFailed
                               ? "text-red-600 dark:text-red-400"
+                              : item.status === "skipped" || item.status === "ignored"
+                              ? "text-amber-600 dark:text-amber-400"
                               : "text-text-secondary"
                           }`}
                         >
                           {isFailed
                             ? item.error || "Upload failed"
+                            : item.status === "skipped" || item.status === "ignored"
+                            ? item.ignoredReason || (item.isDuplicate ? "Already in vault" : "Skipped")
                             : getPlainStageText(item)}
                         </span>
 

@@ -9,6 +9,8 @@ import {
   encryptThumbnail,
   hexToBytes,
   bytesToHex,
+  createIncrementalSha256,
+  encryptManifest,
 } from "@televault/crypto";
 import { api, ApiStatsResponse, ApiDoctorResponse } from "../api";
 import { idb } from "../db";
@@ -556,6 +558,118 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, [allItems]);
 
+  // Requirement 3: Re-check unverified files state and handler
+  const unverifiedItems = React.useMemo(() => {
+    return (allItems || []).filter(
+      (item) => item.kind === "file" && (!item.verifiedAt || item.verifyMethod !== "readback"),
+    );
+  }, [allItems]);
+
+  const [rechecking, setRechecking] = useState(false);
+  const [recheckProgress, setRecheckProgress] = useState<{
+    current: number;
+    total: number;
+    currentName: string;
+  } | null>(null);
+  const [recheckResult, setRecheckResult] = useState<{
+    verified: number;
+    failed: number;
+    errors: Array<{ name: string; error: string }>;
+  } | null>(null);
+
+  const handleRecheckUnverified = async () => {
+    if (!masterKey || unverifiedItems.length === 0) return;
+    setRechecking(true);
+    setRecheckResult(null);
+
+    let verifiedCount = 0;
+    let failedCount = 0;
+    const errors: Array<{ name: string; error: string }> = [];
+
+    try {
+      const manifestKey = await deriveSubkey(masterKey, "manifest");
+
+      for (let idx = 0; idx < unverifiedItems.length; idx++) {
+        const item = unverifiedItems[idx];
+        setRecheckProgress({
+          current: idx + 1,
+          total: unverifiedItems.length,
+          currentName: item.name,
+        });
+
+        try {
+          if (!item.chunks || item.chunks.length === 0) {
+            throw new Error("No chunks found in file record");
+          }
+
+          const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+          const hasher = createIncrementalSha256();
+
+          for (let cIdx = 0; cIdx < item.chunks.length; cIdx++) {
+            const c = item.chunks[cIdx];
+            const downloadedBytes = await api.downloadChunk(c.fileId);
+            const decryptedChunk = await decryptChunk(
+              fileKey,
+              hexToBytes(item.id),
+              cIdx,
+              item.chunks.length,
+              downloadedBytes,
+            );
+            hasher.update(decryptedChunk);
+          }
+
+          const readbackSha256 = hasher.digestHex();
+          if (readbackSha256 !== item.sha256) {
+            throw new Error(
+              `SHA-256 mismatch: readback (${readbackSha256.slice(0, 8)}...) did not match source (${item.sha256.slice(0, 8)}...)`,
+            );
+          }
+
+          // Mark verified with readback method (never changes or deletes file data)
+          const updatedManifest: ItemManifest = {
+            ...item,
+            verifiedAt: new Date().toISOString(),
+            verifyMethod: "readback",
+          };
+
+          const currentRev = 1;
+          const encManifest = await encryptManifest(
+            manifestKey,
+            hexToBytes(item.id),
+            currentRev + 1,
+            updatedManifest,
+          );
+
+          await api.updateItem(
+            item.id,
+            bytesToHex(encManifest),
+            currentRev,
+          );
+
+          verifiedCount++;
+        } catch (err: any) {
+          failedCount++;
+          errors.push({
+            name: item.name,
+            error: err.message || "Failed to download or verify chunk",
+          });
+        }
+      }
+
+      setRecheckResult({
+        verified: verifiedCount,
+        failed: failedCount,
+        errors,
+      });
+      onVaultUpdated(header);
+    } catch (err: any) {
+      toast.error(`Re-check failed: ${err.message || String(err)}`);
+    } finally {
+      setRechecking(false);
+      setRecheckProgress(null);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -716,6 +830,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* ========================================================= */}
+          {/* 2b. FILE VERIFICATION & INTEGRITY (RE-CHECK UNVERIFIED)   */}
+          {/* ========================================================= */}
+          <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-semibold text-text-primary">
+                    File verification
+                  </h3>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
+                    <Icon name="verified" size={11} /> Read-back SHA-256
+                  </span>
+                </div>
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  Every file is verified byte-identical by downloading from Telegram and checking SHA-256.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={rechecking || unverifiedItems.length === 0}
+                onClick={handleRecheckUnverified}
+                className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium"
+              >
+                {rechecking
+                  ? "Re-checking..."
+                  : unverifiedItems.length > 0
+                  ? `Re-check unverified files (${unverifiedItems.length})`
+                  : "All files verified"}
+              </Button>
+            </div>
+
+            {/* Status Info */}
+            <div className="text-xs">
+              {unverifiedItems.length === 0 && !recheckResult ? (
+                <div className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                  <Icon name="check_circle" size={15} />
+                  <span>All files in vault are verified with read-back verification.</span>
+                </div>
+              ) : (
+                <div className="text-text-secondary text-xs">
+                  {unverifiedItems.length > 0
+                    ? `${unverifiedItems.length} file${unverifiedItems.length === 1 ? "" : "s"} found without confirmed read-back verification.`
+                    : "No unverified files found."}
+                </div>
+              )}
+            </div>
+
+            {/* Live Progress Bar during Re-check */}
+            {rechecking && recheckProgress && (
+              <div className="space-y-1.5 p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs">
+                <div className="flex justify-between text-[11px] font-medium text-text-primary">
+                  <span className="truncate max-w-[280px]">
+                    Re-checking {recheckProgress.current} of {recheckProgress.total}: {recheckProgress.currentName}
+                  </span>
+                  <span>
+                    {Math.round((recheckProgress.current / Math.max(1, recheckProgress.total)) * 100)}%
+                  </span>
+                </div>
+                <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className="bg-accent h-1.5 transition-all duration-200"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (recheckProgress.current / Math.max(1, recheckProgress.total)) * 100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Final Summary Card */}
+            {recheckResult && (
+              <div className="p-3.5 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-2 animate-in fade-in">
+                <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                  <Icon name="check_circle" size={15} />
+                  <span>
+                    Re-check complete: {recheckResult.verified} verified, {recheckResult.failed} failed.
+                  </span>
+                </div>
+                {recheckResult.errors.length > 0 && (
+                  <div className="text-red-600 dark:text-red-400 text-[11px] space-y-1 pt-1">
+                    <div className="font-medium">Failed files:</div>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {recheckResult.errors.map((e, i) => (
+                        <li key={i}>
+                          <span className="font-semibold">{e.name}</span>: {e.error}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* ========================================================= */}
