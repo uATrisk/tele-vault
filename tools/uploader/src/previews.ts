@@ -57,46 +57,145 @@ export class PreviewGenerator {
   }
 
   /**
-   * Generates a 720p H.264+AAC faststart SDR BT.709 video preview using avconvert (or ffmpeg).
+   * Generates a 360p H.264+AAC faststart SDR BT.709 video preview.
+   * Targets 10-15 MB, hard cap 20 MB (20,971,520 bytes).
+   * For very long videos, lowers bitrate or generates a sampled summary from evenly spaced short clips.
    */
   public generateVideoPreviewFile(
     srcPath: string,
     outPath: string,
-  ): { generator: string; width: number; height: number; durationMs?: number } {
-    let converted = false;
-    let generator = "avconvert-Preset1280x720";
+  ): {
+    generator: string;
+    width: number;
+    height: number;
+    durationMs?: number;
+    isSampled?: boolean;
+  } {
+    const HARD_CAP_BYTES = 20 * 1024 * 1024; // 20 MB
+    let durationSec = 60;
+    try {
+      const probeDur = execCmd(
+        `ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 "${srcPath}"`,
+      ).trim();
+      const parsedDur = parseFloat(probeDur);
+      if (!isNaN(parsedDur) && parsedDur > 0) durationSec = parsedDur;
+    } catch {}
 
-    // 1. Try Apple hardware avconvert
-    if (fs.existsSync("/usr/bin/avconvert")) {
+    const isLongVideo = durationSec > 600; // >10 min
+    let isSampled = false;
+    let generator = "ffmpeg-360p";
+
+    const generateContinuous = (targetVBitrate: number) => {
+      let vcodec = "h264_videotoolbox";
       try {
         execCmd(
-          `/usr/bin/avconvert -s "${srcPath}" -p Preset1280x720 -o "${outPath}" --replace`,
+          `ffmpeg -y -i "${srcPath}" ` +
+            `-vf "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
+            `-c:v ${vcodec} -b:v ${targetVBitrate} -pix_fmt yuv420p ` +
+            `-color_primaries bt709 -color_trc bt709 -colorspace bt709 ` +
+            `-c:a aac -b:a 64k -ac 2 -ar 44100 ` +
+            `-movflags +faststart ` +
+            `"${outPath}"`,
         );
-        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
-          converted = true;
-        }
       } catch {
-        // Fall back to ffmpeg
+        // Fallback to libx264 if VideoToolbox is unavailable
+        vcodec = "libx264";
+        execCmd(
+          `ffmpeg -y -i "${srcPath}" ` +
+            `-vf "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
+            `-c:v ${vcodec} -preset veryfast -b:v ${targetVBitrate} -pix_fmt yuv420p ` +
+            `-color_primaries bt709 -color_trc bt709 -colorspace bt709 ` +
+            `-c:a aac -b:a 64k -ac 2 -ar 44100 ` +
+            `-movflags +faststart ` +
+            `"${outPath}"`,
+        );
+      }
+      generator = `ffmpeg-360p-${vcodec}`;
+    };
+
+    const generateSampledSummary = () => {
+      isSampled = true;
+      generator = "ffmpeg-sampled-summary";
+      const tmpDir = path.join(os.tmpdir(), `tv-sample-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      fs.mkdirSync(tmpDir, { recursive: true });
+
+      try {
+        const numClips = 6;
+        const clipDur = 5;
+        const clipStarts = [
+          0,
+          Math.floor(0.2 * durationSec),
+          Math.floor(0.4 * durationSec),
+          Math.floor(0.6 * durationSec),
+          Math.floor(0.8 * durationSec),
+          Math.max(0, Math.floor(durationSec - clipDur)),
+        ];
+
+        const clipPaths: string[] = [];
+        for (let idx = 0; idx < clipStarts.length; idx++) {
+          const s = clipStarts[idx];
+          const clipFile = path.join(tmpDir, `clip_${idx}.mp4`);
+          execCmd(
+            `ffmpeg -y -ss ${s} -t ${clipDur} -i "${srcPath}" ` +
+              `-vf "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
+              `-c:v libx264 -preset veryfast -b:v 500k -pix_fmt yuv420p ` +
+              `-c:a aac -b:a 64k -ac 2 -ar 44100 ` +
+              `"${clipFile}"`,
+          );
+          if (fs.existsSync(clipFile) && fs.statSync(clipFile).size > 0) {
+            clipPaths.push(clipFile);
+          }
+        }
+
+        if (clipPaths.length === 0) {
+          throw new Error("Failed to produce sampled summary clips");
+        }
+
+        const concatList = path.join(tmpDir, "concat.txt");
+        fs.writeFileSync(
+          concatList,
+          clipPaths.map((cp) => `file '${cp}'`).join("\n"),
+        );
+
+        execCmd(
+          `ffmpeg -y -f concat -safe 0 -i "${concatList}" -c copy -movflags +faststart "${outPath}"`,
+        );
+      } finally {
+        try {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        } catch {}
+      }
+    };
+
+    // Calculate target bitrate for 12 MB target
+    const targetBits = 12 * 8 * 1024 * 1024;
+    const audioBits = 64_000 * durationSec;
+    const calculatedVideoBitrate = Math.floor((targetBits - audioBits) / durationSec);
+
+    if (isLongVideo || calculatedVideoBitrate < 150_000) {
+      generateSampledSummary();
+    } else {
+      const targetVBitrate = Math.max(150_000, Math.min(800_000, calculatedVideoBitrate));
+      generateContinuous(targetVBitrate);
+
+      // Verify file size fits under the 20 MB cap
+      if (fs.existsSync(outPath) && fs.statSync(outPath).size > HARD_CAP_BYTES) {
+        // Fallback to sampled summary if continuous exceeded 20 MB
+        generateSampledSummary();
       }
     }
 
-    // 2. Fallback to ffmpeg with VideoToolbox + BT.709 tone mapping
-    if (!converted) {
-      generator = "ffmpeg-videotoolbox";
-      execCmd(
-        `ffmpeg -y -i "${srcPath}" ` +
-          `-vf "scale='if(gt(a,1),-2,min(iw,720))':'if(gt(a,1),min(ih,720),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
-          `-c:v h264_videotoolbox -b:v 2000k -pix_fmt yuv420p ` +
-          `-color_primaries bt709 -color_trc bt709 -colorspace bt709 ` +
-          `-c:a aac -b:a 128k -ac 2 -ar 44100 ` +
-          `-movflags +faststart ` +
-          `"${outPath}"`,
-      );
+    if (!fs.existsSync(outPath) || fs.statSync(outPath).size === 0) {
+      throw new Error("Video preview conversion yielded empty file");
     }
 
-    // Query dimensions with ffprobe or sips
-    let width = 1280;
-    let height = 720;
+    if (fs.statSync(outPath).size > HARD_CAP_BYTES) {
+      throw new Error(`Video preview exceeded 20 MB hard cap (${fs.statSync(outPath).size} bytes)`);
+    }
+
+    // Query dimensions with ffprobe
+    let width = 640;
+    let height = 360;
     let durationMs: number | undefined;
 
     try {
@@ -114,7 +213,7 @@ export class PreviewGenerator {
       }
     } catch {}
 
-    return { generator, width, height, durationMs };
+    return { generator, width, height, durationMs, isSampled };
   }
 
   /**
@@ -189,7 +288,7 @@ export class PreviewGenerator {
     try {
       onProgress?.(
         isVid
-          ? "Generating 720p SDR video preview..."
+          ? "Generating 360p SDR video preview..."
           : "Generating JPEG preview...",
       );
       let meta: {
@@ -197,6 +296,7 @@ export class PreviewGenerator {
         width: number;
         height: number;
         durationMs?: number;
+        isSampled?: boolean;
       };
 
       if (isVid) {
@@ -300,6 +400,7 @@ export class PreviewGenerator {
         generator: meta.generator,
         version: 1,
         generatedAt: new Date().toISOString(),
+        isSampled: meta.isSampled || false,
       };
 
       return {

@@ -36,6 +36,7 @@ export interface PreviewInfo {
   generator: string;
   version: number;
   generatedAt: string;
+  isSampled?: boolean;
 }
 
 export type ItemKind = "file" | "folder";

@@ -11,6 +11,7 @@ import {
   decryptManifest,
   encryptThumbnail,
   ItemManifest,
+  PreviewInfo,
   randomBytes,
   bytesToHex,
   hexToBytes,
@@ -217,6 +218,11 @@ export class UploadManager {
       setupBeforeUnloadGuard(() => this.hasActiveUploads());
       requestPersistentStorage().catch(() => {});
       webLockCoordinator.start();
+      webLockCoordinator.subscribe((isLeader) => {
+        if (isLeader) {
+          this.processQueue();
+        }
+      });
 
       window.addEventListener("online", () => {
         this.isOnline = true;
@@ -1377,11 +1383,92 @@ export class UploadManager {
     // 6. Extract media metadata & thumbnail (awaited from early promise)
     const mediaMeta = await mediaMetaPromise;
 
-    // 7. Encrypt Manifest & Thumbnail
+    // 7. Encrypt Manifest & Thumbnail (and upload preview if available)
     item.status = "committing";
     item.subStatus = "committing";
     item.progress = 98;
     this.throttledNotify(true);
+
+    let previewInfo: PreviewInfo | null = null;
+    const previewChunksForDb: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }> = [];
+
+    if (
+      mediaMeta.previewBytes &&
+      mediaMeta.previewBytes.byteLength > 0 &&
+      mediaMeta.previewBytes.byteLength <= 20 * 1024 * 1024
+    ) {
+      try {
+        const previewKey = await deriveSubkey(mk, `file/${fileIdHex}/preview`);
+        const pBytes = mediaMeta.previewBytes;
+        const pSha256 = sha256Sync(pBytes);
+        const pEnc = await encryptChunk(
+          previewKey,
+          hexToBytes(fileIdHex),
+          0,
+          1,
+          pBytes,
+        );
+
+        // Upload preview chunk to ${uploadId}_prev with idx 1000
+        const pUpRes = await api.uploadChunk(
+          `${jobRecord.id}_prev`,
+          1000,
+          pEnc,
+        );
+
+        // Read-back verify preview chunk
+        const pDown = await api.downloadChunk(pUpRes.fileId);
+        const pDec = await decryptChunk(
+          previewKey,
+          hexToBytes(fileIdHex),
+          0,
+          1,
+          pDown,
+        );
+        if (sha256Sync(pDec) === pSha256) {
+          previewInfo = {
+            kind: "video",
+            mime: mediaMeta.previewMime || "video/mp4",
+            width: mediaMeta.previewWidth || 640,
+            height: mediaMeta.previewHeight || 360,
+            durationMs: mediaMeta.previewDurationMs || undefined,
+            size: pBytes.byteLength,
+            sha256: pSha256,
+            chunks: [
+              {
+                messageId: pUpRes.messageId,
+                fileId: pUpRes.fileId,
+                size: pEnc.byteLength,
+              },
+            ],
+            generator: "browser-mediarecorder",
+            version: 1,
+            generatedAt: new Date().toISOString(),
+          };
+          previewChunksForDb.push({
+            idx: 1000,
+            messageId: pUpRes.messageId,
+            fileId: pUpRes.fileId,
+            size: pEnc.byteLength,
+          });
+          item.previewStatus = "ready";
+        }
+      } catch (prevErr) {
+        // A preview failure must NEVER block or fail the original upload or its Verified status
+        console.warn("[uploader] Browser preview generation skipped/failed:", prevErr);
+        previewInfo = null;
+        item.previewStatus = "missing";
+      }
+    } else {
+      if (file.type.startsWith("video/")) {
+        item.previewStatus = "missing";
+      }
+    }
 
     const manifest: ItemManifest = {
       v: 2,
@@ -1413,6 +1500,7 @@ export class UploadManager {
       trashed: false,
       albumIds: [],
       thumbHash: mediaMeta.thumbHash || null,
+      preview: previewInfo,
     };
 
     const encryptedManifest = await encryptManifest(
@@ -1433,13 +1521,16 @@ export class UploadManager {
       id: jobRecord.itemId,
       manifest: bytesToHex(encryptedManifest),
       thumb: bytesToHex(encryptedThumb),
-      chunks: confirmedChunks,
+      chunks: [...confirmedChunks, ...previewChunksForDb],
       sizeBytes: file.size,
       chunkCount: totalChunks,
       uploadId: jobRecord.id,
     });
     const commitWrites =
-      1 + 3 + (encryptedThumb.length > 0 ? 2 : 0) + confirmedChunks.length * 3;
+      1 +
+      3 +
+      (encryptedThumb.length > 0 ? 2 : 0) +
+      (confirmedChunks.length + previewChunksForDb.length) * 3;
     budgetGuard.record(1, commitWrites);
 
     // 9. Read-Back Verification (Invariant I1: Pipelined asynchronously so next file can upload)

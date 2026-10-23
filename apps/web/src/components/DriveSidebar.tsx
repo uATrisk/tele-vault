@@ -251,25 +251,27 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
       )}
 
       {/* 3. Mobile Floating Action Button (FAB) - Positioned comfortably above Bottom Bar */}
-      <button
-        type="button"
-        onClick={() => setIsMobileNewSheetOpen(true)}
-        aria-label="Create or upload"
-        className="fixed md:hidden bottom-20 right-4 z-40 w-14 h-14 rounded-2xl bg-white dark:bg-[#282A2C] text-text-primary shadow-fab hover:shadow-fab-hover active:scale-95 transition-all duration-150 flex items-center justify-center border border-divider/40 cursor-pointer"
-      >
-        <svg
-          className="w-6 h-6 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden="true"
+      {currentRoute !== "trash" && (
+        <button
+          type="button"
+          onClick={() => setIsMobileNewSheetOpen(true)}
+          aria-label="Create or upload"
+          className="fixed md:hidden bottom-20 right-4 z-40 w-14 h-14 rounded-2xl bg-white dark:bg-[#282A2C] text-text-primary shadow-fab hover:shadow-fab-hover active:scale-95 transition-all duration-150 flex items-center justify-center border border-divider/40 cursor-pointer"
         >
-          <path d="M10 5a2 2 0 0 1 4 0v6h-4V5z" fill="#EA4335" />
-          <path d="M19 10a2 2 0 0 1 0 4h-6v-4h6z" fill="#4285F4" />
-          <path d="M14 19a2 2 0 0 1-4 0v-6h4v6z" fill="#34A853" />
-          <path d="M5 14a2 2 0 0 1 0-4h6v4H5z" fill="#FBBC05" />
-          <path d="M10 10h4v4h-4z" fill="#4285F4" />
-        </svg>
-      </button>
+          <svg
+            className="w-6 h-6 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M10 5a2 2 0 0 1 4 0v6h-4V5z" fill="#EA4335" />
+            <path d="M19 10a2 2 0 0 1 0 4h-6v-4h6z" fill="#4285F4" />
+            <path d="M14 19a2 2 0 0 1-4 0v-6h4v6z" fill="#34A853" />
+            <path d="M5 14a2 2 0 0 1 0-4h6v4H5z" fill="#FBBC05" />
+            <path d="M10 10h4v4h-4z" fill="#4285F4" />
+          </svg>
+        </button>
+      )}
 
       {/* 4. Mobile Bottom Navigation Bar (Google Drive Mobile App Style) */}
       <nav

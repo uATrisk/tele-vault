@@ -72,7 +72,7 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
       trashed: false,
       albumIds: [],
       sha256:
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "5f53c0ff07ba5d9a330e68c95dabb1a9bc49e29f9ed53f6fa7c6d99abb000050",
       chunks: [
         { fileId: "tg_msg_1", messageId: 1, size: 2 },
         { fileId: "tg_msg_2", messageId: 2, size: 2 },
@@ -101,6 +101,48 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
     ]);
   });
 
+  it("throws error and rejects download if SHA-256 does not match manifest", async () => {
+    const mockAbortWritable = {
+      write: vi.fn(),
+      close: vi.fn(),
+      abort: vi.fn().mockResolvedValue(undefined),
+    };
+    const mockPicker = vi.fn().mockResolvedValue({
+      createWritable: async () => mockAbortWritable,
+    });
+
+    const item: ItemManifest = {
+      v: 2,
+      id: "aabbccddeeff00112233445566778899",
+      name: "tampered.mp4",
+      size: 4,
+      mime: "video/mp4",
+      chunkSize: 16777216,
+      uploadedAt: new Date(1000).toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      sha256: "corrupted_sha256_hash_that_should_never_match_chunks_digest",
+      chunks: [
+        { fileId: "tg_msg_1", messageId: 1, size: 2 },
+        { fileId: "tg_msg_2", messageId: 2, size: 2 },
+      ],
+    };
+
+    await expect(
+      downloadItemFile({
+        item,
+        masterKey: mockMasterKey,
+        saveFilePicker: mockPicker,
+      }),
+    ).rejects.toThrow(/SHA-256 verification failed on download/);
+
+    expect(mockAbortWritable.abort).toHaveBeenCalled();
+  });
+
   it("handles user cancellation in showSaveFilePicker gracefully", async () => {
     const mockAbortPicker = vi.fn().mockRejectedValue({
       name: "AbortError",
@@ -122,7 +164,7 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
       trashed: false,
       albumIds: [],
       sha256:
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "5f53c0ff07ba5d9a330e68c95dabb1a9bc49e29f9ed53f6fa7c6d99abb000050",
       chunks: [],
     };
 

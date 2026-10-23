@@ -488,7 +488,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       )}
 
       {/* 4. Main Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7 space-y-7">
+      <div className="flex-1 overflow-y-auto p-4 pb-28 sm:p-6 lg:p-7 space-y-7">
         {!hasContent ? (
           <DriveEmptyState
             type={getEmptyType()}

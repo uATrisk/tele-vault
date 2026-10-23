@@ -69,11 +69,13 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   }, [item.id, thumbKey, meta.previewable]);
 
   const isTrashed = !!(item.trashed || isTrashView);
+  const downloadLabel =
+    item.preview || meta.category === "video" ? "Download original" : "Download";
 
   const menuItems: MenuItemProps[] = isTrashed
     ? [
         { label: "Preview", icon: "image", onClick: onOpen },
-        { label: "Download", icon: "download", onClick: onDownload },
+        { label: downloadLabel, icon: "download", onClick: onDownload },
         { label: "Details", icon: "info", onClick: onOpenDetails },
         ...(onRestore
           ? [
@@ -99,7 +101,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       ]
     : [
         { label: "Preview", icon: "image", onClick: onOpen },
-        { label: "Download", icon: "download", onClick: onDownload },
+        { label: downloadLabel, icon: "download", onClick: onDownload },
         { label: "Rename", icon: "edit", shortcut: "F2", onClick: onRename },
         { label: "Move to", icon: "drive_file_move", onClick: onMoveTo },
         {

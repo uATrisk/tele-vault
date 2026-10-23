@@ -10,6 +10,7 @@ import {
   deriveSubkey,
   decryptChunk,
   hexToBytes,
+  sha256Sync,
 } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
@@ -64,19 +65,53 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
+  const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
 
-  const previewLabel = useMemo(() => {
+  // Cleanup all preloaded blob URLs when DrivePreview unmounts
+  useEffect(() => {
+    return () => {
+      preloadedBlobsRef.current.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      });
+      preloadedBlobsRef.current.clear();
+    };
+  }, []);
+
+  const previewBadgeText = useMemo(() => {
     if (!item.preview) return null;
     const p = item.preview;
-    const pTag = p.kind === "video" ? `${p.height || 720}p` : "JPEG";
-    const origSize = formatBytes(item.size);
-    const ext = (item.name.split(".").pop() || "").toUpperCase();
-    const codecOrHdr =
-      item.mime.includes("hevc") || ext === "MOV" ? "HEVC HDR" : ext;
-    return `Preview ${pTag} · Original ${origSize} ${codecOrHdr}`;
+    if (p.kind === "video") {
+      return p.isSampled ? "Sampled preview summary" : "Low-quality preview";
+    }
+    return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
+  }, [item.preview]);
+
+  const formattedDate = useMemo(() => {
+    const d = item.takenAt || item.uploadedAt || item.modifiedAt;
+    if (!d) return null;
+    try {
+      return new Date(d).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    } catch {
+      return null;
+    }
   }, [item]);
 
-  // Decrypt media chunks into blob (plays preview if available, otherwise original)
+  const formattedDuration = useMemo(() => {
+    const durMs = item.durationMs || item.preview?.durationMs;
+    if (!durMs) return null;
+    const totalSec = Math.floor(durMs / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  }, [item]);
+
+  // Decrypt media chunks into blob (plays preview if available; videos never auto-download original)
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
@@ -84,17 +119,97 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setZoom(1);
     setPan({ x: 0, y: 0 });
 
+    const triggerPreloadNext = () => {
+      if (currentIndex !== -1 && currentIndex < allItems.length - 1) {
+        const nextItem = allItems[currentIndex + 1];
+        if (
+          nextItem &&
+          nextItem.preview &&
+          nextItem.preview.chunks &&
+          nextItem.preview.chunks.length > 0 &&
+          !preloadedBlobsRef.current.has(nextItem.id)
+        ) {
+          (async () => {
+            try {
+              const fileKey = await deriveSubkey(
+                masterKey,
+                `file/${nextItem.id}/preview`,
+              );
+              const fileIdBytes = hexToBytes(nextItem.id);
+              const chunks = nextItem.preview!.chunks;
+              const decryptedChunks: Uint8Array[] = [];
+              let totalBytes = 0;
+
+              for (let idx = 0; idx < chunks.length; idx++) {
+                const c = chunks[idx];
+                const cipherBytes = await api.downloadChunk(c.fileId);
+                const plainBytes = await decryptChunk(
+                  fileKey,
+                  fileIdBytes,
+                  idx,
+                  chunks.length,
+                  cipherBytes,
+                );
+                decryptedChunks.push(plainBytes);
+                totalBytes += plainBytes.byteLength;
+              }
+
+              const fullBuffer = new Uint8Array(totalBytes);
+              let offset = 0;
+              for (const chunk of decryptedChunks) {
+                fullBuffer.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+
+              if (
+                nextItem.preview!.sha256 &&
+                sha256Sync(fullBuffer) !== nextItem.preview!.sha256
+              ) {
+                return;
+              }
+
+              const blob = new Blob([fullBuffer], {
+                type: nextItem.preview!.mime,
+              });
+              const u = URL.createObjectURL(blob);
+              preloadedBlobsRef.current.set(nextItem.id, u);
+            } catch {}
+          })();
+        }
+      }
+    };
+
     async function loadFullMedia() {
       if (!meta.previewable) {
         setIsLoading(false);
         return;
       }
 
-      try {
-        const isPreviewAvailable = Boolean(
-          item.preview && item.preview.chunks && item.preview.chunks.length > 0,
-        );
+      const isVid =
+        meta.category === "video" || item.mime.startsWith("video/");
+      const isPreviewAvailable = Boolean(
+        item.preview && item.preview.chunks && item.preview.chunks.length > 0,
+      );
 
+      // Invariant: Opening a video in the app plays the PREVIEW only.
+      // It must never download the full original just to play.
+      // If video has no preview yet, show "No preview yet" state.
+      if (isVid && !isPreviewAvailable) {
+        setIsLoading(false);
+        setMediaUrl(null);
+        return;
+      }
+
+      // Check preloaded cache first for instant playback
+      if (preloadedBlobsRef.current.has(item.id)) {
+        objectUrl = preloadedBlobsRef.current.get(item.id)!;
+        setMediaUrl(objectUrl);
+        setIsLoading(false);
+        triggerPreloadNext();
+        return;
+      }
+
+      try {
         const chunksToLoad = isPreviewAvailable
           ? item.preview!.chunks
           : item.chunks;
@@ -135,13 +250,25 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           offset += chunk.byteLength;
         }
 
+        // Integrity verification for preview chunk(s)
+        if (isPreviewAvailable && item.preview?.sha256) {
+          const actualSha = sha256Sync(fullBuffer);
+          if (actualSha !== item.preview.sha256) {
+            throw new Error(
+              `Preview integrity check failed: expected ${item.preview.sha256.slice(0, 8)}..., got ${actualSha.slice(0, 8)}...`,
+            );
+          }
+        }
+
         const blob = new Blob([fullBuffer], { type: targetMime });
         // Only set mediaBlobRef if this is the original file, so Download original never downloads the preview
         mediaBlobRef.current = isPreviewAvailable ? null : blob;
         objectUrl = URL.createObjectURL(blob);
+        preloadedBlobsRef.current.set(item.id, objectUrl);
         if (active) {
           setMediaUrl(objectUrl);
           setIsLoading(false);
+          triggerPreloadNext();
         }
       } catch (err: any) {
         console.error("Failed to load media:", err);
@@ -159,9 +286,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     return () => {
       active = false;
       mediaBlobRef.current = null;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (objectUrl && !preloadedBlobsRef.current.has(item.id)) {
+        URL.revokeObjectURL(objectUrl);
+      }
     };
-  }, [item.id, item.preview, masterKey, meta.previewable]);
+  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
@@ -250,28 +379,42 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             <span className="font-medium text-sm truncate max-w-xs sm:max-w-md">
               {item.name}
             </span>
-            {previewLabel && (
+            {previewBadgeText && (
               <span
                 data-testid="preview-label"
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-white/90 text-xs font-mono font-medium border border-white/15 shrink-0"
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium border shrink-0 ${
+                  item.preview?.isSampled
+                    ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                    : "bg-white/10 text-white/90 border-white/15"
+                }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                {previewLabel}
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    item.preview?.isSampled ? "bg-amber-400" : "bg-emerald-400"
+                  }`}
+                />
+                {previewBadgeText}
               </span>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {previewLabel && (
+          {previewBadgeText && (
             <span
               data-testid="preview-label-mobile"
-              className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15"
+              className={`sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
+                item.preview?.isSampled
+                  ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                  : "bg-white/10 text-white/90 border-white/15"
+              }`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-              {item.preview?.kind === "video"
-                ? `${item.preview.height || 720}p`
-                : "JPEG"}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  item.preview?.isSampled ? "bg-amber-400" : "bg-emerald-400"
+                }`}
+              />
+              {item.preview?.isSampled ? "Sampled" : "Preview"}
             </span>
           )}
 
@@ -472,28 +615,41 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </div>
           )
         ) : (
-          /* Non-previewable file fallback */
+          /* Non-previewable or missing video preview fallback */
           <div className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white/5 border border-white/10 text-center max-w-sm">
             <Icon name={meta.icon} size={64} className={meta.color} />
             <div className="space-y-1">
               <h3 className="font-semibold text-base">{item.name}</h3>
-              <p className="text-xs text-white/60">{formatBytes(item.size)}</p>
-              <p className="text-xs text-white/40">
-                Preview not available for this file type
+              <div className="flex items-center justify-center gap-2 text-xs text-white/60">
+                {formattedDate && <span>{formattedDate}</span>}
+                <span>•</span>
+                <span>{formatBytes(item.size)}</span>
+                {formattedDuration && (
+                  <>
+                    <span>•</span>
+                    <span>{formattedDuration}</span>
+                  </>
+                )}
+              </div>
+              <p className="text-xs text-amber-400/90 pt-1 font-medium">
+                {meta.category === "video"
+                  ? "No preview yet"
+                  : "Preview not available for this file type"}
               </p>
             </div>
             <button
               type="button"
               onClick={handleDownload}
-              className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md"
+              className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center gap-2"
             >
-              Download file
+              <Icon name="download" size={16} />
+              <span>Download file</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Bottom Controls Bar (Counter & Zoom) */}
+      {/* Bottom Controls Bar (Counter & Zoom & Metadata) */}
       <div className="flex items-center justify-between h-14 px-6 bg-black/40 backdrop-blur-md border-t border-white/10 shrink-0">
         {/* Counter */}
         <div className="text-xs text-white/70 font-medium">
@@ -502,8 +658,29 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             : ""}
         </div>
 
-        {/* Zoom Controls for Images */}
-        {meta.category === "image" && (
+        {/* Center: File metadata (Date • Size • Duration • Preview Size) */}
+        <div className="hidden sm:flex items-center gap-2.5 text-xs text-white/70 font-mono">
+          {formattedDate && <span>{formattedDate}</span>}
+          <span>•</span>
+          <span>{formatBytes(item.size)}</span>
+          {formattedDuration && (
+            <>
+              <span>•</span>
+              <span>{formattedDuration}</span>
+            </>
+          )}
+          {item.preview && (
+            <>
+              <span>•</span>
+              <span className="text-emerald-400">
+                Preview: {formatBytes(item.preview.size)}
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Zoom Controls for Images or Spacer */}
+        {meta.category === "image" ? (
           <div className="flex items-center gap-2 bg-black/50 px-3 py-1 rounded-full border border-white/10">
             <IconButton
               size="sm"
@@ -528,9 +705,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               <Icon name="zoom_in" size={18} />
             </IconButton>
           </div>
+        ) : (
+          <div className="w-16" />
         )}
-
-        <div className="w-16" />
       </div>
     </motion.div>
   );

@@ -9,11 +9,18 @@ export interface MediaMeta {
   takenAt: string | null;
   thumbnailBytes: Uint8Array;
   thumbHash?: string | null;
+  previewBytes?: Uint8Array | null;
+  previewMime?: string | null;
+  previewWidth?: number | null;
+  previewHeight?: number | null;
+  previewDurationMs?: number | null;
+  isDecodable?: boolean;
 }
 
 /**
  * Extracts metadata and generates a thumbnail (<= 16 KB WebP or JPEG, ~320px long edge)
  * plus a 25-byte ThumbHash blur placeholder stored in the encrypted manifest.
+ * For videos, also attempts client-side 360p preview if decodable and short (<8s).
  */
 export async function processMediaFile(file: File): Promise<MediaMeta> {
   const isImage = file.type.startsWith("image/");
@@ -25,6 +32,12 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
   const takenAt: string = new Date(file.lastModified).toISOString();
   let thumbnailBytes: Uint8Array = new Uint8Array(0);
   let thumbHash: string | null = null;
+  let previewBytes: Uint8Array | null = null;
+  let previewMime: string | null = null;
+  let previewWidth: number | null = null;
+  let previewHeight: number | null = null;
+  let previewDurationMs: number | null = null;
+  let isDecodable = true;
 
   if (isImage) {
     try {
@@ -45,7 +58,36 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
       durationMs = videoResult.durationMs;
       thumbnailBytes = videoResult.thumbnailBytes;
       thumbHash = videoResult.thumbHash;
+
+      // Attempt lightweight browser preview if short and decodable
+      if (
+        typeof window !== "undefined" &&
+        typeof (window as any).MediaRecorder !== "undefined" &&
+        file.size < 40 * 1024 * 1024 &&
+        (durationMs || 0) <= 8000
+      ) {
+        try {
+          const prevRes = await generateBrowserVideoPreview(
+            file,
+            width,
+            height,
+            durationMs || 0,
+          );
+          if (prevRes && prevRes.previewBytes.byteLength <= 20 * 1024 * 1024) {
+            previewBytes = prevRes.previewBytes;
+            previewMime = prevRes.mime;
+            previewWidth = prevRes.width;
+            previewHeight = prevRes.height;
+            previewDurationMs = prevRes.durationMs;
+          }
+        } catch {
+          // Preview generation failure must never block upload
+          previewBytes = null;
+        }
+      }
     } catch {
+      // Decode failed (e.g. HEVC/HDR or unplayable container)
+      isDecodable = false;
       thumbnailBytes = generatePlaceholderThumb(file.name, true);
     }
   } else {
@@ -59,6 +101,12 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
     takenAt,
     thumbnailBytes,
     thumbHash,
+    previewBytes,
+    previewMime,
+    previewWidth,
+    previewHeight,
+    previewDurationMs,
+    isDecodable,
   };
 }
 
@@ -144,6 +192,157 @@ function processVideoFrame(file: File): Promise<{
       clearTimeout(timeout);
       URL.revokeObjectURL(url);
       reject(new Error("Video metadata decode error"));
+    };
+
+    video.src = url;
+  });
+}
+
+export async function generateBrowserVideoPreview(
+  file: File,
+  srcW: number,
+  srcH: number,
+  durationMs: number,
+): Promise<{
+  previewBytes: Uint8Array;
+  width: number;
+  height: number;
+  durationMs: number;
+  mime: string;
+} | null> {
+  if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
+    return null;
+  }
+
+  // Target 360p
+  let targetW = 640;
+  let targetH = 360;
+  if (srcW > srcH) {
+    targetH = 360;
+    targetW = Math.round((srcW * 360) / srcH);
+    if (targetW % 2 !== 0) targetW += 1;
+  } else {
+    targetW = 360;
+    targetH = Math.round((srcH * 360) / srcW);
+    if (targetH % 2 !== 0) targetH += 1;
+  }
+
+  // Pick supported mime type
+  const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+    ? "video/webm;codecs=vp8"
+    : MediaRecorder.isTypeSupported("video/mp4")
+      ? "video/mp4"
+      : MediaRecorder.isTypeSupported("video/webm")
+        ? "video/webm"
+        : "";
+
+  if (!mimeType) return null;
+
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+
+    const timeout = setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, 10000);
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      URL.revokeObjectURL(url);
+      video.src = "";
+    };
+
+    video.onloadedmetadata = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        cleanup();
+        return resolve(null);
+      }
+
+      let stream: MediaStream;
+      try {
+        stream = (canvas as any).captureStream ? (canvas as any).captureStream(24) : null;
+      } catch {
+        cleanup();
+        return resolve(null);
+      }
+      if (!stream) {
+        cleanup();
+        return resolve(null);
+      }
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, {
+          mimeType,
+          videoBitsPerSecond: 600_000,
+        });
+      } catch {
+        cleanup();
+        return resolve(null);
+      }
+
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        cleanup();
+        try {
+          const blob = new Blob(chunks, { type: mimeType });
+          if (blob.size === 0 || blob.size > 20 * 1024 * 1024) {
+            return resolve(null);
+          }
+          const buf = await blob.arrayBuffer();
+          resolve({
+            previewBytes: new Uint8Array(buf),
+            width: targetW,
+            height: targetH,
+            durationMs: Math.min(durationMs, 5000),
+            mime: mimeType.split(";")[0],
+          });
+        } catch {
+          resolve(null);
+        }
+      };
+
+      const maxRecordMs = Math.min(durationMs || 5000, 5000);
+      const startTime = performance.now();
+
+      function draw() {
+        if (video.paused || video.ended || performance.now() - startTime >= maxRecordMs) {
+          if (recorder.state === "recording") {
+            recorder.stop();
+          }
+          return;
+        }
+        ctx?.drawImage(video, 0, 0, targetW, targetH);
+        requestAnimationFrame(draw);
+      }
+
+      recorder.start();
+      video
+        .play()
+        .then(() => {
+          draw();
+        })
+        .catch(() => {
+          cleanup();
+          resolve(null);
+        });
+    };
+
+    video.onerror = () => {
+      cleanup();
+      resolve(null);
     };
 
     video.src = url;

@@ -3,6 +3,7 @@ import {
   deriveSubkey,
   decryptChunk,
   hexToBytes,
+  createIncrementalSha256,
 } from "@televault/crypto";
 import { api } from "../api";
 
@@ -72,6 +73,7 @@ export async function downloadItemFile({
 
     if (fileHandle) {
       const writable = await fileHandle.createWritable();
+      const hasher = createIncrementalSha256();
       try {
         for (let idx = 0; idx < totalChunks; idx++) {
           const c = item.chunks[idx];
@@ -83,8 +85,15 @@ export async function downloadItemFile({
             totalChunks,
             cipherBytes,
           );
+          hasher.update(plainBytes);
           await writable.write(plainBytes);
           onProgress?.(idx + 1, totalChunks);
+        }
+        const digest = hasher.digestHex();
+        if (item.sha256 && digest !== item.sha256) {
+          throw new Error(
+            `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
+          );
         }
         await writable.close();
         return { streamed: true };
@@ -103,6 +112,7 @@ export async function downloadItemFile({
     rawBlob = existingBlob;
   } else {
     const decryptedChunks: Uint8Array[] = [];
+    const hasher = createIncrementalSha256();
     for (let idx = 0; idx < totalChunks; idx++) {
       const c = item.chunks[idx];
       const cipherBytes = await api.downloadChunk(c.fileId);
@@ -113,8 +123,15 @@ export async function downloadItemFile({
         totalChunks,
         cipherBytes,
       );
+      hasher.update(plainBytes);
       decryptedChunks.push(plainBytes);
       onProgress?.(idx + 1, totalChunks);
+    }
+    const digest = hasher.digestHex();
+    if (item.sha256 && digest !== item.sha256) {
+      throw new Error(
+        `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
+      );
     }
     rawBlob = new Blob(decryptedChunks as unknown as BlobPart[], {
       type: item.mime,

@@ -35,48 +35,54 @@ async function ensureUnlocked(page: Page) {
   if (firstScreen === "login") {
     await tokenInput.fill(ACCESS_TOKEN);
     await page.click('button[type="submit"]');
-
-    const nextScreen = await Promise.race([
-      setupHeading
-        .waitFor({ state: "visible", timeout: 15000 })
-        .then(() => "setup")
-        .catch(() => null),
-      unlockHeading
-        .waitFor({ state: "visible", timeout: 15000 })
-        .then(() => "unlock")
-        .catch(() => null),
-      mainHeader
-        .waitFor({ state: "visible", timeout: 15000 })
-        .then(() => "main")
-        .catch(() => null),
-    ]);
-
-    if (nextScreen === "setup") {
-      await page.fill('input[type="password"]', PASSPHRASE);
-      await page.click('button:has-text("Create Vault & Keys")');
-      await page.waitForSelector('button[aria-label="Account options"]', {
-        timeout: 20000,
-      });
-    } else if (nextScreen === "unlock") {
-      await page.fill('input[type="password"]', PASSPHRASE);
-      await page.click('button:has-text("Unlock Vault")');
-      await page.waitForSelector('button[aria-label="Account options"]', {
-        timeout: 20000,
-      });
-    }
-  } else if (firstScreen === "setup") {
-    await page.fill('input[type="password"]', PASSPHRASE);
-    await page.click('button:has-text("Create Vault & Keys")');
-    await page.waitForSelector('button[aria-label="Account options"]', {
-      timeout: 20000,
-    });
-  } else if (firstScreen === "unlock") {
-    await page.fill('input[type="password"]', PASSPHRASE);
-    await page.click('button:has-text("Unlock Vault")');
-    await page.waitForSelector('button[aria-label="Account options"]', {
-      timeout: 20000,
-    });
   }
+
+  const screenAfterLogin = await Promise.race([
+    setupHeading
+      .waitFor({ state: "visible", timeout: 15000 })
+      .then(() => "setup")
+      .catch(() => null),
+    unlockHeading
+      .waitFor({ state: "visible", timeout: 15000 })
+      .then(() => "unlock")
+      .catch(() => null),
+    mainHeader
+      .waitFor({ state: "visible", timeout: 15000 })
+      .then(() => "main")
+      .catch(() => null),
+  ]);
+
+  if (screenAfterLogin === "setup") {
+    await expect(page.locator('button:has-text("Continue")')).toBeEnabled({
+      timeout: 15000,
+    });
+    await page.click('button:has-text("Continue")');
+    await expect(
+      page.locator("text=Choose your Master Passphrase"),
+    ).toBeVisible({ timeout: 5000 });
+    await page.fill(
+      'input[placeholder="e.g. correct horse battery staple purple sunset"]',
+      PASSPHRASE,
+    );
+    await page.fill('input[placeholder="Re-type passphrase"]', PASSPHRASE);
+    await page.click('button:has-text("Continue to Recovery Key")');
+
+    await expect(
+      page.locator("text=Your 52-Character Recovery Key"),
+    ).toBeVisible({ timeout: 5000 });
+    const rkElement = page.locator(".font-mono.select-all");
+    const recoveryKey = (await rkElement.textContent())?.trim() || "";
+    const cleanRk = recoveryKey.replace(/[\s-]/g, "");
+    const last8 = cleanRk.slice(-8);
+
+    await page.fill('input[placeholder*="Last 8 chars"]', last8);
+    await page.click('button:has-text("Initialize Vault")');
+  } else if (screenAfterLogin === "unlock") {
+    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.click('button[type="submit"]');
+  }
+
+  await expect(mainHeader).toBeVisible({ timeout: 20000 });
 }
 
 test.describe("UI Fixes & Browser Safety Verification", () => {
