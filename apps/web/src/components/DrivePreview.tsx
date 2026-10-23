@@ -61,11 +61,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const mediaBlobRef = useRef<Blob | null>(null);
+  const [playOriginalConfirmed, setPlayOriginalConfirmed] = useState(false);
+  const [showLargeFileWarning, setShowLargeFileWarning] = useState(false);
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
+  const isVid = meta.category === "video" || item.mime.startsWith("video/");
+  const isSmallVideo = isVid && item.size <= 30 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
+
+  // Reset play original state when switching items
+  useEffect(() => {
+    setPlayOriginalConfirmed(false);
+    setShowLargeFileWarning(false);
+  }, [item.id]);
 
   // Cleanup all preloaded blob URLs when DrivePreview unmounts
   useEffect(() => {
@@ -80,13 +90,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   }, []);
 
   const previewBadgeText = useMemo(() => {
-    if (!item.preview) return null;
-    const p = item.preview;
-    if (p.kind === "video") {
-      return p.isSampled ? "Sampled preview summary" : "Low-quality preview";
+    if (item.preview) {
+      const p = item.preview;
+      if (p.kind === "video") {
+        return p.isSampled ? "Sampled preview summary" : "Low-quality preview";
+      }
+      return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
     }
-    return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
-  }, [item.preview]);
+    if (isSmallVideo) {
+      return `Original (${formatBytes(item.size)})`;
+    }
+    return null;
+  }, [item.preview, isSmallVideo, item.size]);
 
   const formattedDate = useMemo(() => {
     const d = item.takenAt || item.uploadedAt || item.modifiedAt;
@@ -191,10 +206,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         item.preview && item.preview.chunks && item.preview.chunks.length > 0,
       );
 
-      // Invariant: Opening a video in the app plays the PREVIEW only.
-      // It must never download the full original just to play.
-      // If video has no preview yet, show "No preview yet" state.
-      if (isVid && !isPreviewAvailable) {
+      // Rule 3: Small videos (<= 30 MB) play original directly without needing a preview.
+      // Large videos (> 30 MB) without preview only play original if user explicitly clicks "Play original".
+      if (isVid && !isPreviewAvailable && !isSmallVideo && !playOriginalConfirmed) {
         setIsLoading(false);
         setMediaUrl(null);
         return;
@@ -290,7 +304,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems]);
+  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, isSmallVideo, playOriginalConfirmed]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
@@ -414,24 +428,28 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   item.preview?.isSampled ? "bg-amber-400" : "bg-emerald-400"
                 }`}
               />
-              {item.preview?.isSampled ? "Sampled" : "Preview"}
+              {item.preview?.isSampled ? "Sampled" : item.preview ? "Preview" : "Original"}
             </span>
           )}
 
-          <Button
-            size="sm"
-            variant="primary"
-            aria-label="Download"
-            data-testid="download-original-btn"
-            onClick={handleDownload}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs shadow-md shrink-0 font-medium"
-          >
-            <Icon name="download" size={15} />
-            <span>Download original</span>
-            <span className="hidden sm:inline opacity-80 font-mono">
-              ({formatBytes(item.size)})
-            </span>
-          </Button>
+          {!(isVid && !mediaUrl) && (
+            <Button
+              size="sm"
+              variant="primary"
+              aria-label="Download"
+              data-testid="download-original-btn"
+              onClick={handleDownload}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs shadow-md shrink-0 font-medium"
+            >
+              <Icon name="download" size={15} />
+              <span>Download original</span>
+              {(isVid || item.preview) && (
+                <span className="hidden sm:inline opacity-80 font-mono">
+                  ({formatBytes(item.size)})
+                </span>
+              )}
+            </Button>
+          )}
 
           {onOpenDetails && (
             <Tooltip text="Details">
@@ -616,7 +634,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           )
         ) : (
           /* Non-previewable or missing video preview fallback */
-          <div className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white/5 border border-white/10 text-center max-w-sm">
+          <div className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white/5 border border-white/10 text-center max-w-md">
             <Icon name={meta.icon} size={64} className={meta.color} />
             <div className="space-y-1">
               <h3 className="font-semibold text-base">{item.name}</h3>
@@ -631,20 +649,83 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   </>
                 )}
               </div>
-              <p className="text-xs text-amber-400/90 pt-1 font-medium">
-                {meta.category === "video"
-                  ? "No preview yet"
+              <p className="text-xs text-amber-400/90 pt-1 font-medium max-w-xs">
+                {isVid
+                  ? (item.previewReason || "Preview generated on Mac CLI (npm run previews) · Web uploads store full original")
                   : "Preview not available for this file type"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center gap-2"
-            >
-              <Icon name="download" size={16} />
-              <span>Download file</span>
-            </button>
+
+            {isVid ? (
+              <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  data-testid="download-original-card-btn"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2"
+                >
+                  <Icon name="download" size={16} />
+                  <span>Download original ({formatBytes(item.size)})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (item.size > 2 * 1024 * 1024 * 1024) {
+                      setShowLargeFileWarning(true);
+                    } else {
+                      setPlayOriginalConfirmed(true);
+                    }
+                  }}
+                  data-testid="play-original-btn"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 text-white hover:bg-white/15 font-medium text-sm transition-colors border border-white/15 flex items-center justify-center gap-2"
+                >
+                  <Icon name="play_arrow" size={16} />
+                  <span>Play original ({formatBytes(item.size)})</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center gap-2"
+              >
+                <Icon name="download" size={16} />
+                <span>Download file</span>
+              </button>
+            )}
+
+            {showLargeFileWarning && (
+              <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left space-y-3 max-w-sm">
+                <div className="flex items-start gap-2.5 text-amber-300 text-xs leading-relaxed">
+                  <Icon name="warning" size={18} className="shrink-0 mt-0.5" />
+                  <span>
+                    Warning: Loading this full {formatBytes(item.size)} video directly into browser memory may cause tab crashes on large files. "Download original" is strongly recommended.
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLargeFileWarning(false);
+                      setPlayOriginalConfirmed(true);
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-white/80 hover:text-white hover:bg-white/10"
+                  >
+                    Play anyway
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLargeFileWarning(false);
+                      handleDownload();
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500 text-black font-semibold hover:bg-amber-400"
+                  >
+                    Download original (recommended)
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -413,18 +413,26 @@ export async function runUpload(folderArg: string, argv: string[]) {
 }
 
 // ============================================================================
-// Subcommand 2: previews [--missing]
+// Subcommand 2: previews [--missing] [--dry-run] [--limit <n>]
 // ============================================================================
 export async function runPreviews(argv: string[]) {
   const isMissingOnly = argv.includes("--missing");
+  const isDryRun = argv.includes("--dry-run");
+  let limit: number | null = null;
+  const limitIdx = argv.indexOf("--limit");
+  if (limitIdx !== -1 && argv[limitIdx + 1]) {
+    const parsed = parseInt(argv[limitIdx + 1], 10);
+    if (!isNaN(parsed) && parsed > 0) limit = parsed;
+  }
   const workerUrl = process.env.WORKER_URL || "http://127.0.0.1:8787";
 
   console.log("==================================================");
   console.log("       TeleVault Vault Preview Generator          ");
   console.log("==================================================");
   console.log(
-    `Mode:            ${isMissingOnly ? "Missing Previews Only" : "All Eligible Media"}`,
+    `Mode:            ${isDryRun ? "DRY-RUN (No changes will be made)" : isMissingOnly ? "Missing Previews Only" : "All Eligible Media"}`,
   );
+  if (limit) console.log(`Limit:           At most ${limit} item(s)`);
   console.log(`Worker Endpoint: ${workerUrl}`);
 
   const { accessToken, passphrase } = await getCredentials({});
@@ -460,13 +468,49 @@ export async function runPreviews(argv: string[]) {
     process.exit(0);
   }
 
+  const itemsToProcess = limit ? eligibleItems.slice(0, limit) : eligibleItems;
+
+  if (isDryRun) {
+    console.log("\n🔍 DRY-RUN MODE (--dry-run specified):");
+    console.log("Analyzing eligible videos and calculating resource requirements...\n");
+    let totalEstimatedPrevBytes = 0;
+
+    itemsToProcess.forEach((item, idx) => {
+      const estimatedPrevSize = Math.min(
+        14 * 1024 * 1024,
+        Math.max(2 * 1024 * 1024, Math.round(item.size * 0.1)),
+      );
+      totalEstimatedPrevBytes += estimatedPrevSize;
+      console.log(
+        ` [${idx + 1}/${itemsToProcess.length}] ${item.name} (${formatBytes(item.size)})` +
+          `\n   • Planned: Transcode to 360p SDR (target 10-14 MB, hard cap 14 MB)` +
+          `\n   • Storage: 1 piece (idx 1000, ~${formatBytes(estimatedPrevSize)})` +
+          `\n   • Telegram cost: 1 new message upload` +
+          `\n   • D1 cost: 1 chunk record + 1 manifest revision update` +
+          `\n   • Safety: Original ${item.chunks.length} pieces & SHA-256 untouched`,
+      );
+    });
+
+    console.log("\n==================================================");
+    console.log(`DRY-RUN SUMMARY:`);
+    console.log(` • Items eligible for preview:   ${eligibleItems.length}`);
+    console.log(` • Items selected for run:       ${itemsToProcess.length}`);
+    console.log(` • Total Telegram messages:      +${itemsToProcess.length}`);
+    console.log(` • Total D1 database writes:     +${itemsToProcess.length * 2}`);
+    console.log(` • Estimated preview bandwidth:  ~${formatBytes(totalEstimatedPrevBytes)}`);
+    console.log(` • Modifications to originals:   0 (originals 100% untouched)`);
+    console.log(`✅ Dry-run complete. No changes were made to the vault.`);
+    console.log("==================================================");
+    return;
+  }
+
   let generatedCount = 0;
   let failedCount = 0;
 
-  for (let i = 0; i < eligibleItems.length; i++) {
-    const item = eligibleItems[i];
+  for (let i = 0; i < itemsToProcess.length; i++) {
+    const item = itemsToProcess[i];
     console.log(
-      `\n[${i + 1}/${eligibleItems.length}] Processing preview for: ${item.name} (${item.id})`,
+      `\n[${i + 1}/${itemsToProcess.length}] Processing preview for: ${item.name} (${item.id})`,
     );
 
     // Download original chunks to temporary file to transcode
@@ -481,6 +525,7 @@ export async function runPreviews(argv: string[]) {
       const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
       const fileIdBytes = hexToBytes(item.id);
       const fd = fs.openSync(tmpSrc, "w");
+      const hasher = crypto.createHash("sha256");
 
       for (let cIdx = 0; cIdx < item.chunks.length; cIdx++) {
         const c = item.chunks[cIdx];
@@ -492,6 +537,7 @@ export async function runPreviews(argv: string[]) {
           item.chunks.length,
           cipherBytes,
         );
+        hasher.update(plainBytes);
         fs.writeSync(
           fd,
           Buffer.from(
@@ -503,7 +549,15 @@ export async function runPreviews(argv: string[]) {
       }
       fs.closeSync(fd);
 
-      // Generate & upload preview
+      // Verify original file integrity matches manifest before generating preview
+      const originalSha = hasher.digest("hex");
+      if (item.sha256 && originalSha !== item.sha256) {
+        throw new Error(
+          `Original file SHA-256 mismatch before preview: expected ${item.sha256}, got ${originalSha}`,
+        );
+      }
+
+      // Generate & upload preview (under 14 MB hard cap, verified with read-back)
       const previewRes = await previewGen.processPreview(
         tmpSrc,
         item.id,
@@ -515,7 +569,7 @@ export async function runPreviews(argv: string[]) {
         throw new Error("Preview generation failed");
       }
 
-      // Update manifest with new preview object
+      // Update manifest with new preview object (additive manifest change)
       item.preview = previewRes.previewInfo;
       const manifestKey = await deriveSubkey(masterKey, "manifest");
       const encManifest = await encryptManifest(
@@ -533,7 +587,7 @@ export async function runPreviews(argv: string[]) {
 
       generatedCount++;
       console.log(
-        `\n   ✅ Preview generated & attached (${previewRes.previewInfo.kind} · ${formatBytes(previewRes.previewInfo.size)}).`,
+        `\n   ✅ Preview generated & attached (${previewRes.previewInfo.kind} · ${formatBytes(previewRes.previewInfo.size)} · idx 1000 verified).`,
       );
     } catch (err: any) {
       failedCount++;
@@ -661,6 +715,131 @@ export async function runCheck(folderArg: string) {
 }
 
 // ============================================================================
+// Subcommand 4: duplicates [--trash]
+// ============================================================================
+export async function runDuplicates(argv: string[]) {
+  const isTrash = argv.includes("--trash");
+  const workerUrl = process.env.WORKER_URL || "http://127.0.0.1:8787";
+
+  console.log("==================================================");
+  console.log("       TeleVault Duplicate Items Scanner          ");
+  console.log("==================================================");
+  console.log(
+    `Mode:            ${isTrash ? "Report & Move Duplicates to Trash" : "Read-Only Report"}`,
+  );
+  console.log(`Worker Endpoint: ${workerUrl}`);
+
+  const { accessToken, passphrase } = await getCredentials({});
+  const apiClient = new WorkerApiClient(workerUrl, accessToken);
+  await apiClient.login();
+
+  console.log("🔑 Unlocking vault...");
+  const vaultHeader = await apiClient.getVaultHeader();
+  if (!vaultHeader) {
+    console.error("❌ Vault header not found.");
+    process.exit(1);
+  }
+  const masterKey = await unlockVaultWithPassphrase(vaultHeader, passphrase);
+  console.log("✅ Vault unlocked.\nFetching library items...");
+
+  const items = await apiClient.listAllItems(masterKey);
+  const activeItems = items.filter(
+    (i) => i.kind !== "folder" && !i.trashed && i.sha256,
+  );
+
+  // Group by sha256
+  const groups = new Map<string, typeof activeItems>();
+  for (const item of activeItems) {
+    const list = groups.get(item.sha256) || [];
+    list.push(item);
+    groups.set(item.sha256, list);
+  }
+
+  const duplicateGroups = Array.from(groups.entries()).filter(
+    ([_, list]) => list.length > 1,
+  );
+
+  if (duplicateGroups.length === 0) {
+    console.log(
+      "✅ No duplicate files found. All active files in your vault have unique SHA-256 checksums.",
+    );
+    return;
+  }
+
+  console.log(
+    `⚠️ Found ${duplicateGroups.length} set(s) of duplicate files:\n`,
+  );
+  let totalExtraDuplicates = 0;
+  const duplicatesToTrash: typeof activeItems = [];
+
+  duplicateGroups.forEach(([sha256, list], idx) => {
+    // Sort oldest first so original is preserved
+    list.sort(
+      (a, b) =>
+        new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime(),
+    );
+    const original = list[0];
+    const duplicates = list.slice(1);
+    totalExtraDuplicates += duplicates.length;
+
+    console.log(
+      `Group ${idx + 1} (SHA-256: ${sha256.slice(0, 16)}... | Size: ${formatBytes(original.size)}):`,
+    );
+    console.log(
+      `  [Keep Original] ${original.name} (ID: ${original.id}, Uploaded: ${original.uploadedAt})`,
+    );
+    duplicates.forEach((dup) => {
+      console.log(
+        `  [Duplicate]     ${dup.name} (ID: ${dup.id}, Uploaded: ${dup.uploadedAt})`,
+      );
+      duplicatesToTrash.push(dup);
+    });
+    console.log("");
+  });
+
+  console.log(`Total duplicate copies: ${totalExtraDuplicates}`);
+
+  if (isTrash) {
+    const confirm = await promptConfirm(
+      `Safely move all ${duplicatesToTrash.length} extra duplicate copies to Trash? (Originals will be kept)`,
+    );
+    if (!confirm) {
+      console.log("Operation cancelled by user. No files moved to Trash.");
+      return;
+    }
+
+    console.log("\nMoving duplicate copies to Trash (soft delete)...");
+    let trashedCount = 0;
+    const manifestKey = await deriveSubkey(masterKey, "manifest");
+    for (const dup of duplicatesToTrash) {
+      dup.trashed = true;
+      const encManifest = await encryptManifest(
+        manifestKey,
+        hexToBytes(dup.id),
+        (dup.rev || 1) + 1,
+        dup,
+      );
+      await apiClient.updateItem(dup.id, {
+        manifest: Buffer.from(encManifest).toString("base64"),
+        expectedRev: dup.rev || 1,
+      });
+      trashedCount++;
+      console.log(`  🗑️ Trashed: ${dup.name} (${dup.id})`);
+    }
+    console.log(
+      `\n✅ Successfully moved ${trashedCount} duplicate files to Trash.`,
+    );
+    console.log(
+      "Note: Files in Trash can be restored anytime or deleted forever from the Trash view.",
+    );
+  } else {
+    console.log(
+      "\n💡 Run with --trash to safely move these extra copies to Trash: npm run duplicates -- --trash",
+    );
+  }
+}
+
+// ============================================================================
 // CLI Dispatcher
 // ============================================================================
 async function main() {
@@ -673,12 +852,14 @@ TeleVault Mac Bulk Uploader CLI
 
 Usage:
   npm run upload -- <folder> [--yes] [--plan=free|paid]
-  npm run previews -- [--missing]
+  npm run previews -- [--missing] [--dry-run] [--limit <n>]
+  npm run duplicates -- [--trash]
   npm run check -- <folder>
 
 Commands:
   upload <folder>   Recursively upload folder preserving hierarchy with previews
-  previews          Generate and attach previews for vault items (avconvert / sips)
+  previews          Generate and attach previews for vault items (avconvert / ffmpeg)
+  duplicates        Find duplicate files by SHA-256 with optional safe move to Trash
   check <folder>    Compare local hashes with vault index
 `);
     process.exit(0);
@@ -693,6 +874,8 @@ Commands:
     await runUpload(folder, args.slice(2));
   } else if (command === "previews") {
     await runPreviews(args.slice(1));
+  } else if (command === "duplicates") {
+    await runDuplicates(args.slice(1));
   } else if (command === "check") {
     const folder = args[1];
     if (!folder) {

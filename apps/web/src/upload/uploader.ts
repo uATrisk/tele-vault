@@ -90,6 +90,7 @@ export interface UploadQueueItem {
   ignoredReason?: string;
   verifiedAt?: string;
   previewStatus?: "ready" | "missing" | "failed";
+  previewReason?: string;
   initialSize?: number;
   initialLastModified?: number;
   fileHandle?: any;
@@ -1458,15 +1459,21 @@ export class UploadManager {
           });
           item.previewStatus = "ready";
         }
-      } catch (prevErr) {
+      } catch (prevErr: any) {
         // A preview failure must NEVER block or fail the original upload or its Verified status
         console.warn("[uploader] Browser preview generation skipped/failed:", prevErr);
         previewInfo = null;
-        item.previewStatus = "missing";
+        item.previewStatus = "failed";
+        item.previewReason = `Preview failed: ${prevErr?.message || "upload or verify failed"}`;
       }
     } else {
       if (file.type.startsWith("video/")) {
-        item.previewStatus = "missing";
+        item.previewStatus = file.size <= 30 * 1024 * 1024 ? "ready" : "missing";
+        item.previewReason =
+          mediaMeta.previewReason ||
+          (file.size <= 30 * 1024 * 1024
+            ? "Small video (<30 MB): original plays directly"
+            : "Preview generated on Mac CLI (npm run previews) · Web uploads store full original");
       }
     }
 
@@ -1501,6 +1508,7 @@ export class UploadManager {
       albumIds: [],
       thumbHash: mediaMeta.thumbHash || null,
       preview: previewInfo,
+      previewReason: item.previewReason || mediaMeta.previewReason || null,
     };
 
     const encryptedManifest = await encryptManifest(

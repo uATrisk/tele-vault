@@ -35,6 +35,7 @@
     "prove-video": "npx tsx scripts/prove-video.ts",
     "upload": "npx tsx tools/uploader/src/cli.ts upload",
     "previews": "npx tsx tools/uploader/src/cli.ts previews",
+    "duplicates": "npx tsx tools/uploader/src/cli.ts duplicates",
     "check": "npx tsx tools/uploader/src/cli.ts check"
   },
   "devDependencies": {

@@ -15,6 +15,7 @@ export interface MediaMeta {
   previewHeight?: number | null;
   previewDurationMs?: number | null;
   isDecodable?: boolean;
+  previewReason?: string | null;
 }
 
 /**
@@ -51,6 +52,7 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
       thumbnailBytes = generatePlaceholderThumb(file.name);
     }
   } else if (isVideo) {
+    let previewReason: string | null = null;
     try {
       const videoResult = await processVideoFrame(file);
       width = videoResult.width;
@@ -59,37 +61,36 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
       thumbnailBytes = videoResult.thumbnailBytes;
       thumbHash = videoResult.thumbHash;
 
-      // Attempt lightweight browser preview if short and decodable
-      if (
-        typeof window !== "undefined" &&
-        typeof (window as any).MediaRecorder !== "undefined" &&
-        file.size < 40 * 1024 * 1024 &&
-        (durationMs || 0) <= 8000
-      ) {
-        try {
-          const prevRes = await generateBrowserVideoPreview(
-            file,
-            width,
-            height,
-            durationMs || 0,
-          );
-          if (prevRes && prevRes.previewBytes.byteLength <= 20 * 1024 * 1024) {
-            previewBytes = prevRes.previewBytes;
-            previewMime = prevRes.mime;
-            previewWidth = prevRes.width;
-            previewHeight = prevRes.height;
-            previewDurationMs = prevRes.durationMs;
-          }
-        } catch {
-          // Preview generation failure must never block upload
-          previewBytes = null;
-        }
+      // Rule 3: Small videos (<= 30 MB) play directly without requiring a preview
+      if (file.size <= 30 * 1024 * 1024) {
+        previewReason = "Small video (<30 MB): original plays directly";
+      } else {
+        // Videos > 30 MB: Browser-based real-time re-encoding is slow and blocks tabs;
+        // Previews are generated via the Mac CLI (npm run previews) with fast hardware acceleration.
+        previewReason = "Preview generated on Mac CLI (npm run previews) · Web uploads store full original";
       }
-    } catch {
+    } catch (err: any) {
       // Decode failed (e.g. HEVC/HDR or unplayable container)
       isDecodable = false;
       thumbnailBytes = generatePlaceholderThumb(file.name, true);
+      previewReason = `Preview not available for this format (${err?.message || "unsupported codec"})`;
     }
+
+    return {
+      width,
+      height,
+      durationMs,
+      takenAt,
+      thumbnailBytes,
+      thumbHash,
+      previewBytes,
+      previewMime,
+      previewWidth,
+      previewHeight,
+      previewDurationMs,
+      isDecodable,
+      previewReason,
+    };
   } else {
     thumbnailBytes = generatePlaceholderThumb(file.name, false);
   }
@@ -107,6 +108,7 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
     previewHeight,
     previewDurationMs,
     isDecodable,
+    previewReason: null,
   };
 }
 

@@ -71,7 +71,8 @@ export class PreviewGenerator {
     durationMs?: number;
     isSampled?: boolean;
   } {
-    const HARD_CAP_BYTES = 20 * 1024 * 1024; // 20 MB
+    // Hard cap strictly under 16 MiB (14 MB) so preview ALWAYS fits in 1 piece (idx 1000)
+    const HARD_CAP_BYTES = 14 * 1024 * 1024; // 14 MB
     let durationSec = 60;
     try {
       const probeDur = execCmd(
@@ -167,8 +168,8 @@ export class PreviewGenerator {
       }
     };
 
-    // Calculate target bitrate for 12 MB target
-    const targetBits = 12 * 8 * 1024 * 1024;
+    // Calculate target bitrate for 11 MB target (hard cap 14 MB)
+    const targetBits = 11 * 8 * 1024 * 1024;
     const audioBits = 64_000 * durationSec;
     const calculatedVideoBitrate = Math.floor((targetBits - audioBits) / durationSec);
 
@@ -190,7 +191,7 @@ export class PreviewGenerator {
     }
 
     if (fs.statSync(outPath).size > HARD_CAP_BYTES) {
-      throw new Error(`Video preview exceeded 20 MB hard cap (${fs.statSync(outPath).size} bytes)`);
+      throw new Error(`Video preview exceeded 14 MB hard cap (${fs.statSync(outPath).size} bytes)`);
     }
 
     // Query dimensions with ffprobe

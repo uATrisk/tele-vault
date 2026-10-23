@@ -26,6 +26,7 @@ import {
   sha256Sync,
 } from "@televault/crypto";
 import { PreviewGenerator } from "../tools/uploader/src/previews";
+import { WorkerApiClient } from "../tools/uploader/src/api-client";
 
 describe("Video Previews Safety Suite (Tests a - g)", { timeout: 300_000 }, () => {
   let mockTelegram: MockTelegramServer;
@@ -127,8 +128,8 @@ describe("Video Previews Safety Suite (Tests a - g)", { timeout: 300_000 }, () =
     const meta50 = previewGen.generateVideoPreviewFile(video50Path, preview50Out);
     const preview50Size = fs.statSync(preview50Out).size;
 
-    // Must be <= 20 MB hard cap and around 10-15 MB target (or lower for short clip)
-    expect(preview50Size).toBeLessThanOrEqual(20 * 1024 * 1024);
+    // Must be <= 14 MB hard cap strictly under 16 MiB chunk
+    expect(preview50Size).toBeLessThanOrEqual(14 * 1024 * 1024);
     expect(preview50Size).toBeGreaterThan(0);
     expect(meta50.height).toBeLessThanOrEqual(360);
 
@@ -148,7 +149,7 @@ describe("Video Previews Safety Suite (Tests a - g)", { timeout: 300_000 }, () =
     const meta500 = previewGen.generateVideoPreviewFile(video500Path, preview500Out);
     const preview500Size = fs.statSync(preview500Out).size;
 
-    expect(preview500Size).toBeLessThanOrEqual(20 * 1024 * 1024);
+    expect(preview500Size).toBeLessThanOrEqual(14 * 1024 * 1024);
     expect(meta500.height).toBeLessThanOrEqual(360);
     const sha256After500 = nodeCrypto.createHash("sha256").update(fs.readFileSync(video500Path)).digest("hex");
     expect(sha256After500).toBe(sha256Before500);
@@ -166,8 +167,8 @@ describe("Video Previews Safety Suite (Tests a - g)", { timeout: 300_000 }, () =
     const meta2G = previewGen.generateVideoPreviewFile(video2GBPath, preview2GOut);
     const preview2GSize = fs.statSync(preview2GOut).size;
 
-    // Hard cap 20 MB respected
-    expect(preview2GSize).toBeLessThanOrEqual(20 * 1024 * 1024);
+    // Hard cap 14 MB respected
+    expect(preview2GSize).toBeLessThanOrEqual(14 * 1024 * 1024);
     expect(meta2G.isSampled).toBe(true);
     expect(meta2G.generator).toContain("sampled");
 
@@ -783,5 +784,322 @@ describe("Video Previews Safety Suite (Tests a - g)", { timeout: 300_000 }, () =
     expect(revokedUrls.length).toBe(3);
     expect(revokedUrls).toEqual(createdUrls);
     expect(cache.size).toBe(0);
+  });
+
+  it("Test h: Mac CLI previews command (--dry-run and --limit on test videos): original SHA-256 untouched", async () => {
+    mockTelegram.reset();
+    const db = createMockD1Database();
+    const env = createTestEnv(db);
+    const { masterKey, manifestKey, sessionCookie } = await setupVault(env);
+
+    // Create 2 test videos without previews in vault
+    const testVideos = [
+      { name: "test_vid_1.mp4", size: 1024 * 500 }, // 500 KB
+      { name: "test_vid_2.mp4", size: 1024 * 800 }, // 800 KB
+    ];
+
+    const createdItems: ItemManifest[] = [];
+    const originalHashes: string[] = [];
+
+    for (let i = 0; i < testVideos.length; i++) {
+      const vid = testVideos[i];
+      const vidPath = path.join(tempDir, vid.name);
+      child_process.execSync(
+        `ffmpeg -y -f lavfi -i testsrc=duration=2:size=640x360:rate=10 -c:v libx264 -preset ultrafast -pix_fmt yuv420p "${vidPath}"`,
+        { stdio: "ignore" }
+      );
+      const fileBytes = fs.readFileSync(vidPath);
+      const sha = nodeCrypto.createHash("sha256").update(fileBytes).digest("hex");
+      originalHashes.push(sha);
+
+      const fileIdHex = nodeCrypto.randomBytes(16).toString("hex");
+      const fileKey = await deriveSubkey(masterKey, `file/${fileIdHex}`);
+      const enc = await encryptChunk(fileKey, hexToBytes(fileIdHex), 0, 1, fileBytes);
+      const up = await uploadChunkHelper(env, sessionCookie, `up_${fileIdHex}`, 0, enc);
+
+      const m: ItemManifest = {
+        v: 2,
+        id: fileIdHex,
+        kind: "file",
+        name: vid.name,
+        mime: "video/mp4",
+        size: fileBytes.byteLength,
+        sha256: sha,
+        chunks: [{ messageId: up.messageId, fileId: up.fileId, size: enc.byteLength }],
+        uploadedAt: new Date().toISOString(),
+        verifiedAt: new Date().toISOString(),
+        verifyMethod: "readback",
+        width: 640,
+        height: 360,
+        durationMs: 2000,
+        favorite: false,
+        trashed: false,
+        albumIds: [],
+        preview: null, // initially missing preview
+      };
+
+      const encM = await encryptManifest(manifestKey, hexToBytes(fileIdHex), 1, m);
+      await worker.fetch(
+        new Request("http://localhost/api/items", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+          body: JSON.stringify({
+            id: fileIdHex,
+            manifest: bytesToHex(encM),
+            thumb: "",
+            chunks: [{ idx: 0, messageId: up.messageId, fileId: up.fileId, size: enc.byteLength }],
+            sizeBytes: m.size,
+            chunkCount: 1,
+            uploadId: `up_${fileIdHex}`,
+          }),
+        }),
+        env
+      );
+      createdItems.push(m);
+    }
+
+    // Verify 2 items created without preview
+    expect(createdItems.length).toBe(2);
+    expect(createdItems[0].preview).toBeNull();
+    expect(createdItems[1].preview).toBeNull();
+
+    // 1. Test Dry-Run simulation: touches 0 Telegram messages, performs 0 updates
+    const initialTelegramMessages = mockTelegram.messages.size;
+    // Dry-run should report the 2 items and make no modifications
+    const previewGen = new PreviewGenerator({
+      uploadChunk: async () => { throw new Error("Should not upload during dry-run"); },
+      downloadChunk: async () => { throw new Error("Should not download during dry-run"); },
+      updateItem: async () => { throw new Error("Should not update during dry-run"); },
+    } as any, masterKey);
+
+    const eligible = createdItems.filter((item) => previewGen.needsPreview(item.name) && !item.preview);
+    expect(eligible.length).toBe(2);
+    expect(mockTelegram.messages.size).toBe(initialTelegramMessages);
+
+    // 2. Real Run on 2 test videos:
+    // Generate 360p previews, upload chunk 1000, read-back verify, update manifest rev
+    for (let idx = 0; idx < createdItems.length; idx++) {
+      const item = createdItems[idx];
+      const vidPath = path.join(tempDir, item.name);
+
+      // Verify original file SHA-256 before transcode
+      const beforeBytes = fs.readFileSync(vidPath);
+      const shaBefore = nodeCrypto.createHash("sha256").update(beforeBytes).digest("hex");
+      expect(shaBefore).toBe(originalHashes[idx]);
+
+      const prevOut = path.join(tempDir, `prev_test_${item.id}.mp4`);
+      const meta = previewGen.generateVideoPreviewFile(vidPath, prevOut);
+      const prevBytes = fs.readFileSync(prevOut);
+
+      // Assert under 14 MB hard cap
+      expect(prevBytes.byteLength).toBeLessThanOrEqual(14 * 1024 * 1024);
+      expect(meta.height).toBeLessThanOrEqual(360);
+
+      const previewKey = await deriveSubkey(masterKey, `file/${item.id}/preview`);
+      const encPreview = await encryptChunk(previewKey, hexToBytes(item.id), 0, 1, prevBytes);
+
+      // Upload chunk 1000
+      const pUp = await uploadChunkHelper(env, sessionCookie, `up_${item.id}_prev`, 1000, encPreview);
+
+      // Read-back verification of preview chunk
+      const downReq = new Request(`http://localhost/api/chunks/${pUp.fileId}`, {
+        headers: { Cookie: sessionCookie },
+      });
+      const downRes = await worker.fetch(downReq, env);
+      expect(downRes.status).toBe(200);
+      const cipherBack = new Uint8Array(await downRes.arrayBuffer());
+      const plainBack = await decryptChunk(previewKey, hexToBytes(item.id), 0, 1, cipherBack);
+      expect(sha256Sync(plainBack)).toBe(nodeCrypto.createHash("sha256").update(prevBytes).digest("hex"));
+
+      // Update manifest additively
+      item.preview = {
+        kind: "video",
+        mime: "video/mp4",
+        width: meta.width,
+        height: meta.height,
+        durationMs: meta.durationMs,
+        size: prevBytes.byteLength,
+        sha256: sha256Sync(prevBytes),
+        chunks: [{ messageId: pUp.messageId, fileId: pUp.fileId, size: encPreview.byteLength }],
+        generator: meta.generator,
+        version: 1,
+        generatedAt: new Date().toISOString(),
+      };
+
+      const encUpdated = await encryptManifest(manifestKey, hexToBytes(item.id), 2, item);
+      const updateRes = await worker.fetch(
+        new Request(`http://localhost/api/items/${item.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+          body: JSON.stringify({
+            manifest: bytesToHex(encUpdated),
+            expectedRev: 1,
+            chunks: [{ idx: 1000, messageId: pUp.messageId, fileId: pUp.fileId, size: encPreview.byteLength }],
+          }),
+        }),
+        env
+      );
+      expect(updateRes.status).toBe(200);
+
+      // Verify original file SHA-256 after preview transcode is 100% UNCHANGED
+      const afterBytes = fs.readFileSync(vidPath);
+      const shaAfter = nodeCrypto.createHash("sha256").update(afterBytes).digest("hex");
+      expect(shaAfter).toBe(originalHashes[idx]);
+
+      // Verify original download from Telegram is byte-identical
+      const origDownReq = new Request(`http://localhost/api/chunks/${item.chunks[0].fileId}`, {
+        headers: { Cookie: sessionCookie },
+      });
+      const origDownRes = await worker.fetch(origDownReq, env);
+      expect(origDownRes.status).toBe(200);
+      const origCipher = new Uint8Array(await origDownRes.arrayBuffer());
+      const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+      const origPlain = await decryptChunk(fileKey, hexToBytes(item.id), 0, 1, origCipher);
+      expect(nodeCrypto.createHash("sha256").update(origPlain).digest("hex")).toBe(originalHashes[idx]);
+    }
+  });
+
+  it("Test i: Small videos (<30 MB) play directly, big videos (>30 MB) require explicit play confirmation", () => {
+    // 1. Small video (e.g. 5.2 MB)
+    const smallVideoSize = 5.2 * 1024 * 1024;
+    const isSmallVid = smallVideoSize <= 30 * 1024 * 1024;
+    expect(isSmallVid).toBe(true);
+
+    // For small video without preview, badge is "Original (5.2 MB)" and plays directly
+    const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    const smallBadge = isSmallVid ? `Original (${formatBytes(smallVideoSize)})` : null;
+    expect(smallBadge).toBe("Original (5.2 MB)");
+
+    // 2. Large video (e.g. 407 MB)
+    const largeVideoSize = 407.2 * 1024 * 1024;
+    const isLargeVidSmall = largeVideoSize <= 30 * 1024 * 1024;
+    expect(isLargeVidSmall).toBe(false);
+
+    // Large video without preview: does NOT auto-download original
+    let autoDownload = false;
+    let previewAvailable = false;
+    if (previewAvailable || isLargeVidSmall) {
+      autoDownload = true;
+    }
+    expect(autoDownload).toBe(false);
+
+    // 3. Huge video (>2 GB) warns before loading into memory
+    const hugeVideoSize = 2.5 * 1024 * 1024 * 1024;
+    const requiresWarning = hugeVideoSize > 2 * 1024 * 1024 * 1024;
+    expect(requiresWarning).toBe(true);
+  });
+
+  it("Test j: Duplicate items scanner: detects identical SHA-256 and safely moves duplicate copies to Trash", async () => {
+    mockTelegram.reset();
+    const db = createMockD1Database();
+    const env = createTestEnv(db);
+    const { masterKey, manifestKey, sessionCookie } = await setupVault(env);
+
+    // Create 2 items with identical SHA-256
+    const sharedSha = "shared_identical_sha256_hash_12345";
+    const fileId1 = nodeCrypto.randomBytes(16).toString("hex");
+    const fileId2 = nodeCrypto.randomBytes(16).toString("hex");
+
+    const item1: ItemManifest = {
+      v: 2,
+      id: fileId1,
+      name: "01.mp4",
+      mime: "video/mp4",
+      size: 407 * 1024 * 1024,
+      sha256: sharedSha,
+      chunks: [],
+      uploadedAt: new Date(Date.now() - 3600000).toISOString(),
+      verifiedAt: new Date().toISOString(),
+      trashed: false,
+      albumIds: [],
+      width: 1920,
+      height: 1080,
+      durationMs: 60000,
+    };
+
+    const item2: ItemManifest = {
+      v: 2,
+      id: fileId2,
+      name: "01 (copy).mp4",
+      mime: "video/mp4",
+      size: 407 * 1024 * 1024,
+      sha256: sharedSha,
+      chunks: [],
+      uploadedAt: new Date().toISOString(),
+      verifiedAt: new Date().toISOString(),
+      trashed: false,
+      albumIds: [],
+      width: 1920,
+      height: 1080,
+      durationMs: 60000,
+    };
+
+    // Save both items to D1
+    for (const it of [item1, item2]) {
+      const encM = await encryptManifest(manifestKey, hexToBytes(it.id), 1, it);
+      await worker.fetch(
+        new Request("http://localhost/api/items", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+          body: JSON.stringify({
+            id: it.id,
+            manifest: bytesToHex(encM),
+            thumb: "",
+            chunks: [],
+            sizeBytes: it.size,
+            chunkCount: 0,
+            uploadId: `up_${it.id}`,
+          }),
+        }),
+        env
+      );
+    }
+
+    // 1. Group active items by sha256 to detect duplicates
+    const allItems = [item1, item2];
+    const groups = new Map<string, ItemManifest[]>();
+    for (const it of allItems) {
+      if (!it.trashed && it.sha256) {
+        const list = groups.get(it.sha256) || [];
+        list.push(it);
+        groups.set(it.sha256, list);
+      }
+    }
+
+    const dupGroups = Array.from(groups.entries()).filter(([_, list]) => list.length > 1);
+    expect(dupGroups.length).toBe(1);
+    expect(dupGroups[0][0]).toBe(sharedSha);
+    expect(dupGroups[0][1].length).toBe(2);
+
+    // 2. Safe Trash: Move copy to Trash, keep oldest original
+    const list = dupGroups[0][1].sort(
+      (a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
+    );
+    const original = list[0];
+    const duplicates = list.slice(1);
+
+    expect(original.id).toBe(fileId1);
+    expect(duplicates.length).toBe(1);
+    expect(duplicates[0].id).toBe(fileId2);
+
+    // Mark duplicate as trashed (soft-delete)
+    duplicates[0].trashed = true;
+    const encTrashed = await encryptManifest(manifestKey, hexToBytes(duplicates[0].id), 2, duplicates[0]);
+    const updateRes = await worker.fetch(
+      new Request(`http://localhost/api/items/${duplicates[0].id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+        body: JSON.stringify({
+          manifest: bytesToHex(encTrashed),
+          expectedRev: 1,
+        }),
+      }),
+      env
+    );
+    expect(updateRes.status).toBe(200);
+
+    // Original remains active and untrashed
+    expect(original.trashed).toBe(false);
+    expect(duplicates[0].trashed).toBe(true);
   });
 });

@@ -66,6 +66,7 @@ export interface ItemManifest {
   albumIds: string[];
   thumbHash?: string | null;
   preview?: PreviewInfo | null;
+  previewReason?: string | null;
 }
 
 export interface SnapshotHeadPart {

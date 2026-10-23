@@ -670,6 +670,70 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  // Duplicate items detection and safe trash flow (Requirement 7)
+  const duplicateGroups = React.useMemo(() => {
+    const groups = new Map<string, ItemManifest[]>();
+    for (const item of allItems || []) {
+      if (item.kind === "folder" || item.trashed || !item.sha256) continue;
+      const list = groups.get(item.sha256) || [];
+      list.push(item);
+      groups.set(item.sha256, list);
+    }
+    return Array.from(groups.entries())
+      .filter(([_, list]) => list.length > 1)
+      .map(([sha256, list]) => {
+        const sorted = [...list].sort(
+          (a, b) =>
+            new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime(),
+        );
+        return {
+          sha256,
+          original: sorted[0],
+          duplicates: sorted.slice(1),
+        };
+      });
+  }, [allItems]);
+
+  const totalDuplicatesCount = React.useMemo(() => {
+    return duplicateGroups.reduce((acc, g) => acc + g.duplicates.length, 0);
+  }, [duplicateGroups]);
+
+  const [trashingDuplicates, setTrashingDuplicates] = useState(false);
+  const handleTrashDuplicates = async () => {
+    if (duplicateGroups.length === 0) return;
+    setTrashingDuplicates(true);
+    try {
+      const manifestKey = await deriveSubkey(masterKey, "manifest");
+      let movedCount = 0;
+      for (const group of duplicateGroups) {
+        for (const dup of group.duplicates) {
+          const updatedManifest: ItemManifest = {
+            ...dup,
+            trashed: true,
+          };
+          const encManifest = await encryptManifest(
+            manifestKey,
+            hexToBytes(dup.id),
+            (dup as any).rev ? (dup as any).rev + 1 : 2,
+            updatedManifest,
+          );
+          await api.updateItem(
+            dup.id,
+            bytesToHex(encManifest),
+            (dup as any).rev || 1,
+          );
+          movedCount++;
+        }
+      }
+      toast.success(`Safely moved ${movedCount} duplicate copies to Trash`);
+      onVaultUpdated(header);
+    } catch (err: any) {
+      toast.error(`Failed to move duplicates: ${err.message || String(err)}`);
+    } finally {
+      setTrashingDuplicates(false);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -931,6 +995,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
             )}
+
+            {/* Duplicate Files Section (Requirement 7) */}
+            <div className="pt-4 border-t border-divider/20 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-semibold text-text-primary">
+                      Duplicate files
+                    </h3>
+                    {totalDuplicatesCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-medium border border-amber-500/20">
+                        {totalDuplicatesCount} duplicate{totalDuplicatesCount === 1 ? "" : "s"} found
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
+                        <Icon name="check_circle" size={11} /> All unique
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-text-secondary leading-relaxed">
+                    Identifies files with matching SHA-256 checksums and allows safely moving extra copies to Trash.
+                  </p>
+                </div>
+                {totalDuplicatesCount > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={trashingDuplicates}
+                    onClick={handleTrashDuplicates}
+                    className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                  >
+                    {trashingDuplicates
+                      ? "Moving to Trash..."
+                      : `Move ${totalDuplicatesCount} duplicates to Trash`}
+                  </Button>
+                )}
+              </div>
+
+              {totalDuplicatesCount === 0 ? (
+                <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                  <Icon name="check_circle" size={15} />
+                  <span>No duplicate files found in vault (all items have unique checksums).</span>
+                </div>
+              ) : (
+                <div className="space-y-2 p-3 rounded-xl bg-surface-secondary border border-divider/30 text-xs">
+                  {duplicateGroups.map((g, idx) => (
+                    <div
+                      key={g.sha256}
+                      className="space-y-1 border-b border-divider/20 pb-2 last:border-b-0 last:pb-0"
+                    >
+                      <div className="text-text-primary font-medium flex items-center justify-between">
+                        <span>
+                          Original: {g.original.name} ({formatBytes(g.original.size)})
+                        </span>
+                        <span className="text-text-secondary text-[11px] font-mono">
+                          {g.duplicates.length} extra cop{g.duplicates.length === 1 ? "y" : "ies"}
+                        </span>
+                      </div>
+                      <div className="text-text-secondary text-[11px] pl-2 space-y-0.5">
+                        {g.duplicates.map((dup) => (
+                          <div key={dup.id}>
+                            • Duplicate: {dup.name} (uploaded{" "}
+                            {new Date(dup.uploadedAt).toLocaleDateString()})
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* ========================================================= */}
