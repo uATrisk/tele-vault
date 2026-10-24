@@ -61,13 +61,12 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
       thumbnailBytes = videoResult.thumbnailBytes;
       thumbHash = videoResult.thumbHash;
 
-      // Rule 3: Small videos (<= 30 MB) play directly without requiring a preview
-      if (file.size <= 30 * 1024 * 1024) {
-        previewReason = "Small video (<30 MB): original plays directly";
+      // Rule 3: Small videos (<= 10 MB) play directly without requiring a preview
+      if (file.size <= 10 * 1024 * 1024) {
+        previewReason = "Small video (<10 MB): original plays directly";
       } else {
-        // Videos > 30 MB: Browser-based real-time re-encoding is slow and blocks tabs;
-        // Previews are generated via the Mac CLI (npm run previews) with fast hardware acceleration.
-        previewReason = "Preview generated on Mac CLI (npm run previews) · Web uploads store full original";
+        // Videos > 10 MB: Previews are generated automatically during upload via WebCodecs.
+        previewReason = "Preview generated automatically on upload";
       }
     } catch (err: any) {
       // Decode failed (e.g. HEVC/HDR or unplayable container)

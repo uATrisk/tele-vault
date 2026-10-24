@@ -1,6 +1,7 @@
 // WebCodecs-based fast client-side MP4 preview generator
 // Decodes and encodes H.264/AVC (and HEVC where supported) to 360p SDR MP4 in seconds (30x+ faster than real-time)
 // Runs in-memory with strict 14 MB hard cap (<16 MiB single chunk at idx 1000).
+// Includes HTMLVideoElement + Canvas fallback for non-standard MP4/H.264 streams.
 
 import { sha256Sync } from "@televault/crypto";
 import * as Mp4Muxer from "mp4-muxer";
@@ -18,6 +19,7 @@ export interface PreviewResult {
   height: number;
   durationMs: number;
   isSampled: boolean;
+  generator?: string;
   sha256: string;
   size: number;
 }
@@ -72,8 +74,9 @@ export async function checkWebCodecsSupport(): Promise<WebCodecsSupport> {
 }
 
 /**
- * Generates a 360p MP4 preview strictly under 14 MB.
- * For videos > 10 min (600s), generates a 12-clip x 5s (=60s) sampled summary.
+ * Generates a 360p MP4 preview strictly under 14 MB using hardware WebCodecs.
+ * For videos > 10 min (600s), generates a 12-clip x 5s (=60s) sampled summary
+ * strictly aligned to keyframes (is_sync) to prevent decoder failure on delta frames.
  */
 export async function generateWebCodecsPreview(
   input: Blob | ArrayBuffer,
@@ -159,7 +162,9 @@ export async function generateWebCodecsPreview(
     }
   }
 
-  const origDurationSec = (videoTrack.movie_duration || videoTrack.duration) / (videoTrack.movie_timescale || videoTrack.timescale || 1);
+  const origDurationSec =
+    (videoTrack.movie_duration || videoTrack.duration) /
+    (videoTrack.movie_timescale || videoTrack.timescale || 1);
   const isLong = origDurationSec > 600; // >10 min
   const isSampled = isLong;
 
@@ -168,20 +173,40 @@ export async function generateWebCodecsPreview(
   let previewDurationMs = Math.round(origDurationSec * 1000);
 
   if (isSampled) {
-    // 12 evenly-spaced 5-second clips
+    // 12 evenly-spaced 5-second clips, each strictly starting at an is_sync keyframe
     const NUM_CLIPS = 12;
     const CLIP_SEC = 5;
     const step = Math.max(0, (origDurationSec - CLIP_SEC) / NUM_CLIPS);
-    const clipStarts: number[] = [];
+    const syncSamples = allSamples.filter((s) => s.is_sync);
+
+    const chosenSampleIndices = new Set<number>();
+
     for (let c = 0; c < NUM_CLIPS; c++) {
-      clipStarts.push(c * step);
-    }
-    for (const sample of allSamples) {
-      const timeSec = sample.dts / sample.timescale;
-      if (clipStarts.some((start) => timeSec >= start && timeSec <= start + CLIP_SEC)) {
-        samplesToProcess.push(sample);
+      const targetTimeSec = c * step;
+      let bestSync = syncSamples[0] || allSamples[0];
+      let bestDiff = Math.abs((bestSync.dts / bestSync.timescale) - targetTimeSec);
+      for (const sync of syncSamples) {
+        const diff = Math.abs((sync.dts / sync.timescale) - targetTimeSec);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestSync = sync;
+        }
+      }
+
+      const syncIdx = allSamples.indexOf(bestSync);
+      const syncTimeSec = bestSync.dts / bestSync.timescale;
+      for (let i = syncIdx; i < allSamples.length; i++) {
+        const sample = allSamples[i];
+        const sampleTimeSec = sample.dts / sample.timescale;
+        if (sampleTimeSec - syncTimeSec > CLIP_SEC) {
+          break;
+        }
+        chosenSampleIndices.add(i);
       }
     }
+
+    const sortedIndices = Array.from(chosenSampleIndices).sort((a, b) => a - b);
+    samplesToProcess = sortedIndices.map((i) => allSamples[i]);
     previewDurationMs = NUM_CLIPS * CLIP_SEC * 1000;
   } else {
     samplesToProcess = allSamples;
@@ -225,6 +250,7 @@ export async function generateWebCodecsPreview(
   let decodedFrames = 0;
   let presentationTimestamp = 0;
   const frameIntervalUs = 33333; // ~30fps
+  let lastDecoderError: any = null;
 
   const decoder = new VideoDecoder({
     output: (frame) => {
@@ -251,6 +277,7 @@ export async function generateWebCodecsPreview(
       }
     },
     error: (e) => {
+      lastDecoderError = e;
       console.error("WebCodecs VideoDecoder error:", e);
     },
   });
@@ -281,7 +308,8 @@ export async function generateWebCodecsPreview(
     throw decErr;
   }
 
-  for (const sample of samplesToProcess) {
+  for (let sIdx = 0; sIdx < samplesToProcess.length; sIdx++) {
+    const sample = samplesToProcess[sIdx];
     const type = sample.is_sync ? "key" : "delta";
     decoder.decode(
       new EncodedVideoChunk({
@@ -291,6 +319,9 @@ export async function generateWebCodecsPreview(
         data: sample.data,
       }),
     );
+    if (lastDecoderError) {
+      throw new Error(`Decoder failure at sample ${sIdx}: ${lastDecoderError?.message || lastDecoderError}`);
+    }
   }
 
   await decoder.flush();
@@ -316,7 +347,231 @@ export async function generateWebCodecsPreview(
     height: 360,
     durationMs: previewDurationMs,
     isSampled,
+    generator: "webcodecs-360p",
     sha256,
     size: previewBytes.byteLength,
   };
+}
+
+/**
+ * Fallback preview generator using HTMLVideoElement and Canvas.
+ * Seeks to 12 evenly-spaced points across the video, draws them to canvas,
+ * and encodes an in-memory silent preview MP4.
+ */
+export async function generateCanvasFallbackPreview(
+  input: Blob | ArrayBuffer,
+  fileName: string,
+  onProgress?: (status: string, percent?: number) => void,
+): Promise<PreviewResult> {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    throw new Error("HTMLVideoElement fallback requires a browser window environment");
+  }
+
+  const blob = input instanceof Blob ? input : new Blob([input], { type: "video/mp4" });
+  const objectUrl = URL.createObjectURL(blob);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  video.src = objectUrl;
+
+  try {
+    onProgress?.("Loading video in fallback player...", 10);
+    await new Promise<void>((resolve, reject) => {
+      const onLoaded = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = () => {
+        cleanup();
+        reject(new Error(`HTMLVideoElement decode error: ${video.error?.message || "unsupported video stream"}`));
+      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timeout loading video in fallback player"));
+      }, 15000);
+      function cleanup() {
+        clearTimeout(timeout);
+        video.removeEventListener("loadedmetadata", onLoaded);
+        video.removeEventListener("error", onError);
+      }
+      video.addEventListener("loadedmetadata", onLoaded);
+      video.addEventListener("error", onError);
+      video.load();
+    });
+
+    const durationSec = video.duration || 60;
+    const NUM_POINTS = 12;
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("Could not acquire 2D canvas context");
+
+    const muxer = new Mp4Muxer.Muxer({
+      target: new Mp4Muxer.ArrayBufferTarget(),
+      video: {
+        codec: "avc",
+        width: 640,
+        height: 360,
+      },
+      fastStart: "in-memory",
+    });
+
+    let chunksReceived = 0;
+    let encoderError: any = null;
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        chunksReceived++;
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        muxer.addVideoChunkRaw(
+          data,
+          chunk.type,
+          chunk.timestamp,
+          chunk.duration ?? frameIntervalUs,
+          meta,
+        );
+      },
+      error: (e) => {
+        encoderError = e;
+        console.error("Fallback VideoEncoder error:", e);
+      },
+    });
+
+    encoder.configure({
+      codec: "avc1.4d001f",
+      width: 640,
+      height: 360,
+      bitrate: 450_000,
+      framerate: 15,
+    });
+
+    let presentationTsUs = 0;
+    const FPS = 15;
+    const FRAMES_PER_SHOT = 15; // 1 second per shot -> 12 seconds total preview
+    const frameIntervalUs = Math.round(1_000_000 / FPS);
+
+    for (let p = 0; p < NUM_POINTS; p++) {
+      if (encoderError) throw new Error(`VideoEncoder failed: ${encoderError?.message || encoderError}`);
+      const seekTime = Math.min(
+        Math.max(0.1, durationSec - 0.5),
+        Math.max(0.1, (p / NUM_POINTS) * durationSec)
+      );
+
+      video.currentTime = seekTime;
+      await new Promise<void>((resolve) => {
+        const onSeeked = () => { cleanup(); resolve(); };
+        const timer = setTimeout(() => { cleanup(); resolve(); }, 2500);
+        function cleanup() {
+          clearTimeout(timer);
+          video.removeEventListener("seeked", onSeeked);
+        }
+        video.addEventListener("seeked", onSeeked);
+      });
+
+      // Draw letterboxed / scaled to 640x360
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, 640, 360);
+      const vWidth = video.videoWidth || 640;
+      const vHeight = video.videoHeight || 360;
+      const scale = Math.min(640 / vWidth, 360 / vHeight);
+      const destW = Math.round(vWidth * scale);
+      const destH = Math.round(vHeight * scale);
+      const destX = Math.round((640 - destW) / 2);
+      const destY = Math.round((360 - destH) / 2);
+
+      ctx.drawImage(video, destX, destY, destW, destH);
+
+      // Encode held frames for this shot
+      for (let f = 0; f < FRAMES_PER_SHOT; f++) {
+        const frame = new VideoFrame(canvas, {
+          timestamp: presentationTsUs,
+          duration: frameIntervalUs,
+        });
+        presentationTsUs += frameIntervalUs;
+        encoder.encode(frame, { keyFrame: f === 0 && p % 2 === 0 });
+        frame.close();
+      }
+
+      const pct = Math.round(20 + ((p + 1) / NUM_POINTS) * 75);
+      onProgress?.(`Sampling fallback preview (${p + 1}/${NUM_POINTS})...`, pct);
+    }
+
+    await encoder.flush();
+    encoder.close();
+    muxer.finalize();
+
+    const previewBytes = new Uint8Array(muxer.target.buffer);
+    const HARD_CAP_BYTES = 14 * 1024 * 1024;
+    if (previewBytes.byteLength > HARD_CAP_BYTES) {
+      throw new Error(`Fallback preview exceeded 14 MB hard cap: ${(previewBytes.byteLength / 1024 / 1024).toFixed(2)} MB`);
+    }
+
+    const sha256 = sha256Sync(previewBytes);
+    const resultBlob = new Blob([previewBytes], { type: "video/mp4" });
+    onProgress?.("Preview ready", 100);
+
+    return {
+      blob: resultBlob,
+      width: 640,
+      height: 360,
+      durationMs: NUM_POINTS * 1000,
+      isSampled: true,
+      generator: "canvas-fallback",
+      sha256,
+      size: previewBytes.byteLength,
+    };
+  } finally {
+    try {
+      URL.revokeObjectURL(objectUrl);
+      video.src = "";
+    } catch {}
+  }
+}
+
+/**
+ * Master preview entry point: tries primary fast WebCodecs demux/decode,
+ * falls back to HTMLVideoElement canvas sampling on any decode error.
+ * Only if BOTH fail, throws the descriptive error.
+ */
+export async function generateVideoPreviewWithFallback(
+  input: Blob | ArrayBuffer,
+  fileName: string,
+  onProgress?: (status: string, percent?: number) => void,
+): Promise<PreviewResult> {
+  const forceFallback =
+    typeof window !== "undefined" &&
+    (window as any).__forcePreviewFallback === true;
+
+  const forceBothFail =
+    typeof window !== "undefined" &&
+    (window as any).__forceBothPreviewFailures === true;
+
+  if (forceBothFail) {
+    throw new Error("Decoder failure: Injected decoder error on both WebCodecs and fallback");
+  }
+
+  if (!forceFallback) {
+    try {
+      return await generateWebCodecsPreview(input, fileName, onProgress);
+    } catch (primaryErr: any) {
+      console.warn("[webcodecs] Primary WebCodecs decode failed, trying HTMLVideoElement canvas fallback:", primaryErr);
+      if (
+        primaryErr?.message?.includes("HEVC") ||
+        primaryErr?.message?.includes("Safari")
+      ) {
+        // Chromium without HEVC decoder cannot decode HEVC in HTMLVideoElement either; rethrow clear message
+        throw primaryErr;
+      }
+    }
+  }
+
+  try {
+    onProgress?.("Generating sampled fallback preview...", 15);
+    return await generateCanvasFallbackPreview(input, fileName, onProgress);
+  } catch (fallbackErr: any) {
+    console.error("[webcodecs] Fallback preview generation also failed:", fallbackErr);
+    throw new Error(`Decoder failure: ${fallbackErr?.message || "Playback error in both WebCodecs and canvas fallback"}`);
+  }
 }

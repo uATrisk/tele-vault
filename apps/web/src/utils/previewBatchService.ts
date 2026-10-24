@@ -12,7 +12,7 @@ import {
   sha256Sync,
 } from "@televault/crypto";
 import { api } from "../api";
-import { generateWebCodecsPreview } from "../upload/webcodecsPreview";
+import { generateVideoPreviewWithFallback } from "../upload/webcodecsPreview";
 
 export interface PreviewBatchCost {
   videoCount: number;
@@ -138,7 +138,7 @@ export async function processSingleVideoPreview(
     fullBuffer.byteOffset,
     fullBuffer.byteOffset + fullBuffer.byteLength,
   );
-  const prevResult = await generateWebCodecsPreview(
+  const prevResult = await generateVideoPreviewWithFallback(
     rawBuffer,
     item.name,
     (status, pct) => {
@@ -202,7 +202,7 @@ export async function processSingleVideoPreview(
       durationMs: prevResult.durationMs,
       size: prevResult.size,
       sha256: prevResult.sha256,
-      generator: "webcodecs-360p",
+      generator: (prevResult.generator as any) || "webcodecs-360p",
       version: 2,
       generatedAt: new Date().toISOString(),
       isSampled: prevResult.isSampled,

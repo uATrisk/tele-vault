@@ -70,7 +70,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
-  const isSmallVideo = isVid && item.size <= 30 * 1024 * 1024;
+  const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
@@ -97,7 +97,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     if (item.preview) {
       const p = item.preview;
       if (p.kind === "video") {
-        return p.isSampled ? "Sampled preview summary" : "Low-quality preview";
+        if (p.generator === "canvas-fallback" || (p as any).isSilentFallback) {
+          return "Sampled preview (no sound)";
+        }
+        return p.isSampled ? "Sampled preview" : "Preview";
       }
       return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
     }

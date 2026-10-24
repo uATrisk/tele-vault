@@ -959,20 +959,24 @@ describe("Video Previews Safety Suite (Tests a - g)", { timeout: 300_000 }, () =
     }
   });
 
-  it("Test i: Small videos (<30 MB) play directly, big videos (>30 MB) require explicit play confirmation", () => {
-    // 1. Small video (e.g. 5.2 MB)
+  it("Test i: Small videos (<=10 MB) play directly, videos (>10 MB) get previews and require explicit play confirmation if missing", () => {
+    // 1. Small video under 10 MB (e.g. 5.2 MB)
     const smallVideoSize = 5.2 * 1024 * 1024;
-    const isSmallVid = smallVideoSize <= 30 * 1024 * 1024;
+    const isSmallVid = smallVideoSize <= 10 * 1024 * 1024;
     expect(isSmallVid).toBe(true);
 
-    // For small video without preview, badge is "Original (5.2 MB)" and plays directly
     const formatBytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     const smallBadge = isSmallVid ? `Original (${formatBytes(smallVideoSize)})` : null;
     expect(smallBadge).toBe("Original (5.2 MB)");
 
-    // 2. Large video (e.g. 407 MB)
+    // 2. Video between 10 and 30 MB (e.g. 15.8 MB): now gets a preview, not small
+    const midVideoSize = 15.8 * 1024 * 1024;
+    const isMidVidSmall = midVideoSize <= 10 * 1024 * 1024;
+    expect(isMidVidSmall).toBe(false);
+
+    // 3. Large video (e.g. 407 MB)
     const largeVideoSize = 407.2 * 1024 * 1024;
-    const isLargeVidSmall = largeVideoSize <= 30 * 1024 * 1024;
+    const isLargeVidSmall = largeVideoSize <= 10 * 1024 * 1024;
     expect(isLargeVidSmall).toBe(false);
 
     // Large video without preview: does NOT auto-download original

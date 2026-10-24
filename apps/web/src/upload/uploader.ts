@@ -585,10 +585,10 @@ export class UploadManager {
           file.name,
         );
 
-      if (isRealVid && typeof window !== "undefined") {
+      if (isRealVid && file.size > 10 * 1024 * 1024 && typeof window !== "undefined") {
         queueItem.previewPromise = import("./webcodecsPreview")
-          .then(({ generateWebCodecsPreview }) =>
-            generateWebCodecsPreview(file, file.name),
+          .then(({ generateVideoPreviewWithFallback }) =>
+            generateVideoPreviewWithFallback(file, file.name),
           )
           .then((res) => {
             queueItem.previewResult = res;
@@ -1501,11 +1501,11 @@ export class UploadManager {
       }
     } else {
       if (file.type.startsWith("video/")) {
-        item.previewStatus = file.size <= 30 * 1024 * 1024 ? "ready" : "missing";
+        item.previewStatus = file.size <= 10 * 1024 * 1024 ? "ready" : "missing";
         item.previewReason =
           mediaMeta.previewReason ||
-          (file.size <= 30 * 1024 * 1024
-            ? "Small video (<30 MB): original plays directly"
+          (file.size <= 10 * 1024 * 1024
+            ? "Small video (<10 MB): original plays directly"
             : "Preview generated on Mac CLI (npm run previews) · Web uploads store full original");
       }
     }
@@ -1655,6 +1655,7 @@ export class UploadManager {
           // Update manifest with verifiedAt (rev bump 1 -> 2)
           manifest.verifiedAt = new Date().toISOString();
           manifest.verifyMethod = "readback";
+          manifest.rev = 2;
 
           const updatedEncryptedManifest = await encryptManifest(
             manifestKey,
@@ -1731,14 +1732,20 @@ export class UploadManager {
     const { isRealVideoItem } = await import("../utils/previewBatchService");
     const uploadFileObj = item.file;
     if (uploadFileObj && isRealVideoItem(manifest) && this.masterKey) {
-      this.generateUploadPreview(
-        item,
-        uploadFileObj,
-        manifest,
-        this.masterKey,
-      ).catch((err) => {
-        console.warn(`Background preview error for ${manifest.name}:`, err);
-      });
+      if ((manifest.size || 0) <= 10 * 1024 * 1024) {
+        item.previewStatus = "ready";
+        item.previewReason = "Small video (<10 MB): original plays directly";
+        this.throttledNotify(true);
+      } else {
+        this.generateUploadPreview(
+          item,
+          uploadFileObj,
+          manifest,
+          this.masterKey,
+        ).catch((err) => {
+          console.warn(`Background preview error for ${manifest.name}:`, err);
+        });
+      }
     }
   }
 
@@ -1758,8 +1765,8 @@ export class UploadManager {
         if (item.previewPromise) {
           prevResult = await item.previewPromise;
         } else {
-          const { generateWebCodecsPreview } = await import("./webcodecsPreview");
-          prevResult = await generateWebCodecsPreview(file, file.name);
+          const { generateVideoPreviewWithFallback } = await import("./webcodecsPreview");
+          prevResult = await generateVideoPreviewWithFallback(file, file.name);
         }
       }
 
@@ -1821,7 +1828,7 @@ export class UploadManager {
           durationMs: prevResult.durationMs,
           size: prevResult.size,
           sha256: prevResult.sha256,
-          generator: "webcodecs-360p",
+          generator: (prevResult.generator as any) || "webcodecs-360p",
           version: 2,
           generatedAt: new Date().toISOString(),
           isSampled: prevResult.isSampled,
