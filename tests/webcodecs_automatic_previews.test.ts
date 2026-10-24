@@ -169,7 +169,7 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
         previewStatus: "ready",
       };
 
-      expect(getPlainStageText(itemFinishedPreview)).toBe("Verified");
+      expect(getPlainStageText(itemFinishedPreview)).toBe("Preview ready");
 
       const itemFailedPreview: any = {
         ...itemMakingPreview,
@@ -180,7 +180,40 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
 
       // Invariant: original is verified, preview failure leaves item status as Verified
       expect(itemFailedPreview.status).toBe("verified");
-      expect(getPlainStageText(itemFailedPreview)).toBe("Verified");
+      expect(getPlainStageText(itemFailedPreview)).toBe("Preview not possible: WebCodecs not supported");
+
+      const itemHevcChrome: any = {
+        ...itemMakingPreview,
+        subStatus: "verified",
+        previewStatus: "missing",
+        previewReason: "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+      };
+      expect(getPlainStageText(itemHevcChrome)).toBe("Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.");
+
+      const itemReady: any = {
+        ...itemMakingPreview,
+        subStatus: "verified",
+        previewStatus: "ready",
+      };
+      expect(getPlainStageText(itemReady)).toBe("Preview ready");
+    });
+  });
+
+  describe("BackgroundPreviewManager lifecycle", () => {
+    it("initializes with default OFF and manages pause/resume/cancel safely", async () => {
+      const { backgroundPreviewManager } = await import(
+        "../apps/web/src/utils/previewBatchService"
+      );
+
+      const status = backgroundPreviewManager.getStatus();
+      expect(status.isEnabled).toBe(false);
+
+      backgroundPreviewManager.pause();
+      expect(backgroundPreviewManager.getStatus().isPaused).toBe(true);
+
+      backgroundPreviewManager.cancel();
+      expect(backgroundPreviewManager.getStatus().isPaused).toBe(false);
+      expect(backgroundPreviewManager.getStatus().currentItemId).toBe(null);
     });
   });
 });

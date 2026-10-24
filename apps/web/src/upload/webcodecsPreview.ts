@@ -86,8 +86,10 @@ export async function generateWebCodecsPreview(
   }
 
   const isHevcFile = /\.(mov|hevc)$/i.test(fileName) || fileName.toLowerCase().includes("hevc");
-  if (isHevcFile && !support.hevc && !support.h264) {
-    throw new Error("HEVC (H.265) decoding is not supported in this browser");
+  if (isHevcFile && !support.hevc) {
+    throw new Error(
+      "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+    );
   }
 
   onProgress?.("Reading video container...", 5);
@@ -126,6 +128,17 @@ export async function generateWebCodecsPreview(
 
   if (!videoTrack) {
     throw new Error("Failed to extract video track");
+  }
+
+  const isHevcTrack =
+    Boolean(
+      videoTrack.codec?.startsWith("hvc1") ||
+        videoTrack.codec?.startsWith("hev1"),
+    ) || isHevcFile;
+  if (isHevcTrack && !support.hevc) {
+    throw new Error(
+      "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+    );
   }
 
   // Extract avcC / hvcC configuration
@@ -253,7 +266,20 @@ export async function generateWebCodecsPreview(
     decoderConfig.description = description;
   }
 
-  decoder.configure(decoderConfig);
+  try {
+    decoder.configure(decoderConfig);
+  } catch (decErr: any) {
+    if (
+      codecString.startsWith("hvc") ||
+      codecString.startsWith("hev") ||
+      isHevcFile
+    ) {
+      throw new Error(
+        "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+      );
+    }
+    throw decErr;
+  }
 
   for (const sample of samplesToProcess) {
     const type = sample.is_sync ? "key" : "delta";

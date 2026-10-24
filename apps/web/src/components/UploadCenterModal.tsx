@@ -55,10 +55,21 @@ function formatTimeAgo(timestamp?: number): string {
 
 export function getPlainStageText(item: UploadQueueItem): string {
   if (item.status === "failed" || item.status === "error") return "Failed";
-  if (item.previewStatus === "making" || item.subStatus === "making_preview") {
-    return "Making preview…";
+
+  if (item.status === "verified" || item.status === "done") {
+    if (item.previewStatus === "ready") {
+      return "Preview ready";
+    }
+    if (item.previewStatus === "missing" && item.previewReason) {
+      return item.previewReason.startsWith("Preview not possible")
+        ? item.previewReason
+        : `Preview not possible: ${item.previewReason}`;
+    }
+    if (item.subStatus === "making_preview" || item.previewStatus === "making") {
+      return "Making preview…";
+    }
+    return "Verified";
   }
-  if (item.status === "verified" || item.status === "done") return "Verified";
   if (item.subStatus === "budget_paused")
     return "Waiting (Daily limit reset at 5:30 AM)";
 

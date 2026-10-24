@@ -26,6 +26,7 @@ import {
   isRealVideoItem,
   calculatePreviewBatchCost,
   processSingleVideoPreview,
+  backgroundPreviewManager,
 } from "../utils/previewBatchService";
 import {
   verifyLibraryIntegrity,
@@ -680,6 +681,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return calculatePreviewBatchCost(allItems || []);
   }, [allItems]);
 
+  const [bgPreviewsStatus, setBgPreviewsStatus] = useState(() =>
+    backgroundPreviewManager.getStatus(),
+  );
+
+  useEffect(() => {
+    return backgroundPreviewManager.subscribe(() => {
+      setBgPreviewsStatus(backgroundPreviewManager.getStatus());
+    });
+  }, []);
+
+  const handleToggleBackgroundPreviews = (enabled: boolean) => {
+    backgroundPreviewManager.setEnabled(enabled, allItems || [], masterKey);
+  };
+
   const [showPreviewCostModal, setShowPreviewCostModal] = useState(false);
   const [isBatchPreviewing, setIsBatchPreviewing] = useState(false);
   const [isBatchPreviewPaused, setIsBatchPreviewPaused] = useState(false);
@@ -1185,10 +1200,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* ========================================================= */}
-          {/* 2d. VIDEO PREVIEWS (AUTOMATIC 360p PREVIEWS)              */}
+          {/* 2d. VIDEO PREVIEWS (BACKGROUND CATCH-UP)                  */}
           {/* ========================================================= */}
           <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-semibold text-text-primary">
@@ -1209,89 +1224,106 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </p>
               </div>
 
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={isBatchPreviewing || eligibleVideos.length === 0}
-                onClick={() => setShowPreviewCostModal(true)}
-                data-testid="create-previews-settings-btn"
-                className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
-              >
-                {isBatchPreviewing
-                  ? "Generating previews..."
-                  : eligibleVideos.length > 0
-                  ? `Create previews for existing videos (${eligibleVideos.length})`
-                  : "All videos have previews"}
-              </Button>
+              {/* Phase 2.1 Switch */}
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-xs font-medium text-text-primary max-w-[200px] text-right">
+                  Make previews for older videos in the background
+                </span>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bgPreviewsStatus.isEnabled}
+                    onChange={(e) => handleToggleBackgroundPreviews(e.target.checked)}
+                    data-testid="bg-previews-switch"
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-divider/40 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent"></div>
+                </label>
+              </div>
             </div>
 
-            {/* Cost Confirmation Dialog / Inline Card */}
-            {showPreviewCostModal && (
-              <div className="p-4 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-3 animate-in fade-in">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <div className="font-semibold text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-                      <Icon name="info" size={14} />
-                      <span>Preview generation cost & details</span>
-                    </div>
-                    <p className="text-[11px] text-text-secondary">
-                      Processes {eligibleVideos.length} video{eligibleVideos.length === 1 ? "" : "s"} one by one using in-browser WebCodecs. Photos, DNG, HEIC, and documents are strictly excluded.
-                    </p>
-                  </div>
-                  <IconButton
-                    size="sm"
-                    onClick={() => setShowPreviewCostModal(false)}
-                    aria-label="Close"
-                  >
-                    <Icon name="close" size={14} />
-                  </IconButton>
+            {/* Upfront Cost Breakdown & Time Estimate (Phase 2.1) */}
+            <div className="p-4 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-3">
+              <div className="font-semibold text-xs text-blue-600 dark:text-blue-400 flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <Icon name="info" size={14} />
+                  <span>Preview catch-up cost & details</span>
                 </div>
+                <span className="font-normal text-[11px] text-text-secondary">
+                  Est. time: ~{previewBatchCost.estimatedMinutes || 1} min (at ~5 MB/s)
+                </span>
+              </div>
+              <p className="text-[11px] text-text-secondary">
+                Processes older videos one by one when idle. Pauses automatically if an upload starts. Photos, DNG, HEIC, and documents are strictly excluded.
+              </p>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                    <span className="text-text-secondary block">Videos</span>
-                    <span className="font-semibold text-text-primary">{previewBatchCost.videoCount}</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                    <span className="text-text-secondary block">Download</span>
-                    <span className="font-semibold text-text-primary">{formatBytes(previewBatchCost.totalDownloadBytes)}</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                    <span className="text-text-secondary block">Est. Preview Upload</span>
-                    <span className="font-semibold text-text-primary">~{formatBytes(previewBatchCost.estimatedPreviewBytes)}</span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                    <span className="text-text-secondary block">Writes</span>
-                    <span className="font-semibold text-text-primary">+{previewBatchCost.telegramMessages} msgs, +{previewBatchCost.d1Writes} D1</span>
-                  </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                  <span className="text-text-secondary block">Videos</span>
+                  <span className="font-semibold text-text-primary">{previewBatchCost.videoCount}</span>
                 </div>
-
-                <div className="text-[11px] text-text-secondary">
-                  <span className="font-medium text-text-primary">Target videos:</span>{" "}
-                  {eligibleVideos.map((v) => v.name).join(", ")}
+                <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                  <span className="text-text-secondary block">Download</span>
+                  <span className="font-semibold text-text-primary">{formatBytes(previewBatchCost.totalDownloadBytes)}</span>
                 </div>
-
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="text"
-                    onClick={() => setShowPreviewCostModal(false)}
-                    className="text-xs h-8"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={handleStartBatchPreviews}
-                    data-testid="confirm-start-batch-previews-btn"
-                    className="text-xs h-8"
-                  >
-                    Confirm and start
-                  </Button>
+                <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                  <span className="text-text-secondary block">Telegram msgs</span>
+                  <span className="font-semibold text-text-primary">+{previewBatchCost.telegramMessages}</span>
+                </div>
+                <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                  <span className="text-text-secondary block">D1 writes</span>
+                  <span className="font-semibold text-text-primary">+{previewBatchCost.d1Writes}</span>
                 </div>
               </div>
-            )}
+
+              {bgPreviewsStatus.isEnabled && (
+                <div className="flex items-center justify-between pt-2 border-t border-divider/20 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-accent"></span>
+                    </span>
+                    <span className="text-text-secondary text-[11px]">
+                      {bgPreviewsStatus.isPausedByUpload
+                        ? "Paused (upload in progress)"
+                        : bgPreviewsStatus.isPaused
+                        ? "Paused by user"
+                        : bgPreviewsStatus.currentItemId
+                        ? "Processing next video in background..."
+                        : "Waiting for idle..."}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        if (bgPreviewsStatus.isPaused) {
+                          backgroundPreviewManager.resume(allItems || [], masterKey);
+                        } else {
+                          backgroundPreviewManager.pause();
+                        }
+                      }}
+                      className="text-[11px] h-7 px-2.5"
+                    >
+                      {bgPreviewsStatus.isPaused ? "Resume" : "Pause"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        backgroundPreviewManager.cancel();
+                        backgroundPreviewManager.setEnabled(false, allItems || [], masterKey);
+                      }}
+                      className="text-[11px] h-7 px-2.5 text-red-500 border-red-500/30 hover:bg-red-500/10"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Live Progress Bar during Batch Previews */}
             {isBatchPreviewing && batchPreviewProgress && (

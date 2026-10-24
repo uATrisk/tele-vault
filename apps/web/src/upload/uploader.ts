@@ -95,6 +95,9 @@ export interface UploadQueueItem {
   initialSize?: number;
   initialLastModified?: number;
   fileHandle?: any;
+  previewPromise?: Promise<any>;
+  previewResult?: any;
+  previewError?: string;
 }
 
 export function formatDetailedTechnicalError(err: any, retryCount?: number): string {
@@ -302,6 +305,10 @@ export class UploadManager {
           q.status === "verifying",
       )
     );
+  }
+
+  public getActiveUploads(): number {
+    return this.hasActiveUploads() ? 1 : 0;
   }
 
   public subscribe(listener: UploadListener): () => void {
@@ -566,6 +573,31 @@ export class UploadManager {
 
       if (handle) {
         idb.saveFileHandle(uploadId, handle).catch(() => {});
+      }
+
+      // Rule 1.1: Start making preview from LOCAL File with WebCodecs in parallel with original upload
+      const isVid =
+        file.type.startsWith("video/") ||
+        /\.(mp4|mov|m4v|mkv|webm|avi|wmv)$/i.test(file.name);
+      const isRealVid =
+        isVid &&
+        !/\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|ico|tiff|dng|raw|cr2|nef|arw|pdf|docx?|xlsx?|txt|zip|tar|gz|7z)$/i.test(
+          file.name,
+        );
+
+      if (isRealVid && typeof window !== "undefined") {
+        queueItem.previewPromise = import("./webcodecsPreview")
+          .then(({ generateWebCodecsPreview }) =>
+            generateWebCodecsPreview(file, file.name),
+          )
+          .then((res) => {
+            queueItem.previewResult = res;
+            return res;
+          })
+          .catch((err) => {
+            queueItem.previewError = err?.message || String(err);
+            return null;
+          });
       }
 
       this.queue.push(queueItem);
@@ -1721,8 +1753,19 @@ export class UploadManager {
     this.throttledNotify(true);
 
     try {
-      const { generateWebCodecsPreview } = await import("./webcodecsPreview");
-      const prevResult = await generateWebCodecsPreview(file, file.name);
+      let prevResult = item.previewResult;
+      if (!prevResult) {
+        if (item.previewPromise) {
+          prevResult = await item.previewPromise;
+        } else {
+          const { generateWebCodecsPreview } = await import("./webcodecsPreview");
+          prevResult = await generateWebCodecsPreview(file, file.name);
+        }
+      }
+
+      if (!prevResult) {
+        throw new Error(item.previewError || "Preview generation returned null");
+      }
 
       const previewKey = await deriveSubkey(
         masterKey,

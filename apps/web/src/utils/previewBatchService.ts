@@ -20,6 +20,7 @@ export interface PreviewBatchCost {
   telegramMessages: number;
   d1Writes: number;
   estimatedPreviewBytes: number;
+  estimatedMinutes?: number;
 }
 
 export interface PreviewBatchProgress {
@@ -33,8 +34,8 @@ export interface PreviewBatchProgress {
   isPaused: boolean;
 }
 
-export function isRealVideoItem(item: ItemManifest): boolean {
-  if (item.kind === "folder" || item.trashed) return false;
+export function isRealVideoItem(item: ItemManifest | { name: string; mime?: string; kind?: string }): boolean {
+  if (item.kind === "folder" || (item as any).trashed) return false;
   const name = (item.name || "").toLowerCase();
   const mime = (item.mime || "").toLowerCase();
 
@@ -48,7 +49,10 @@ export function isRealVideoItem(item: ItemManifest): boolean {
   return isVideoExt || isVideoMime;
 }
 
-export function calculatePreviewBatchCost(items: ItemManifest[]): {
+export function calculatePreviewBatchCost(
+  items: ItemManifest[],
+  measuredSpeedBytesPerSec: number = 5 * 1024 * 1024,
+): {
   eligibleVideos: ItemManifest[];
   cost: PreviewBatchCost;
 } {
@@ -61,6 +65,9 @@ export function calculatePreviewBatchCost(items: ItemManifest[]): {
     0,
   );
   const videoCount = eligibleVideos.length;
+  const speed = Math.max(1024 * 1024, measuredSpeedBytesPerSec);
+  const estimatedSeconds = Math.round(totalDownloadBytes / speed);
+  const estimatedMinutes = Math.max(1, Math.round(estimatedSeconds / 60));
 
   return {
     eligibleVideos,
@@ -70,6 +77,7 @@ export function calculatePreviewBatchCost(items: ItemManifest[]): {
       telegramMessages: videoCount,
       d1Writes: videoCount * 2,
       estimatedPreviewBytes: videoCount * 3 * 1024 * 1024, // ~3 MB per 360p preview
+      estimatedMinutes,
     },
   };
 }
@@ -235,3 +243,145 @@ export async function processSingleVideoPreview(
   onProgress?.("Preview ready", 100);
   return updatedItem;
 }
+
+export class BackgroundPreviewManager {
+  private isEnabled = false;
+  private isPaused = false;
+  private isPausedByUpload = false;
+  private currentItemId: string | null = null;
+  private currentUploadId: string | null = null;
+  private currentAbortController: AbortController | null = null;
+  private listeners: Set<() => void> = new Set();
+  private isRunning = false;
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      this.isEnabled =
+        localStorage.getItem("televault_bg_previews") === "true";
+    }
+  }
+
+  public subscribe(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  private notify() {
+    for (const cb of this.listeners) cb();
+  }
+
+  public getStatus() {
+    return {
+      isEnabled: this.isEnabled,
+      isPaused: this.isPaused,
+      isPausedByUpload: this.isPausedByUpload,
+      currentItemId: this.currentItemId,
+      isRunning: this.isRunning,
+    };
+  }
+
+  public async setEnabled(
+    enabled: boolean,
+    items: ItemManifest[],
+    masterKey: CryptoKey,
+  ) {
+    this.isEnabled = enabled;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("televault_bg_previews", String(enabled));
+    }
+    this.notify();
+    if (enabled) {
+      this.startLoop(items, masterKey);
+    } else {
+      this.cancel();
+    }
+  }
+
+  public pause() {
+    this.isPaused = true;
+    this.notify();
+  }
+
+  public resume(items: ItemManifest[], masterKey: CryptoKey) {
+    this.isPaused = false;
+    this.notify();
+    this.startLoop(items, masterKey);
+  }
+
+  public cancel() {
+    this.isPaused = false;
+    if (this.currentAbortController) {
+      this.currentAbortController.abort();
+      this.currentAbortController = null;
+    }
+    if (this.currentUploadId) {
+      api.cancelUpload(this.currentUploadId).catch(() => {});
+      this.currentUploadId = null;
+    }
+    this.currentItemId = null;
+    this.notify();
+  }
+
+  public async startLoop(items: ItemManifest[], masterKey: CryptoKey) {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    try {
+      while (this.isEnabled && !this.isPaused) {
+        // Rule 2.2: process one video at a time, only when no upload is running, and pause automatically if an upload starts
+        const { uploadManager } = await import("../upload/uploader");
+        if (uploadManager.getActiveUploads() > 0) {
+          this.isPausedByUpload = true;
+          this.notify();
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+        this.isPausedByUpload = false;
+        this.notify();
+
+        // Find next eligible video
+        const eligible = items.find((i) => isRealVideoItem(i) && !i.preview);
+        if (!eligible) {
+          // All done!
+          break;
+        }
+
+        this.currentItemId = eligible.id;
+        this.currentAbortController = new AbortController();
+        const uploadId = `bg_prev_${eligible.id}_${Date.now()}`;
+        this.currentUploadId = uploadId;
+        this.notify();
+
+        try {
+          const updated = await processSingleVideoPreview(
+            eligible,
+            masterKey,
+            undefined,
+            this.currentAbortController.signal,
+          );
+          Object.assign(eligible, updated);
+        } catch (err: any) {
+          console.warn(`Background preview failed for ${eligible.name}:`, err);
+          if (this.currentUploadId) {
+            await api.cancelUpload(this.currentUploadId).catch(() => {});
+          }
+          if (err?.message?.includes("Cancelled")) {
+            break;
+          }
+        } finally {
+          this.currentItemId = null;
+          this.currentUploadId = null;
+          this.currentAbortController = null;
+          this.notify();
+        }
+
+        // Brief yield between videos
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    } finally {
+      this.isRunning = false;
+      this.notify();
+    }
+  }
+}
+
+export const backgroundPreviewManager = new BackgroundPreviewManager();

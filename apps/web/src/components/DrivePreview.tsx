@@ -63,6 +63,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const mediaBlobRef = useRef<Blob | null>(null);
   const [playOriginalConfirmed, setPlayOriginalConfirmed] = useState(false);
   const [showLargeFileWarning, setShowLargeFileWarning] = useState(false);
+  const [showCreatePreviewConfirm, setShowCreatePreviewConfirm] = useState(false);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
   const [previewGenStage, setPreviewGenStage] = useState<string | null>(null);
   const [previewGenError, setPreviewGenError] = useState<string | null>(null);
@@ -348,7 +349,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   }, [item, masterKey, mediaUrl]);
 
   // Create preview for this video directly in the browser
-  const handleCreatePreviewNow = useCallback(async () => {
+  const handleConfirmAndStartPreview = useCallback(async () => {
+    setShowCreatePreviewConfirm(false);
     setIsGeneratingPreview(true);
     setPreviewGenStage("Preparing video...");
     setPreviewGenError(null);
@@ -692,7 +694,35 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             {isVid ? (
               <div className="flex flex-col items-center gap-3 pt-2">
                 {/* Create Preview Now Button / Progress */}
-                {isGeneratingPreview ? (
+                {showCreatePreviewConfirm ? (
+                  <div className="flex flex-col items-center gap-2 p-3 rounded-xl bg-white/10 border border-white/20 text-xs max-w-xs animate-in fade-in">
+                    <p className="text-white/90 text-center font-medium">
+                      This needs to download {formatBytes(item.size)} once (about{" "}
+                      {Math.max(
+                        1,
+                        Math.round(item.size / (5 * 1024 * 1024 * 60)),
+                      )}{" "}
+                      min). Continue?
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePreviewConfirm(false)}
+                        className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/80 font-medium text-xs cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmAndStartPreview}
+                        data-testid="confirm-create-preview-btn"
+                        className="px-3 py-1 rounded-full bg-accent text-white font-medium text-xs hover:brightness-110 cursor-pointer shadow-sm"
+                      >
+                        Continue
+                      </button>
+                    </div>
+                  </div>
+                ) : isGeneratingPreview ? (
                   <div className="flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-accent/20 border border-accent/40 text-xs font-mono text-white/90">
                     <svg
                       className="w-4 h-4 animate-spin text-accent"
@@ -718,7 +748,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={handleCreatePreviewNow}
+                    onClick={() => setShowCreatePreviewConfirm(true)}
                     data-testid="create-preview-now-btn"
                     className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
                   >
