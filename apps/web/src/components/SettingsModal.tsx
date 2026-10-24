@@ -23,6 +23,11 @@ import { formatBytes } from "../utils/folderTree";
 import { getFileTypeMeta } from "../utils/fileType";
 import { processMediaFile } from "../upload/media";
 import {
+  isRealVideoItem,
+  calculatePreviewBatchCost,
+  processSingleVideoPreview,
+} from "../utils/previewBatchService";
+import {
   verifyLibraryIntegrity,
   IntegrityResult,
   runCryptoSelfTests,
@@ -670,6 +675,117 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  // Requirement 3: Batch video previews for existing videos
+  const { eligibleVideos, cost: previewBatchCost } = React.useMemo(() => {
+    return calculatePreviewBatchCost(allItems || []);
+  }, [allItems]);
+
+  const [showPreviewCostModal, setShowPreviewCostModal] = useState(false);
+  const [isBatchPreviewing, setIsBatchPreviewing] = useState(false);
+  const [isBatchPreviewPaused, setIsBatchPreviewPaused] = useState(false);
+  const [batchPreviewProgress, setBatchPreviewProgress] = useState<{
+    current: number;
+    total: number;
+    currentName: string;
+    stage: string;
+    percent: number;
+  } | null>(null);
+  const [batchPreviewResult, setBatchPreviewResult] = useState<{
+    processed: number;
+    failed: number;
+    errors: Array<{ name: string; error: string }>;
+  } | null>(null);
+  const batchPreviewAbortRef = React.useRef<AbortController | null>(null);
+  const batchPreviewPauseRef = React.useRef(false);
+
+  const handleStartBatchPreviews = async () => {
+    setShowPreviewCostModal(false);
+    if (!masterKey || eligibleVideos.length === 0) return;
+    setIsBatchPreviewing(true);
+    setIsBatchPreviewPaused(false);
+    batchPreviewPauseRef.current = false;
+    setBatchPreviewResult(null);
+
+    const abortController = new AbortController();
+    batchPreviewAbortRef.current = abortController;
+
+    let processed = 0;
+    let failed = 0;
+    const errors: Array<{ name: string; error: string }> = [];
+
+    try {
+      for (let idx = 0; idx < eligibleVideos.length; idx++) {
+        if (abortController.signal.aborted) break;
+
+        // Handle pause
+        while (batchPreviewPauseRef.current) {
+          if (abortController.signal.aborted) break;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        if (abortController.signal.aborted) break;
+
+        const item = eligibleVideos[idx];
+        setBatchPreviewProgress({
+          current: idx + 1,
+          total: eligibleVideos.length,
+          currentName: item.name,
+          stage: "Starting...",
+          percent: Math.round((idx / eligibleVideos.length) * 100),
+        });
+
+        try {
+          const updated = await processSingleVideoPreview(
+            item,
+            masterKey,
+            (stage, pct) => {
+              setBatchPreviewProgress({
+                current: idx + 1,
+                total: eligibleVideos.length,
+                currentName: item.name,
+                stage,
+                percent: Math.round(
+                  ((idx + (pct || 0) / 100) / eligibleVideos.length) * 100,
+                ),
+              });
+            },
+            abortController.signal,
+          );
+          Object.assign(item, updated);
+          processed++;
+        } catch (err: any) {
+          if (abortController.signal.aborted) break;
+          failed++;
+          errors.push({ name: item.name, error: err?.message || String(err) });
+        }
+      }
+
+      setBatchPreviewResult({ processed, failed, errors });
+      onVaultUpdated(header);
+    } catch (err: any) {
+      console.error("Batch preview error:", err);
+    } finally {
+      setIsBatchPreviewing(false);
+      setIsBatchPreviewPaused(false);
+      setBatchPreviewProgress(null);
+      batchPreviewAbortRef.current = null;
+    }
+  };
+
+  const handlePauseBatchPreviews = () => {
+    batchPreviewPauseRef.current = !batchPreviewPauseRef.current;
+    setIsBatchPreviewPaused(batchPreviewPauseRef.current);
+  };
+
+  const handleCancelBatchPreviews = () => {
+    if (batchPreviewAbortRef.current) {
+      batchPreviewAbortRef.current.abort();
+    }
+    batchPreviewPauseRef.current = false;
+    setIsBatchPreviewing(false);
+    setIsBatchPreviewPaused(false);
+    setBatchPreviewProgress(null);
+  };
+
   // Duplicate items detection and safe trash flow (Requirement 7)
   const duplicateGroups = React.useMemo(() => {
     const groups = new Map<string, ItemManifest[]>();
@@ -1066,6 +1182,178 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
             </div>
+          </div>
+
+          {/* ========================================================= */}
+          {/* 2d. VIDEO PREVIEWS (AUTOMATIC 360p PREVIEWS)              */}
+          {/* ========================================================= */}
+          <div className="p-5 sm:p-6 rounded-2xl border border-divider/40 bg-surface shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-semibold text-text-primary">
+                    Video previews
+                  </h3>
+                  {eligibleVideos.length > 0 ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-medium border border-blue-500/20">
+                      {eligibleVideos.length} video{eligibleVideos.length === 1 ? "" : "s"} need preview
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
+                      <Icon name="check_circle" size={11} /> All videos ready
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  Generate fast 360p previews directly in your browser. Plays in seconds without downloading full originals.
+                </p>
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isBatchPreviewing || eligibleVideos.length === 0}
+                onClick={() => setShowPreviewCostModal(true)}
+                data-testid="create-previews-settings-btn"
+                className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+              >
+                {isBatchPreviewing
+                  ? "Generating previews..."
+                  : eligibleVideos.length > 0
+                  ? `Create previews for existing videos (${eligibleVideos.length})`
+                  : "All videos have previews"}
+              </Button>
+            </div>
+
+            {/* Cost Confirmation Dialog / Inline Card */}
+            {showPreviewCostModal && (
+              <div className="p-4 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-3 animate-in fade-in">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="font-semibold text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                      <Icon name="info" size={14} />
+                      <span>Preview generation cost & details</span>
+                    </div>
+                    <p className="text-[11px] text-text-secondary">
+                      Processes {eligibleVideos.length} video{eligibleVideos.length === 1 ? "" : "s"} one by one using in-browser WebCodecs. Photos, DNG, HEIC, and documents are strictly excluded.
+                    </p>
+                  </div>
+                  <IconButton
+                    size="sm"
+                    onClick={() => setShowPreviewCostModal(false)}
+                    aria-label="Close"
+                  >
+                    <Icon name="close" size={14} />
+                  </IconButton>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                    <span className="text-text-secondary block">Videos</span>
+                    <span className="font-semibold text-text-primary">{previewBatchCost.videoCount}</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                    <span className="text-text-secondary block">Download</span>
+                    <span className="font-semibold text-text-primary">{formatBytes(previewBatchCost.totalDownloadBytes)}</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                    <span className="text-text-secondary block">Est. Preview Upload</span>
+                    <span className="font-semibold text-text-primary">~{formatBytes(previewBatchCost.estimatedPreviewBytes)}</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface border border-divider/20">
+                    <span className="text-text-secondary block">Writes</span>
+                    <span className="font-semibold text-text-primary">+{previewBatchCost.telegramMessages} msgs, +{previewBatchCost.d1Writes} D1</span>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-text-secondary">
+                  <span className="font-medium text-text-primary">Target videos:</span>{" "}
+                  {eligibleVideos.map((v) => v.name).join(", ")}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="text"
+                    onClick={() => setShowPreviewCostModal(false)}
+                    className="text-xs h-8"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={handleStartBatchPreviews}
+                    data-testid="confirm-start-batch-previews-btn"
+                    className="text-xs h-8"
+                  >
+                    Confirm and start
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Live Progress Bar during Batch Previews */}
+            {isBatchPreviewing && batchPreviewProgress && (
+              <div className="space-y-2 p-3.5 rounded-xl bg-surface-secondary border border-divider/30 text-xs">
+                <div className="flex items-center justify-between text-[11px] font-medium text-text-primary">
+                  <span className="truncate max-w-[260px] sm:max-w-[340px]">
+                    [{batchPreviewProgress.current}/{batchPreviewProgress.total}] {batchPreviewProgress.currentName} — {batchPreviewProgress.stage}
+                  </span>
+                  <span>{batchPreviewProgress.percent}%</span>
+                </div>
+
+                <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className="bg-accent h-1.5 transition-all duration-200"
+                    style={{ width: `${Math.min(100, Math.max(0, batchPreviewProgress.percent))}%` }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handlePauseBatchPreviews}
+                    className="text-[11px] h-7 px-2.5"
+                  >
+                    {isBatchPreviewPaused ? "Resume" : "Pause"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleCancelBatchPreviews}
+                    className="text-[11px] h-7 px-2.5 text-red-500 hover:text-red-600 border-red-500/20"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* Final Batch Preview Result Card */}
+            {batchPreviewResult && (
+              <div className="p-3.5 rounded-xl bg-surface-secondary border border-divider/30 text-xs space-y-2 animate-in fade-in">
+                <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                  <Icon name="check_circle" size={15} />
+                  <span>
+                    Preview generation finished: {batchPreviewResult.processed} created, {batchPreviewResult.failed} failed.
+                  </span>
+                </div>
+                {batchPreviewResult.errors.length > 0 && (
+                  <div className="text-red-600 dark:text-red-400 text-[11px] space-y-1 pt-1">
+                    <div className="font-medium">Errors:</div>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {batchPreviewResult.errors.map((e, i) => (
+                        <li key={i}>
+                          <span className="font-semibold">{e.name}</span>: {e.error}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* ========================================================= */}

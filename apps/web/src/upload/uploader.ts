@@ -75,6 +75,7 @@ export interface UploadQueueItem {
     | "committing"
     | "verifying"
     | "verified"
+    | "making_preview"
     | "waiting_connection"
     | "rate_limited"
     | "server_busy"
@@ -89,7 +90,7 @@ export interface UploadQueueItem {
   isDuplicate?: boolean;
   ignoredReason?: string;
   verifiedAt?: string;
-  previewStatus?: "ready" | "missing" | "failed";
+  previewStatus?: "ready" | "missing" | "failed" | "making";
   previewReason?: string;
   initialSize?: number;
   initialLastModified?: number;
@@ -1692,6 +1693,142 @@ export class UploadManager {
 
     if (this.onItemCommittedCallback) {
       this.onItemCommittedCallback(manifest, 2);
+    }
+
+    // Requirement B: After original is verified and safe, generate video preview in background
+    const { isRealVideoItem } = await import("../utils/previewBatchService");
+    const uploadFileObj = item.file;
+    if (uploadFileObj && isRealVideoItem(manifest) && this.masterKey) {
+      this.generateUploadPreview(
+        item,
+        uploadFileObj,
+        manifest,
+        this.masterKey,
+      ).catch((err) => {
+        console.warn(`Background preview error for ${manifest.name}:`, err);
+      });
+    }
+  }
+
+  private async generateUploadPreview(
+    item: UploadQueueItem,
+    file: File,
+    manifest: ItemManifest,
+    masterKey: CryptoKey,
+  ): Promise<void> {
+    item.previewStatus = "making";
+    item.subStatus = "making_preview";
+    this.throttledNotify(true);
+
+    try {
+      const { generateWebCodecsPreview } = await import("./webcodecsPreview");
+      const prevResult = await generateWebCodecsPreview(file, file.name);
+
+      const previewKey = await deriveSubkey(
+        masterKey,
+        `file/${manifest.id}/preview`,
+      );
+      const fileIdBytes = hexToBytes(manifest.id);
+      const previewBytes = new Uint8Array(await prevResult.blob.arrayBuffer());
+      const encChunk = await encryptChunk(
+        previewKey,
+        fileIdBytes,
+        0,
+        1,
+        previewBytes,
+      );
+
+      const uploadId = `prev_${manifest.id}_${Date.now()}`;
+      const uploadRes = await api.uploadChunk(
+        uploadId,
+        1000,
+        encChunk,
+        undefined,
+        `prev_${file.name}.mp4`,
+      );
+
+      // Read-back verification of preview chunk
+      const downloadedCipher = await api.downloadChunk(uploadRes.fileId);
+      const decryptedPreview = await decryptChunk(
+        previewKey,
+        fileIdBytes,
+        0,
+        1,
+        downloadedCipher,
+      );
+      const actualPreviewSha = sha256Sync(decryptedPreview);
+      if (actualPreviewSha !== prevResult.sha256) {
+        try {
+          await api.cancelUpload(uploadId);
+        } catch {}
+        throw new Error(
+          "Preview read-back verification failed: SHA-256 mismatch",
+        );
+      }
+
+      const newRev = (manifest.rev || 2) + 1;
+      const updatedManifest: ItemManifest = {
+        ...manifest,
+        rev: newRev,
+        preview: {
+          kind: "video",
+          mime: "video/mp4",
+          width: prevResult.width,
+          height: prevResult.height,
+          durationMs: prevResult.durationMs,
+          size: prevResult.size,
+          sha256: prevResult.sha256,
+          generator: "webcodecs-360p",
+          version: 2,
+          generatedAt: new Date().toISOString(),
+          isSampled: prevResult.isSampled,
+          chunks: [
+            {
+              idx: 1000,
+              messageId: uploadRes.messageId,
+              fileId: uploadRes.fileId,
+              size: encChunk.byteLength,
+            },
+          ],
+        },
+        previewReason: null,
+      };
+
+      const manifestKey = await deriveSubkey(masterKey, "manifest");
+      const encManifest = await encryptManifest(
+        manifestKey,
+        fileIdBytes,
+        newRev,
+        updatedManifest,
+      );
+
+      await api.updateItem(
+        updatedManifest.id,
+        bytesToHex(encManifest),
+        manifest.rev || 2,
+        [
+          {
+            idx: 1000,
+            messageId: uploadRes.messageId,
+            fileId: uploadRes.fileId,
+            size: encChunk.byteLength,
+          },
+        ],
+      );
+
+      item.previewStatus = "ready";
+      item.subStatus = "verified";
+      this.throttledNotify(true);
+
+      if (this.onItemCommittedCallback) {
+        this.onItemCommittedCallback(updatedManifest, newRev);
+      }
+    } catch (err: any) {
+      console.warn(`Preview creation failed for ${file.name}:`, err);
+      item.previewStatus = "missing";
+      item.previewReason = err?.message || "Preview creation skipped";
+      item.subStatus = "verified";
+      this.throttledNotify(true);
     }
   }
 }

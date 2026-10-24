@@ -453,20 +453,19 @@ export async function runPreviews(argv: string[]) {
   const items = await apiClient.listAllItems(masterKey);
   const previewGen = new PreviewGenerator(apiClient, masterKey);
 
-  // Filter items that need previews
+  // Filter items that need previews (strictly real videos only; photos/DNG/documents skipped)
   const eligibleItems = items.filter((item) => {
     if (item.kind === "folder") return false;
-    if (!previewGen.needsPreview(item.name)) return false;
-    if (isVideosOnly && !previewGen.isVideo(item.name)) return false;
+    if (!previewGen.isVideo(item.name)) return false;
     if (isMissingOnly && item.preview) return false;
     return true;
   });
 
   console.log(
-    `Found ${eligibleItems.length} items needing preview generation.`,
+    `Found ${eligibleItems.length} videos needing preview generation.`,
   );
   if (eligibleItems.length === 0) {
-    console.log("All eligible media items already have previews.");
+    console.log("All eligible video items already have previews.");
     process.exit(0);
   }
 
@@ -474,24 +473,26 @@ export async function runPreviews(argv: string[]) {
 
   if (isDryRun) {
     console.log("\n🔍 DRY-RUN MODE (--dry-run specified):");
-    console.log("Analyzing eligible media and calculating resource requirements...\n");
+    console.log("Analyzing eligible videos and calculating resource requirements...\n");
     let totalEstimatedPrevBytes = 0;
+    const totalOriginalDownloadBytes = itemsToProcess.reduce(
+      (sum, item) => sum + (item.size || 0),
+      0,
+    );
 
     itemsToProcess.forEach((item, idx) => {
-      const isVid = previewGen.isVideo(item.name);
-      const estimatedPrevSize = isVid
-        ? Math.min(14 * 1024 * 1024, Math.max(2 * 1024 * 1024, Math.round(item.size * 0.1)))
-        : Math.min(2 * 1024 * 1024, Math.max(500 * 1024, Math.round(item.size * 0.05)));
+      const estimatedPrevSize = Math.min(
+        14 * 1024 * 1024,
+        Math.max(2 * 1024 * 1024, Math.round(item.size * 0.1)),
+      );
       totalEstimatedPrevBytes += estimatedPrevSize;
       const originalPieces = item.chunks ? item.chunks.length : 1;
-      const planDesc = isVid
-        ? "Transcode to 360p SDR (target 10-14 MB, hard cap 14 MB)"
-        : "Extract 2560px JPEG display preview via macOS sips (~500 KB - 2 MB)";
 
       console.log(
         ` [${idx + 1}/${itemsToProcess.length}] ${item.name} (${formatBytes(item.size)})` +
-          `\n   • Planned: ${planDesc}` +
-          `\n   • Storage: 1 piece (idx 1000, ~${formatBytes(estimatedPrevSize)})` +
+          `\n   • Planned: Transcode to 360p SDR (target 10-14 MB, hard cap 14 MB)` +
+          `\n   • Original download required: ${formatBytes(item.size)} (${originalPieces} pieces from vault)` +
+          `\n   • Preview upload: 1 piece (idx 1000, ~${formatBytes(estimatedPrevSize)})` +
           `\n   • Telegram cost: 1 new message upload` +
           `\n   • D1 cost: 1 chunk record + 1 manifest revision update` +
           `\n   • Safety: Original ${originalPieces} pieces & SHA-256 untouched`,
@@ -500,11 +501,12 @@ export async function runPreviews(argv: string[]) {
 
     console.log("\n==================================================");
     console.log(`DRY-RUN SUMMARY:`);
-    console.log(` • Items eligible for preview:   ${eligibleItems.length}`);
+    console.log(` • Items eligible for preview:   ${eligibleItems.length} (videos only; photos/DNG skipped)`);
     console.log(` • Items selected for run:       ${itemsToProcess.length}`);
+    console.log(` • True original download size:  ~${formatBytes(totalOriginalDownloadBytes)} (downloaded to transcode)`);
+    console.log(` • Estimated preview upload:     ~${formatBytes(totalEstimatedPrevBytes)}`);
     console.log(` • Total Telegram messages:      +${itemsToProcess.length}`);
     console.log(` • Total D1 database writes:     +${itemsToProcess.length * 2}`);
-    console.log(` • Estimated preview bandwidth:  ~${formatBytes(totalEstimatedPrevBytes)}`);
     console.log(` • Modifications to originals:   0 (originals 100% untouched)`);
     console.log(`✅ Dry-run complete. No changes were made to the vault.`);
     console.log("==================================================");

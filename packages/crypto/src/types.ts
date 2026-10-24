@@ -18,6 +18,7 @@ export interface VaultHeader {
 }
 
 export interface ChunkInfo {
+  idx?: number;
   messageId: number;
   fileId: string; // hex (16 bytes)
   size: number; // ciphertext size
@@ -44,6 +45,7 @@ export type ItemKind = "file" | "folder";
 export interface ItemManifest {
   v: 1 | 2;
   id: string; // hex (16 bytes)
+  rev?: number;
   kind?: ItemKind; // default 'file'
   parentId?: string | null; // null or missing = root
   name: string;

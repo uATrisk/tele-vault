@@ -63,6 +63,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const mediaBlobRef = useRef<Blob | null>(null);
   const [playOriginalConfirmed, setPlayOriginalConfirmed] = useState(false);
   const [showLargeFileWarning, setShowLargeFileWarning] = useState(false);
+  const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
+  const [previewGenStage, setPreviewGenStage] = useState<string | null>(null);
+  const [previewGenError, setPreviewGenError] = useState<string | null>(null);
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
@@ -343,6 +346,31 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       alert("Download failed");
     }
   }, [item, masterKey, mediaUrl]);
+
+  // Create preview for this video directly in the browser
+  const handleCreatePreviewNow = useCallback(async () => {
+    setIsGeneratingPreview(true);
+    setPreviewGenStage("Preparing video...");
+    setPreviewGenError(null);
+    try {
+      const { processSingleVideoPreview } = await import(
+        "../utils/previewBatchService"
+      );
+      const updated = await processSingleVideoPreview(
+        item,
+        masterKey,
+        (stage) => setPreviewGenStage(stage),
+      );
+      Object.assign(item, updated);
+      setIsGeneratingPreview(false);
+      setPreviewGenStage(null);
+      setPlayOriginalConfirmed(false);
+    } catch (err: any) {
+      setIsGeneratingPreview(false);
+      setPreviewGenStage(null);
+      setPreviewGenError(err?.message || "Preview generation failed");
+    }
+  }, [item, masterKey]);
 
   // Drag down to dismiss, swipe left/right for next/prev
   const bind = useDrag(
@@ -649,39 +677,82 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   </>
                 )}
               </div>
-              <p className="text-xs text-amber-400/90 pt-1 font-medium max-w-xs">
+              <p className="text-xs text-white/70 pt-1 font-medium max-w-xs">
                 {isVid
-                  ? (item.previewReason || "Preview generated on Mac CLI (npm run previews) · Web uploads store full original")
+                  ? (item.previewReason || "No preview yet")
                   : "Preview not available for this file type"}
               </p>
+              {previewGenError && (
+                <p className="text-xs text-red-400 font-mono max-w-xs">
+                  {previewGenError}
+                </p>
+              )}
             </div>
 
             {isVid ? (
-              <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  data-testid="download-original-card-btn"
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2"
-                >
-                  <Icon name="download" size={16} />
-                  <span>Download original ({formatBytes(item.size)})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (item.size > 2 * 1024 * 1024 * 1024) {
-                      setShowLargeFileWarning(true);
-                    } else {
-                      setPlayOriginalConfirmed(true);
-                    }
-                  }}
-                  data-testid="play-original-btn"
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 text-white hover:bg-white/15 font-medium text-sm transition-colors border border-white/15 flex items-center justify-center gap-2"
-                >
-                  <Icon name="play_arrow" size={16} />
-                  <span>Play original ({formatBytes(item.size)})</span>
-                </button>
+              <div className="flex flex-col items-center gap-3 pt-2">
+                {/* Create Preview Now Button / Progress */}
+                {isGeneratingPreview ? (
+                  <div className="flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-accent/20 border border-accent/40 text-xs font-mono text-white/90">
+                    <svg
+                      className="w-4 h-4 animate-spin text-accent"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                        fill="none"
+                        className="opacity-25"
+                      />
+                      <path
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                        className="opacity-75"
+                      />
+                    </svg>
+                    <span>{previewGenStage || "Creating preview..."}</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCreatePreviewNow}
+                    data-testid="create-preview-now-btn"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Icon name="video" size={16} />
+                    <span>Create preview now</span>
+                  </button>
+                )}
+
+                <div className="flex flex-col sm:flex-row items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    data-testid="download-original-card-btn"
+                    className="w-full sm:w-auto px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5"
+                  >
+                    <Icon name="download" size={14} />
+                    <span>Download original ({formatBytes(item.size)})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (item.size > 2 * 1024 * 1024 * 1024) {
+                        setShowLargeFileWarning(true);
+                      } else {
+                        setPlayOriginalConfirmed(true);
+                      }
+                    }}
+                    data-testid="play-original-btn"
+                    className="w-full sm:w-auto px-4 py-2 rounded-full bg-white/10 text-white/90 hover:bg-white/15 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5"
+                  >
+                    <Icon name="play_arrow" size={14} />
+                    <span>Play original ({formatBytes(item.size)})</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <button

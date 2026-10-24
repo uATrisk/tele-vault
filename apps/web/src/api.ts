@@ -350,11 +350,17 @@ export const api = {
     id: string,
     manifestHex: string,
     expectedRev: number,
+    chunks?: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }>,
   ): Promise<{ ok: boolean; rev: number; seq: number }> {
     const res = await fetch(`/api/items/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ manifest: manifestHex, expectedRev }),
+      body: JSON.stringify({ manifest: manifestHex, expectedRev, chunks }),
     });
     if (res.status === 409) {
       throw new Error("Conflict (409): Item was modified elsewhere");
