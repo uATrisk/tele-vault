@@ -418,6 +418,7 @@ export async function runUpload(folderArg: string, argv: string[]) {
 export async function runPreviews(argv: string[]) {
   const isMissingOnly = argv.includes("--missing");
   const isDryRun = argv.includes("--dry-run");
+  const isVideosOnly = argv.includes("--videos-only") || argv.includes("--video");
   let limit: number | null = null;
   const limitIdx = argv.indexOf("--limit");
   if (limitIdx !== -1 && argv[limitIdx + 1]) {
@@ -430,7 +431,7 @@ export async function runPreviews(argv: string[]) {
   console.log("       TeleVault Vault Preview Generator          ");
   console.log("==================================================");
   console.log(
-    `Mode:            ${isDryRun ? "DRY-RUN (No changes will be made)" : isMissingOnly ? "Missing Previews Only" : "All Eligible Media"}`,
+    `Mode:            ${isDryRun ? "DRY-RUN (No changes will be made)" : isMissingOnly ? "Missing Previews Only" : "All Eligible Media"}${isVideosOnly ? " [Videos Only]" : ""}`,
   );
   if (limit) console.log(`Limit:           At most ${limit} item(s)`);
   console.log(`Worker Endpoint: ${workerUrl}`);
@@ -456,6 +457,7 @@ export async function runPreviews(argv: string[]) {
   const eligibleItems = items.filter((item) => {
     if (item.kind === "folder") return false;
     if (!previewGen.needsPreview(item.name)) return false;
+    if (isVideosOnly && !previewGen.isVideo(item.name)) return false;
     if (isMissingOnly && item.preview) return false;
     return true;
   });
@@ -472,22 +474,27 @@ export async function runPreviews(argv: string[]) {
 
   if (isDryRun) {
     console.log("\n🔍 DRY-RUN MODE (--dry-run specified):");
-    console.log("Analyzing eligible videos and calculating resource requirements...\n");
+    console.log("Analyzing eligible media and calculating resource requirements...\n");
     let totalEstimatedPrevBytes = 0;
 
     itemsToProcess.forEach((item, idx) => {
-      const estimatedPrevSize = Math.min(
-        14 * 1024 * 1024,
-        Math.max(2 * 1024 * 1024, Math.round(item.size * 0.1)),
-      );
+      const isVid = previewGen.isVideo(item.name);
+      const estimatedPrevSize = isVid
+        ? Math.min(14 * 1024 * 1024, Math.max(2 * 1024 * 1024, Math.round(item.size * 0.1)))
+        : Math.min(2 * 1024 * 1024, Math.max(500 * 1024, Math.round(item.size * 0.05)));
       totalEstimatedPrevBytes += estimatedPrevSize;
+      const originalPieces = item.chunks ? item.chunks.length : 1;
+      const planDesc = isVid
+        ? "Transcode to 360p SDR (target 10-14 MB, hard cap 14 MB)"
+        : "Extract 2560px JPEG display preview via macOS sips (~500 KB - 2 MB)";
+
       console.log(
         ` [${idx + 1}/${itemsToProcess.length}] ${item.name} (${formatBytes(item.size)})` +
-          `\n   • Planned: Transcode to 360p SDR (target 10-14 MB, hard cap 14 MB)` +
+          `\n   • Planned: ${planDesc}` +
           `\n   • Storage: 1 piece (idx 1000, ~${formatBytes(estimatedPrevSize)})` +
           `\n   • Telegram cost: 1 new message upload` +
           `\n   • D1 cost: 1 chunk record + 1 manifest revision update` +
-          `\n   • Safety: Original ${item.chunks.length} pieces & SHA-256 untouched`,
+          `\n   • Safety: Original ${originalPieces} pieces & SHA-256 untouched`,
       );
     });
 
