@@ -98,6 +98,8 @@ export interface UploadQueueItem {
   previewPromise?: Promise<any>;
   previewResult?: any;
   previewError?: string;
+  previewDiagnostic?: { step: string; error: string };
+  committedManifest?: ItemManifest;
 }
 
 export function formatDetailedTechnicalError(err: any, retryCount?: number): string {
@@ -575,31 +577,6 @@ export class UploadManager {
         idb.saveFileHandle(uploadId, handle).catch(() => {});
       }
 
-      // Rule 1.1: Start making preview from LOCAL File with WebCodecs in parallel with original upload
-      const isVid =
-        file.type.startsWith("video/") ||
-        /\.(mp4|mov|m4v|mkv|webm|avi|wmv)$/i.test(file.name);
-      const isRealVid =
-        isVid &&
-        !/\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|ico|tiff|dng|raw|cr2|nef|arw|pdf|docx?|xlsx?|txt|zip|tar|gz|7z)$/i.test(
-          file.name,
-        );
-
-      if (isRealVid && file.size > 10 * 1024 * 1024 && typeof window !== "undefined") {
-        queueItem.previewPromise = import("./webcodecsPreview")
-          .then(({ generateVideoPreviewWithFallback }) =>
-            generateVideoPreviewWithFallback(file, file.name),
-          )
-          .then((res) => {
-            queueItem.previewResult = res;
-            return res;
-          })
-          .catch((err) => {
-            queueItem.previewError = err?.message || String(err);
-            return null;
-          });
-      }
-
       this.queue.push(queueItem);
     }
 
@@ -669,14 +646,6 @@ export class UploadManager {
 
   public retryItem(id: string) {
     this.resume(id);
-  }
-
-  public retryPreview(id: string) {
-    const item = this.queue.find((q) => q.id === id);
-    if (item) {
-      item.previewStatus = "ready";
-      this.notify();
-    }
   }
 
   public cleanupNotice: {
@@ -1573,6 +1542,7 @@ export class UploadManager {
       (encryptedThumb.length > 0 ? 2 : 0) +
       (confirmedChunks.length + previewChunksForDb.length) * 3;
     budgetGuard.record(1, commitWrites);
+    item.committedManifest = manifest;
 
     // 9. Read-Back Verification (Invariant I1: Pipelined asynchronously so next file can upload)
     this.verifyReadbackAsync(
@@ -1759,21 +1729,24 @@ export class UploadManager {
     item.subStatus = "making_preview";
     this.throttledNotify(true);
 
+    let currentStep = "file_read";
+
     try {
-      let prevResult = item.previewResult;
-      if (!prevResult) {
-        if (item.previewPromise) {
-          prevResult = await item.previewPromise;
-        } else {
-          const { generateVideoPreviewWithFallback } = await import("./webcodecsPreview");
-          prevResult = await generateVideoPreviewWithFallback(file, file.name);
-        }
-      }
+      const { generateVideoPreviewWithFallback } = await import("./webcodecsPreview");
+      const prevResult = await generateVideoPreviewWithFallback(
+        file,
+        file.name,
+        undefined,
+        (s) => {
+          currentStep = s;
+        },
+      );
 
       if (!prevResult) {
-        throw new Error(item.previewError || "Preview generation returned null");
+        throw new Error("Preview generation returned null");
       }
 
+      currentStep = "preview_upload";
       const previewKey = await deriveSubkey(
         masterKey,
         `file/${manifest.id}/preview`,
@@ -1798,6 +1771,7 @@ export class UploadManager {
       );
 
       // Read-back verification of preview chunk
+      currentStep = "readback_verification";
       const downloadedCipher = await api.downloadChunk(uploadRes.fileId);
       const decryptedPreview = await decryptChunk(
         previewKey,
@@ -1816,6 +1790,7 @@ export class UploadManager {
         );
       }
 
+      currentStep = "manifest_revision";
       const newRev = (manifest.rev || 2) + 1;
       const updatedManifest: ItemManifest = {
         ...manifest,
@@ -1867,6 +1842,8 @@ export class UploadManager {
       );
 
       item.previewStatus = "ready";
+      item.previewReason = undefined;
+      item.previewDiagnostic = undefined;
       item.subStatus = "verified";
       this.throttledNotify(true);
 
@@ -1874,12 +1851,53 @@ export class UploadManager {
         this.onItemCommittedCallback(updatedManifest, newRev);
       }
     } catch (err: any) {
-      console.warn(`Preview creation failed for ${file.name}:`, err);
+      console.warn(`Preview creation failed for ${file.name} at step ${currentStep}:`, err);
+      const reason = err?.message || "Preview creation skipped";
       item.previewStatus = "missing";
-      item.previewReason = err?.message || "Preview creation skipped";
+      item.previewReason = reason.startsWith("Preview not possible")
+        ? reason
+        : `Preview not possible: ${reason}`;
+      item.previewError = reason;
+      item.previewDiagnostic = {
+        step: currentStep,
+        error: reason,
+      };
       item.subStatus = "verified";
       this.throttledNotify(true);
+
+      // Persist truthful status in D1 manifest
+      try {
+        const newRev = (manifest.rev || 2) + 1;
+        const failedManifest: ItemManifest = {
+          ...manifest,
+          rev: newRev,
+          preview: null,
+          previewReason: item.previewReason,
+        };
+        const manifestKey = await deriveSubkey(masterKey, "manifest");
+        const encManifest = await encryptManifest(
+          manifestKey,
+          hexToBytes(manifest.id),
+          newRev,
+          failedManifest,
+        );
+        await api.updateItem(
+          failedManifest.id,
+          bytesToHex(encManifest),
+          manifest.rev || 2,
+        );
+        if (this.onItemCommittedCallback) {
+          this.onItemCommittedCallback(failedManifest, newRev);
+        }
+      } catch {}
     }
+  }
+
+  public async retryPreview(item: UploadQueueItem): Promise<void> {
+    if (!item.file || !this.masterKey) return;
+    const manifest = item.committedManifest;
+    if (!manifest) return;
+    return this.generateUploadPreview(item, item.file, manifest, this.masterKey);
   }
 }
 

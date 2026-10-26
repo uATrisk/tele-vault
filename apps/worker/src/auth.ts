@@ -332,8 +332,8 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
     }
   }
 
-  // Allow public health, login, and budget diagnostics routes after Origin check
-  if (path === "/api/health" || path === "/api/auth/login" || path === "/api/budget") {
+  // Allow public health, version, login, and budget diagnostics routes after Origin check
+  if (path === "/api/health" || path === "/api/version" || path === "/api/auth/login" || path === "/api/budget") {
     return next();
   }
 

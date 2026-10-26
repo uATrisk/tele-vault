@@ -15,9 +15,11 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "npm run dev",
+    command: process.env.PLAYWRIGHT_PROD
+      ? "concurrently -k -p '[{name}]' -n 'MOCK,WORKER,PROD_PREVIEW' -c 'magenta,cyan,green' 'npm run dev:mock' 'npm run dev:worker' 'npm run preview --workspace=apps/web -- --port 5173 --strictPort'"
+      : "npm run dev",
     url: "http://127.0.0.1:5173",
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 60000,
   },
   projects: [

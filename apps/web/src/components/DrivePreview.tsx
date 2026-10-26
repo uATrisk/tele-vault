@@ -17,7 +17,7 @@ import { IconButton } from "./ui/IconButton";
 import { Button } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
 import { getFileTypeMeta } from "../utils/fileType";
-import { formatBytes } from "../utils/folderTree";
+import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { api } from "../api";
 import { motion } from "motion/react";
 import { useDrag, usePinch } from "@use-gesture/react";
@@ -111,17 +111,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   }, [item.preview, isSmallVideo, item.size]);
 
   const formattedDate = useMemo(() => {
-    const d = item.takenAt || item.uploadedAt || item.modifiedAt;
-    if (!d) return null;
-    try {
-      return new Date(d).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-    } catch {
-      return null;
-    }
+    return formatRecordedAndUploadedDates(item);
   }, [item]);
 
   const formattedDuration = useMemo(() => {
@@ -684,7 +674,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               </div>
               <p className="text-xs text-white/70 pt-1 font-medium max-w-xs">
                 {isVid
-                  ? (item.previewReason || "No preview yet")
+                  ? (isGeneratingPreview
+                      ? "Making preview..."
+                      : item.previewReason && !item.previewReason.includes("generated automatically")
+                        ? (item.previewReason.startsWith("Preview not possible")
+                            ? item.previewReason
+                            : `Preview not possible: ${item.previewReason}`)
+                        : "Preview not possible: Not generated yet")
                   : "Preview not available for this file type"}
               </p>
               {previewGenError && (
@@ -746,7 +742,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                         className="opacity-75"
                       />
                     </svg>
-                    <span>{previewGenStage || "Creating preview..."}</span>
+                    <span>{previewGenStage || "Making preview..."}</span>
                   </div>
                 ) : (
                   <button
@@ -755,8 +751,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     data-testid="create-preview-now-btn"
                     className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <Icon name="video" size={16} />
-                    <span>Create preview now</span>
+                    <Icon name="refresh" size={16} />
+                    <span>Retry preview</span>
                   </button>
                 )}
 

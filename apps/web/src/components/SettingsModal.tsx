@@ -883,6 +883,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               Settings
             </h2>
+            <span
+              data-testid="app-version-badge"
+              className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-surface-secondary border border-divider/40 text-text-secondary font-medium select-all"
+            >
+              {typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "v1.0.0"}
+            </span>
           </div>
           <div className="flex items-center gap-3">
             <Button
@@ -901,6 +907,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Roomy Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8 space-y-6 text-sm">
+          {/* Version Info Card */}
+          <div className="p-4 rounded-2xl border border-divider/40 bg-surface shadow-xs flex items-center justify-between">
+            <div className="space-y-0.5">
+              <div className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
+                <Icon name="info" size={16} className="text-accent" />
+                <span>TeleVault App Version</span>
+              </div>
+              <p className="text-xs text-text-secondary">
+                Active build version
+              </p>
+            </div>
+            <span className="font-mono text-xs px-3 py-1 rounded-full bg-surface-secondary border border-divider/40 text-text-primary font-semibold select-all">
+              {typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "v1.0.0"}
+            </span>
+          </div>
+
           {/* ========================================================= */}
           {/* 1. THEME / APPEARANCE                                     */}
           {/* ========================================================= */}

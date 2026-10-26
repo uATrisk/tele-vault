@@ -82,6 +82,7 @@ export async function generateWebCodecsPreview(
   input: Blob | ArrayBuffer,
   fileName: string,
   onProgress?: (status: string, percent?: number) => void,
+  onStep?: (step: string) => void,
 ): Promise<PreviewResult> {
   const support = await checkWebCodecsSupport();
   if (!support.supported) {
@@ -95,6 +96,7 @@ export async function generateWebCodecsPreview(
     );
   }
 
+  onStep?.("file_read");
   onProgress?.("Reading video container...", 5);
   const buf = input instanceof ArrayBuffer ? input : await input.arrayBuffer();
 
@@ -102,6 +104,7 @@ export async function generateWebCodecsPreview(
   const MP4BoxModule = await import("mp4box");
   const MP4Box = (MP4BoxModule as any).default || MP4BoxModule;
 
+  onStep?.("demux");
   onProgress?.("Demuxing tracks...", 15);
   const mp4boxfile = MP4Box.createFile();
   let videoTrack: any = null;
@@ -284,6 +287,7 @@ export async function generateWebCodecsPreview(
 
   // Verify decoder config support
   const codecString = videoTrack.codec || "avc1.4d001f";
+  onStep?.(`decoder_configure (${codecString})`);
   const decoderConfig: VideoDecoderConfig = {
     codec: codecString,
     codedWidth: videoTrack.video.width,
@@ -308,6 +312,7 @@ export async function generateWebCodecsPreview(
     throw decErr;
   }
 
+  onStep?.("decode");
   for (let sIdx = 0; sIdx < samplesToProcess.length; sIdx++) {
     const sample = samplesToProcess[sIdx];
     const type = sample.is_sync ? "key" : "delta";
@@ -324,10 +329,12 @@ export async function generateWebCodecsPreview(
     }
   }
 
+  onStep?.("encode");
   await decoder.flush();
   decoder.close();
   await encoder.flush();
   encoder.close();
+  onStep?.("mux");
   muxer.finalize();
 
   const previewBytes = new Uint8Array(muxer.target.buffer);
@@ -362,10 +369,13 @@ export async function generateCanvasFallbackPreview(
   input: Blob | ArrayBuffer,
   fileName: string,
   onProgress?: (status: string, percent?: number) => void,
+  onStep?: (step: string) => void,
 ): Promise<PreviewResult> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     throw new Error("HTMLVideoElement fallback requires a browser window environment");
   }
+
+  onStep?.("canvas_fallback_load");
 
   const blob = input instanceof Blob ? input : new Blob([input], { type: "video/mp4" });
   const objectUrl = URL.createObjectURL(blob);
@@ -373,6 +383,16 @@ export async function generateCanvasFallbackPreview(
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
+  video.style.position = "fixed";
+  video.style.top = "-9999px";
+  video.style.left = "-9999px";
+  video.style.width = "1px";
+  video.style.height = "1px";
+  video.style.opacity = "0";
+  video.style.pointerEvents = "none";
+  if (typeof document !== "undefined" && document.body) {
+    document.body.appendChild(video);
+  }
   video.src = objectUrl;
 
   try {
@@ -389,7 +409,7 @@ export async function generateCanvasFallbackPreview(
       const timeout = setTimeout(() => {
         cleanup();
         reject(new Error("Timeout loading video in fallback player"));
-      }, 15000);
+      }, 30000);
       function cleanup() {
         clearTimeout(timeout);
         video.removeEventListener("loadedmetadata", onLoaded);
@@ -524,6 +544,9 @@ export async function generateCanvasFallbackPreview(
     };
   } finally {
     try {
+      if (video.parentNode) {
+        video.parentNode.removeChild(video);
+      }
       URL.revokeObjectURL(objectUrl);
       video.src = "";
     } catch {}
@@ -539,6 +562,7 @@ export async function generateVideoPreviewWithFallback(
   input: Blob | ArrayBuffer,
   fileName: string,
   onProgress?: (status: string, percent?: number) => void,
+  onStep?: (step: string) => void,
 ): Promise<PreviewResult> {
   const forceFallback =
     typeof window !== "undefined" &&
@@ -549,12 +573,13 @@ export async function generateVideoPreviewWithFallback(
     (window as any).__forceBothPreviewFailures === true;
 
   if (forceBothFail) {
+    onStep?.("demux");
     throw new Error("Decoder failure: Injected decoder error on both WebCodecs and fallback");
   }
 
   if (!forceFallback) {
     try {
-      return await generateWebCodecsPreview(input, fileName, onProgress);
+      return await generateWebCodecsPreview(input, fileName, onProgress, onStep);
     } catch (primaryErr: any) {
       console.warn("[webcodecs] Primary WebCodecs decode failed, trying HTMLVideoElement canvas fallback:", primaryErr);
       if (
@@ -568,8 +593,9 @@ export async function generateVideoPreviewWithFallback(
   }
 
   try {
+    onStep?.("canvas_fallback");
     onProgress?.("Generating sampled fallback preview...", 15);
-    return await generateCanvasFallbackPreview(input, fileName, onProgress);
+    return await generateCanvasFallbackPreview(input, fileName, onProgress, onStep);
   } catch (fallbackErr: any) {
     console.error("[webcodecs] Fallback preview generation also failed:", fallbackErr);
     throw new Error(`Decoder failure: ${fallbackErr?.message || "Playback error in both WebCodecs and canvas fallback"}`);

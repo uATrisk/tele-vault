@@ -138,7 +138,7 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
     expect(rootHeaders["strict-transport-security"]).toBe(
       "max-age=31536000; includeSubDomains; preload",
     );
-    expect(rootHeaders["cache-control"]).toBeUndefined();
+    expect(rootHeaders["cache-control"]).toBe("no-cache, no-store, must-revalidate");
 
     // 2. Hashed JS asset "/assets/index-DI-hhmUT.js"
     const assetHeaders = resolveStaticHeaders("/assets/index-DI-hhmUT.js");

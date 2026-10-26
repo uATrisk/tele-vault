@@ -65,8 +65,8 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
       if (file.size <= 10 * 1024 * 1024) {
         previewReason = "Small video (<10 MB): original plays directly";
       } else {
-        // Videos > 10 MB: Previews are generated automatically during upload via WebCodecs.
-        previewReason = "Preview generated automatically on upload";
+        // Videos > 10 MB: Initial reason is null until preview is generated or fails
+        previewReason = null;
       }
     } catch (err: any) {
       // Decode failed (e.g. HEVC/HDR or unplayable container)

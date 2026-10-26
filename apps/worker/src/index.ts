@@ -13,6 +13,7 @@ import {
 } from "./auth";
 import { buildAndPinSnapshot } from "./snapshot";
 import { restoreFromTelegram } from "./restore";
+import { APP_VERSION } from "./version";
 
 function hexToBytes(hex: string): Uint8Array {
   const bytes = new Uint8Array(hex.length / 2);
@@ -66,6 +67,20 @@ app.use("*", async (c, next) => {
     );
   }
 
+  // Prevent caching of HTML documents so browser always receives latest release
+  const reqPath = c.req.path;
+  const contentType = res.headers.get("content-type") || "";
+  if (
+    contentType.includes("text/html") ||
+    reqPath === "/" ||
+    reqPath === "/index.html" ||
+    reqPath.endsWith(".html")
+  ) {
+    res.headers.set("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.headers.set("Pragma", "no-cache");
+    res.headers.set("Expires", "0");
+  }
+
   // API responses must default to no-store unless explicitly cached
   if (c.req.path.startsWith("/api") && !res.headers.has("Cache-Control")) {
     res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -103,6 +118,13 @@ export function isProtectedMessage(
 
 // 3. Public Endpoints (exempted in authMiddleware)
 app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/api/version", (c) =>
+  c.json({
+    ok: true,
+    version: APP_VERSION,
+    env: c.env.ENVIRONMENT || "development",
+  }),
+);
 
 app.post("/api/auth/login", async (c) => {
   // Origin check for login endpoint defense-in-depth (SEC-03)
@@ -1231,10 +1253,33 @@ app.delete("/api/items/:id", async (c) => {
 
   // 1. Fetch chunks to delete Telegram messages
   const chunkRows = await c.env.DB.prepare(
-    "SELECT message_id FROM chunks WHERE item_id = ?",
+    "SELECT message_id, idx FROM chunks WHERE item_id = ?",
   )
     .bind(id)
-    .all<{ message_id: number }>();
+    .all<{ message_id: number; idx: number }>();
+
+  const messageIds = chunkRows.results.map((r) => r.message_id);
+
+  // Safety invariant check (Requirement 2.1):
+  // Ensure NO message ID is referenced by ANY other live or trashed item in chunks table.
+  if (messageIds.length > 0) {
+    const placeholders = messageIds.map(() => "?").join(",");
+    const sharedChunks = await c.env.DB.prepare(
+      `SELECT item_id, message_id FROM chunks WHERE message_id IN (${placeholders}) AND item_id != ?`,
+    )
+      .bind(...messageIds, id)
+      .all<{ item_id: string; message_id: number }>();
+
+    if (sharedChunks.results && sharedChunks.results.length > 0) {
+      return c.json(
+        {
+          ok: false,
+          error: `Safety invariant violation: message #${sharedChunks.results[0].message_id} is referenced by another item (${sharedChunks.results[0].item_id}). Deletion aborted.`,
+        },
+        409,
+      );
+    }
+  }
 
   // Delete Telegram messages for this item, tracking failures without pretending they succeeded
   const failedMessages: Array<{ messageId: number; error: string }> = [];

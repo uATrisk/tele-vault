@@ -60,13 +60,16 @@ export function getPlainStageText(item: UploadQueueItem): string {
     if (item.previewStatus === "ready") {
       return "Preview ready";
     }
-    if (item.previewStatus === "missing" && item.previewReason) {
+    if (item.subStatus === "making_preview" || item.previewStatus === "making") {
+      return "Making preview…";
+    }
+    if (item.previewStatus === "missing" || item.previewStatus === "failed") {
+      if (!item.previewReason || item.previewReason.includes("generated automatically")) {
+        return "Preview not possible: Not generated yet";
+      }
       return item.previewReason.startsWith("Preview not possible")
         ? item.previewReason
         : `Preview not possible: ${item.previewReason}`;
-    }
-    if (item.subStatus === "making_preview" || item.previewStatus === "making") {
-      return "Making preview…";
     }
     return "Verified";
   }
@@ -843,6 +846,27 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                           </span>
                         )}
                       </div>
+
+                      {/* Diagnostic line for failed preview & Retry button */}
+                      {item.previewDiagnostic && (item.previewStatus === "missing" || item.previewStatus === "failed") && (
+                        <div className="flex items-center justify-between text-[11px] text-amber-600 dark:text-amber-400 font-mono mt-1 pt-0.5 border-t border-divider/20">
+                          <span className="truncate">
+                            Step: {item.previewDiagnostic.step} · {item.previewDiagnostic.error}
+                          </span>
+                          {item.file && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                uploadManager.retryPreview(item);
+                              }}
+                              className="ml-2 px-2 py-0.5 rounded bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-text-primary font-sans text-[10px] shrink-0 cursor-pointer shadow-xs"
+                            >
+                              Retry
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       {/* Part C.4 Warning: Paused uploads exceeding 48h Telegram limit */}
                       {(isPaused || item.subStatus === "budget_paused") &&

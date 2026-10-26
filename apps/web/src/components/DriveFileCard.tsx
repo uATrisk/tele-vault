@@ -8,6 +8,7 @@ import { api } from "../api";
 import { hexToBytes } from "@televault/crypto";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
 import { truncateMiddle } from "../lib/utils";
+import { formatRecordedAndUploadedDates } from "../utils/folderTree";
 
 interface DriveFileCardProps {
   item: ItemManifest;
@@ -291,6 +292,13 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           <Icon name="more_vert" size={18} />
         </button>
       </div>
+
+      {/* Date Row (Recorded / Uploaded) */}
+      {formatRecordedAndUploadedDates(item) && (
+        <div className="text-[11px] text-text-secondary truncate mt-0.5 px-0.5">
+          {formatRecordedAndUploadedDates(item)}
+        </div>
+      )}
 
       {/* Context Menu */}
       {isMenuOpen && menuBtnRef.current && (

@@ -316,3 +316,42 @@ export function formatDriveDate(dateStr: string): string {
     return dateStr;
   }
 }
+
+/**
+ * Formats recorded and uploaded dates: "Recorded <date> · Uploaded <date>".
+ * Old items without uploadedAt show only recorded date: "Recorded <date>".
+ */
+export function formatRecordedAndUploadedDates(item: {
+  takenAt?: string | null;
+  uploadedAt?: string | null;
+  modifiedAt?: string | null;
+}): string {
+  const formatDateOnly = (dStr: string): string => {
+    try {
+      const d = new Date(dStr);
+      if (isNaN(d.getTime())) return "";
+      return d.toLocaleDateString([], {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    } catch {
+      return "";
+    }
+  };
+
+  const recordedRaw = item.takenAt || item.modifiedAt;
+  const recordedStr = recordedRaw ? formatDateOnly(recordedRaw) : "";
+  const uploadedStr = item.uploadedAt ? formatDateOnly(item.uploadedAt) : "";
+
+  if (recordedStr && uploadedStr && recordedStr !== uploadedStr) {
+    return `Recorded ${recordedStr} · Uploaded ${uploadedStr}`;
+  }
+  if (recordedStr) {
+    return `Recorded ${recordedStr}`;
+  }
+  if (uploadedStr) {
+    return `Uploaded ${uploadedStr}`;
+  }
+  return "";
+}

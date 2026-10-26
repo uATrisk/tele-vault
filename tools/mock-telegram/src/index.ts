@@ -44,7 +44,7 @@ export interface FaultInjectionConfig {
 export class MockTelegramServer {
   private server: http.Server;
   private port: number = 0;
-  private messageCounter = 1000;
+  private messageCounter = Math.max(1000, Math.floor(Date.now() / 1000));
   private fileCounter = 5000;
 
   public chats = new Map<number, MockTelegramChat>();
@@ -104,7 +104,7 @@ export class MockTelegramServer {
     this.messages.clear();
     this.files.clear();
     this.faultConfig = null;
-    this.messageCounter = 1000;
+    this.messageCounter = Math.max(1000, Math.floor(Date.now() / 1000));
     this.fileCounter = 5000;
     this.initDefaultChat();
   }

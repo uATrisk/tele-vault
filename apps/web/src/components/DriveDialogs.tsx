@@ -408,20 +408,6 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
           This can't be undone.
         </p>
 
-        {failedDeletes && failedDeletes.length > 0 && (
-          <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 space-y-1">
-            <div className="font-semibold flex items-center gap-1.5">
-              <Icon name="info" size={16} />
-              <span>{failedDeletes.length} message(s) could not be removed:</span>
-            </div>
-            <ul className="list-disc pl-4 space-y-0.5 font-mono text-[11px] max-h-24 overflow-y-auto">
-              {failedDeletes.map((f, i) => (
-                <li key={i}>Message #{f.messageId}: {f.error}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
         {isDeleting && (
           <div className="pt-2 animate-in fade-in duration-150">
             <div className="flex items-center justify-between text-xs text-text-secondary mb-1.5 font-medium">

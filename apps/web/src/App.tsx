@@ -208,6 +208,42 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme, isDark]);
 
+  // Server Build Version Synchronization
+  const [newVersionAvailable, setNewVersionAvailable] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const checkVersion = async () => {
+      try {
+        const res = await fetch("/api/version");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (
+          active &&
+          data.ok &&
+          data.version &&
+          typeof __APP_VERSION__ !== "undefined" &&
+          data.version !== __APP_VERSION__
+        ) {
+          setNewVersionAvailable(data.version);
+        }
+      } catch {}
+    };
+
+    checkVersion();
+    const interval = setInterval(checkVersion, 60000);
+    const onFocus = () => checkVersion();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
+
   // 2. Hash Routing synchronization
   const parseHash = useCallback(() => {
     const hash = window.location.hash || "#/drive";
@@ -1210,6 +1246,26 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-page text-text-primary overflow-hidden font-sans">
+      {/* New Version Available Reload Banner */}
+      {newVersionAvailable && (
+        <div
+          data-testid="new-version-banner"
+          className="w-full bg-accent text-white px-4 py-2 text-xs font-medium flex items-center justify-between shadow-md z-50 shrink-0"
+        >
+          <div className="flex items-center gap-2">
+            <Icon name="info" size={16} />
+            <span>New version available ({newVersionAvailable}), please reload to update.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-3 py-1 bg-white text-accent font-semibold rounded-full hover:bg-white/90 text-xs cursor-pointer shadow-sm transition-colors"
+          >
+            Reload
+          </button>
+        </div>
+      )}
+
       {/* 1. Header (64px) */}
       <DriveHeader
         searchQuery={searchQuery}
@@ -1452,7 +1508,6 @@ export const App: React.FC = () => {
           }
           isDeleting={isDeleting}
           deleteProgress={deleteProgress}
-          failedDeletes={failedTelegramDeletes}
         />
       )}
 

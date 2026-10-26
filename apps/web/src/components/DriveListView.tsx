@@ -3,7 +3,7 @@ import { ItemManifest } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { Checkbox } from "./ui/Checkbox";
 import { getFileTypeMeta } from "../utils/fileType";
-import { formatBytes, formatDriveDate } from "../utils/folderTree";
+import { formatBytes, formatDriveDate, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { UploadQueueItem } from "../upload/uploader";
 
 export type SortField = "name" | "modified" | "size";
@@ -252,7 +252,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
 
                 {/* Last modified column */}
                 <td className="px-4 py-2 text-text-secondary text-xs hidden sm:table-cell">
-                  {formatDriveDate(item.uploadedAt)}
+                  {formatRecordedAndUploadedDates(item) || (item.uploadedAt ? formatDriveDate(item.uploadedAt) : "—")}
                 </td>
 
                 {/* File size column */}

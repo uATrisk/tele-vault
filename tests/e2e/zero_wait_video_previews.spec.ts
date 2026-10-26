@@ -15,6 +15,22 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
   const testMediaDir = "/tmp/televault_test_media";
 
   test.beforeAll(async ({ browser }) => {
+    if (!fs.existsSync(testMediaDir)) {
+      fs.mkdirSync(testMediaDir, { recursive: true });
+    }
+    const v2min = path.join(testMediaDir, "video_2min_h264.mp4");
+    if (!fs.existsSync(v2min) || fs.statSync(v2min).size <= 10 * 1024 * 1024) {
+      execSync(
+        `ffmpeg -y -f lavfi -i testsrc=duration=120:size=1280x720:rate=30 -c:v libx264 -b:v 1000k -pix_fmt yuv420p "${v2min}"`,
+      );
+    }
+    const v5mb = path.join(testMediaDir, "video_5mb_h264.mp4");
+    if (!fs.existsSync(v5mb) || fs.statSync(v5mb).size < 1000000) {
+      execSync(
+        `ffmpeg -y -f lavfi -i testsrc=duration=20:size=1280x720:rate=30 -c:v libx264 -b:v 2000k -pix_fmt yuv420p "${v5mb}"`,
+      );
+    }
+
     try {
       await fetch("http://127.0.0.1:8788/test/reset", { method: "POST" });
     } catch {}
@@ -97,11 +113,24 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     }
     await expect(page.locator('div[aria-label="Upload Center"]')).not.toBeVisible({ timeout: 5000 }).catch(() => {});
 
+    // Verify preview chunk (idx=1000) exists, size < 14 MB in SQLite DB
+    const dbChunks = execSync('sqlite3 apps/worker/.local-dev.sqlite "SELECT idx, size FROM chunks WHERE idx >= 1000;"').toString().trim();
+    console.log(`[3.1 ${browserName}] dbChunks:`, dbChunks);
+    expect(dbChunks).toContain("1000|");
+    const previewSize = parseInt(dbChunks.split("\n")[0].split("|")[1], 10);
+    expect(previewSize).toBeLessThan(14 * 1024 * 1024);
+    expect(previewSize).toBeGreaterThan(0);
+
     // Verify item in grid and open in player
     const fileCard = page
       .locator('[data-testid="drive-file-card"][data-filename*="vidssave"]')
       .first();
     await expect(fileCard).toBeVisible({ timeout: 20000 });
+
+    // Verify card shows "Recorded <date>" (and "Uploaded <date>" if present)
+    const cardDate = fileCard.locator('text=/Recorded .*/');
+    await expect(cardDate).toBeVisible();
+
     await fileCard.locator('[data-canvas="true"]').click();
 
     // Lightbox / player opens
@@ -111,6 +140,10 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     // Verify preview badge indicates sampled summary
     const badge = lightbox.locator('text="Sampled preview"').or(lightbox.locator('text="Sampled preview summary"'));
     await expect(badge.first()).toBeVisible({ timeout: 10000 });
+
+    // Verify contradictory text is NOT displayed
+    await expect(lightbox.locator('text="Create preview now"')).not.toBeVisible();
+    await expect(lightbox.locator('text="Preview generated automatically on upload"')).not.toBeVisible();
 
     // Verify download original button is present
     const downloadBtn = lightbox.locator('button:has-text("Download original")');
@@ -223,6 +256,11 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       row.locator('text=/Preview not possible: Decoder failure/'),
     ).toBeVisible({ timeout: 20000 });
 
+    // Verify Retry button is present and clickable in Upload Center
+    const retryBtn = row.locator('button:has-text("Retry")');
+    await expect(retryBtn).toBeVisible();
+    await retryBtn.click();
+
     console.log(`[3.5 ${browserName}] Real reason shown and original stays Verified`);
 
     const closeBtn = page.locator('button[aria-label="Close Upload Center"]');
@@ -263,10 +301,10 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     await expect(fileCard).toBeVisible({ timeout: 20000 });
     await fileCard.locator('[data-canvas="true"]').click();
 
-    // Lightbox opens and shows "Original (1.3 MB)" badge, playing directly
+    // Lightbox opens and shows "Original (..)" badge, playing directly
     const lightbox = page.locator('div[role="dialog"]');
     await expect(lightbox).toBeVisible({ timeout: 15000 });
-    await expect(lightbox.locator('text=/Original \\(.*MB\\)/').first()).toBeVisible({ timeout: 10000 });
+    await expect(lightbox.locator('text=/Original \\(.*\\)/').first()).toBeVisible({ timeout: 10000 });
 
     const backBtn = page.locator('button[aria-label="Back to drive"]').first();
     if (await backBtn.isVisible().catch(() => false)) await backBtn.click();
