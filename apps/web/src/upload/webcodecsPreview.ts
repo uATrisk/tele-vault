@@ -314,6 +314,14 @@ export async function generateWebCodecsPreview(
 
   onStep?.("decode");
   for (let sIdx = 0; sIdx < samplesToProcess.length; sIdx++) {
+    if (decoder.decodeQueueSize > 8) {
+      await new Promise<void>((r) => {
+        decoder.ondequeue = () => {
+          decoder.ondequeue = null;
+          r();
+        };
+      });
+    }
     const sample = samplesToProcess[sIdx];
     const type = sample.is_sync ? "key" : "delta";
     decoder.decode(
@@ -330,9 +338,19 @@ export async function generateWebCodecsPreview(
   }
 
   onStep?.("encode");
-  await decoder.flush();
+  await Promise.race([
+    decoder.flush(),
+    new Promise<void>((_, reject) =>
+      setTimeout(() => reject(new Error("VideoDecoder flush timed out")), 4000),
+    ),
+  ]);
   decoder.close();
-  await encoder.flush();
+  await Promise.race([
+    encoder.flush(),
+    new Promise<void>((_, reject) =>
+      setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 4000),
+    ),
+  ]);
   encoder.close();
   onStep?.("mux");
   muxer.finalize();
