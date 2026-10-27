@@ -417,7 +417,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-      className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white select-none"
+      className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white select-none"
     >
       {/* Top Bar */}
       <div className="flex items-center justify-between h-16 px-4 bg-black/40 backdrop-blur-md border-b border-white/10 shrink-0">
@@ -634,7 +634,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               src={mediaUrl}
               autoPlay
               loop
-              badgeText={previewBadgeText}
             />
           ) : (
             <div
@@ -836,21 +835,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         </div>
 
         {/* Center: File metadata (Date • Size • Duration • Preview Size) */}
-        <div className="hidden sm:flex items-center gap-2.5 text-xs text-white/70 font-mono">
+        <div className="hidden sm:flex items-center gap-2 text-xs text-white/60 font-mono">
           {formattedDate && <span>{formattedDate}</span>}
           <span>•</span>
-          <span>{formatBytes(item.size)}</span>
-          {formattedDuration && (
-            <>
-              <span>•</span>
-              <span>{formattedDuration}</span>
-            </>
-          )}
+          <span>Original: {formatBytes(item.size)}{formattedDuration ? ` (${formattedDuration})` : ""}</span>
           {item.preview && (
             <>
               <span>•</span>
-              <span className="text-emerald-400">
+              <span className="text-indigo-400 font-medium">
                 Preview: {formatBytes(item.preview.size)}
+                {item.preview.durationMs
+                  ? ` (${Math.floor(item.preview.durationMs / 60000)}:${(Math.floor(item.preview.durationMs / 1000) % 60).toString().padStart(2, "0")})`
+                  : ""}
               </span>
             </>
           )}
