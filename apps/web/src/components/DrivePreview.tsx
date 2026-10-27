@@ -16,6 +16,7 @@ import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
 import { Button } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
+import { VideoPlayer } from "./VideoPlayer";
 import { getFileTypeMeta } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { api } from "../api";
@@ -312,20 +313,22 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setForcePlayOriginal(false);
   }, [item.id]);
 
-  // Keyboard navigation: Esc to close, Arrow keys for prev/next
+  // Keyboard navigation: Esc to close, Arrow keys for prev/next (only for non-video items)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const isVideoActive =
+        meta.category === "video" || item.preview?.kind === "video";
       if (e.key === "Escape") {
         onClose();
-      } else if (e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight" && !isVideoActive) {
         onNext();
-      } else if (e.key === "ArrowLeft") {
+      } else if (e.key === "ArrowLeft" && !isVideoActive) {
         onPrev();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, onNext, onPrev]);
+  }, [onClose, onNext, onPrev, meta.category, item.preview?.kind]);
 
   // Download media file
   const handleDownload = useCallback(async () => {
@@ -627,13 +630,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           </div>
         ) : meta.previewable && mediaUrl ? (
           meta.category === "video" || item.preview?.kind === "video" ? (
-            <video
+            <VideoPlayer
               src={mediaUrl}
-              controls
               autoPlay
               loop
-              playsInline
-              className="w-full max-w-4xl max-h-[80vh] aspect-video object-contain rounded-xl shadow-2xl bg-black"
+              badgeText={previewBadgeText}
             />
           ) : (
             <div

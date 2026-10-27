@@ -482,29 +482,29 @@ export async function generateCanvasFallbackPreview(
         : 300;
 
     // Preview Duration Policy:
-    // 1. Proportional: ~10x compressed summary (durationSec / 10).
-    //    E.g. 14 mins (840s) -> ~84s preview.
-    // 2. Minimum duration: At least 30 seconds for videos >= 30s.
-    //    For short videos (< 30s), match original duration (min 5s).
-    // 3. Upper ceiling: Max 120s (2 minutes) so preview stays lightweight (< 2.5 MB) and fast.
+    // 1. Proportional: ~15-20% compressed summary (durationSec / 6).
+    //    E.g. 14 mins (840s) -> ~140s (2 min 20 sec) preview.
+    // 2. Minimum duration: At least 60 seconds (1 full minute) for videos >= 60s.
+    //    For short videos (< 60s), match original duration (min 10s).
+    // 3. Upper ceiling: Max 180s (3 full minutes) so preview stays fast and lightweight (< 3.5 MB).
     let targetDurationSec: number;
-    if (durationSec >= 30) {
-      targetDurationSec = Math.max(30, Math.round(durationSec / 10));
+    if (durationSec >= 60) {
+      targetDurationSec = Math.max(60, Math.round(durationSec / 6));
     } else {
-      targetDurationSec = Math.max(5, Math.round(durationSec));
+      targetDurationSec = Math.max(10, Math.round(durationSec));
     }
-    targetDurationSec = Math.min(120, targetDurationSec);
+    targetDurationSec = Math.min(180, targetDurationSec);
 
     // Number of scene sample points across the video:
-    // - 15 scenes for 30s preview (~2.0s per scene)
-    // - Up to 30 scenes for longer previews (e.g. 84s for 14 min -> 30 scenes @ 2.8s each)
+    // - 20 scenes for 60s preview (~3.0s per scene)
+    // - Up to 35 scenes for longer previews (e.g. 140s for 14 min -> 35 scenes @ 4.0s each)
     const NUM_POINTS =
-      targetDurationSec <= 30
-        ? 15
-        : Math.min(30, Math.max(15, Math.round(targetDurationSec / 2.5)));
+      targetDurationSec <= 60
+        ? 20
+        : Math.min(35, Math.max(20, Math.round(targetDurationSec / 4)));
 
     const FPS = 10;
-    const FRAMES_PER_SHOT = Math.max(5, Math.round((targetDurationSec * FPS) / NUM_POINTS));
+    const FRAMES_PER_SHOT = Math.max(8, Math.round((targetDurationSec * FPS) / NUM_POINTS));
     const totalPreviewDurationMs = Math.round((NUM_POINTS * FRAMES_PER_SHOT * 1000) / FPS);
 
     const canvas = document.createElement("canvas");
