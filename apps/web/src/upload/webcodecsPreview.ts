@@ -435,13 +435,17 @@ export async function generateCanvasFallbackPreview(
         resolved = true;
         cleanup();
         reject(new Error("Timeout loading video in fallback player"));
-      }, 3000);
+      }, 30000);
       function cleanup() {
         clearTimeout(timeout);
         video.removeEventListener("loadedmetadata", onLoaded);
+        video.removeEventListener("loadeddata", onLoaded);
+        video.removeEventListener("canplay", onLoaded);
         video.removeEventListener("error", onError);
       }
       video.addEventListener("loadedmetadata", onLoaded);
+      video.addEventListener("loadeddata", onLoaded);
+      video.addEventListener("canplay", onLoaded);
       video.addEventListener("error", onError);
       if (video.readyState >= 1) {
         onLoaded();
