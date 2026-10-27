@@ -476,10 +476,37 @@ export async function generateCanvasFallbackPreview(
       }
     });
 
-    const durationSec = video.duration || 60;
-    const NUM_POINTS = 10; // 10 representative scenes across the entire video
+    const durationSec =
+      video.duration && Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : 300;
+
+    // Preview Duration Policy:
+    // 1. Proportional: ~10x compressed summary (durationSec / 10).
+    //    E.g. 14 mins (840s) -> ~84s preview.
+    // 2. Minimum duration: At least 30 seconds for videos >= 30s.
+    //    For short videos (< 30s), match original duration (min 5s).
+    // 3. Upper ceiling: Max 120s (2 minutes) so preview stays lightweight (< 2.5 MB) and fast.
+    let targetDurationSec: number;
+    if (durationSec >= 30) {
+      targetDurationSec = Math.max(30, Math.round(durationSec / 10));
+    } else {
+      targetDurationSec = Math.max(5, Math.round(durationSec));
+    }
+    targetDurationSec = Math.min(120, targetDurationSec);
+
+    // Number of scene sample points across the video:
+    // - 15 scenes for 30s preview (~2.0s per scene)
+    // - Up to 30 scenes for longer previews (e.g. 84s for 14 min -> 30 scenes @ 2.8s each)
+    const NUM_POINTS =
+      targetDurationSec <= 30
+        ? 15
+        : Math.min(30, Math.max(15, Math.round(targetDurationSec / 2.5)));
+
     const FPS = 10;
-    const FRAMES_PER_SHOT = 10; // 1.0 second per scene -> 10.0 seconds total preview
+    const FRAMES_PER_SHOT = Math.max(5, Math.round((targetDurationSec * FPS) / NUM_POINTS));
+    const totalPreviewDurationMs = Math.round((NUM_POINTS * FRAMES_PER_SHOT * 1000) / FPS);
+
     const canvas = document.createElement("canvas");
     canvas.width = 256;
     canvas.height = 144;
@@ -519,7 +546,7 @@ export async function generateCanvasFallbackPreview(
         await new Promise<void>((resolve) => {
           let done = false;
           const onSeeked = () => { if (!done) { done = true; cleanup(); resolve(); } };
-          const timer = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(); } }, 250);
+          const timer = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(); } }, 200);
           function cleanup() {
             clearTimeout(timer);
             video.removeEventListener("seeked", onSeeked);
@@ -541,7 +568,7 @@ export async function generateCanvasFallbackPreview(
           destW,
           destH,
         );
-        await new Promise((r) => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, 60));
         const pct = Math.round(40 + ((p + 1) / NUM_POINTS) * 55);
         onProgress?.(`Generating 144p preview (${p + 1}/${NUM_POINTS})...`, pct);
       }
@@ -558,7 +585,7 @@ export async function generateCanvasFallbackPreview(
         blob: resBlob,
         width: 256,
         height: 144,
-        durationMs: NUM_POINTS * 1000,
+        durationMs: totalPreviewDurationMs,
         isSampled: true,
         generator: "mediarecorder-144p",
         sha256: sha256Sync(resBuf),
@@ -622,7 +649,7 @@ export async function generateCanvasFallbackPreview(
         await new Promise<void>((resolve) => {
           let done = false;
           const onSeeked = () => { if (!done) { done = true; cleanup(); resolve(); } };
-          const timer = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(); } }, 250);
+          const timer = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(); } }, 200);
           function cleanup() {
             clearTimeout(timer);
             video.removeEventListener("seeked", onSeeked);
@@ -653,7 +680,7 @@ export async function generateCanvasFallbackPreview(
                   r();
                 };
               }),
-              new Promise<void>((r) => setTimeout(r, 50)),
+              new Promise<void>((r) => setTimeout(r, 40)),
             ]);
           }
           const frame = new VideoFrame(canvas, {
@@ -681,7 +708,7 @@ export async function generateCanvasFallbackPreview(
       muxer.finalize();
 
       const previewBytes = new Uint8Array(muxer.target.buffer);
-      const HARD_CAP_BYTES = 5 * 1024 * 1024;
+      const HARD_CAP_BYTES = 10 * 1024 * 1024;
       if (previewBytes.byteLength > HARD_CAP_BYTES) {
         throw new Error(`Fallback preview exceeded cap: ${(previewBytes.byteLength / 1024 / 1024).toFixed(2)} MB`);
       }
@@ -694,7 +721,7 @@ export async function generateCanvasFallbackPreview(
         blob: resultBlob,
         width: 256,
         height: 144,
-        durationMs: NUM_POINTS * 1000,
+        durationMs: totalPreviewDurationMs,
         isSampled: true,
         generator: "webcodecs-144p",
         sha256,
