@@ -9,9 +9,11 @@ import {
   ItemManifest,
   deriveSubkey,
   decryptChunk,
+  decryptThumbnail,
   hexToBytes,
   sha256Sync,
 } from "@televault/crypto";
+import { idb } from "../db";
 import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
 import { Button } from "./ui/Button";
@@ -101,11 +103,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
       return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
     }
+    const isRaw = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name);
+    if (isRaw) {
+      return "RAW Preview";
+    }
     if (forcePlayOriginal) {
       return `Original (${formatBytes(item.size)})`;
     }
     return null;
-  }, [item.preview, forcePlayOriginal, item.size]);
+  }, [item.preview, item.name, forcePlayOriginal, item.size]);
 
   const formattedDate = useMemo(() => {
     return formatRecordedAndUploadedDates(item);
@@ -196,18 +202,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
       const isVid =
         meta.category === "video" || item.mime.startsWith("video/");
+      const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name);
+      const isImg =
+        meta.category === "image" ||
+        item.mime.startsWith("image/") ||
+        isRawImage;
       const isPreviewAvailable = Boolean(
         item.preview && item.preview.chunks && item.preview.chunks.length > 0,
       );
-
-      // Tab Crash Prevention (Google Drive Pattern):
-      // Only play preview if available, or if the user explicitly clicked "Play original".
-      // Videos without a preview must NEVER be automatically buffered into browser memory.
-      if (isVid && !isPreviewAvailable && !forcePlayOriginal) {
-        setIsLoading(false);
-        setMediaUrl(null);
-        return;
-      }
 
       // Check preloaded cache first for instant playback
       if (preloadedBlobsRef.current.has(item.id)) {
@@ -215,6 +217,70 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         setMediaUrl(objectUrl);
         setIsLoading(false);
         triggerPreloadNext();
+        return;
+      }
+
+      // 1. Instant Image Preview (RAW/DNG & Photos):
+      // Display the high-quality decrypted preview immediately (same preview shown in grid!)
+      if (isImg) {
+        let thumbLoaded = false;
+        try {
+          const cachedThumb = await idb.getCachedThumb(item.id);
+          if (cachedThumb && active) {
+            const u8 = new Uint8Array(cachedThumb as any);
+            const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+            const thumbBlob = new Blob([cachedThumb as BlobPart], {
+              type: isJpeg ? "image/jpeg" : "image/webp",
+            });
+            objectUrl = URL.createObjectURL(thumbBlob);
+            setMediaUrl(objectUrl);
+            setIsLoading(false);
+            thumbLoaded = true;
+          }
+        } catch {}
+
+        if (!thumbLoaded && active) {
+          try {
+            const thumbKey = await deriveSubkey(masterKey, "thumb");
+            const thumbs = await api.getThumbs([item.id]);
+            if (thumbs[item.id] && active) {
+              const cipherBytes = hexToBytes(thumbs[item.id]);
+              const decrypted = await decryptThumbnail(
+                thumbKey,
+                hexToBytes(item.id),
+                cipherBytes,
+              );
+              const isJpeg =
+                decrypted.length >= 2 &&
+                decrypted[0] === 0xff &&
+                decrypted[1] === 0xd8;
+              const thumbBlob = new Blob([new Uint8Array(decrypted)], {
+                type: isJpeg ? "image/jpeg" : "image/webp",
+              });
+              objectUrl = URL.createObjectURL(thumbBlob);
+              setMediaUrl(objectUrl);
+              setIsLoading(false);
+              thumbLoaded = true;
+              idb.setCachedThumb(item.id, new Uint8Array(decrypted)).catch(() => {});
+            }
+          } catch {}
+        }
+
+        // For RAW camera images (.dng, .raw, etc.), browsers cannot decode raw sensor streams in <img>.
+        // The high-quality JPEG preview is the exact display format; clicking "Download original" fetches the real DNG.
+        if (isRawImage && thumbLoaded) {
+          setIsLoading(false);
+          triggerPreloadNext();
+          return;
+        }
+      }
+
+      // Tab Crash Prevention (Google Drive Pattern):
+      // Only play preview if available, or if the user explicitly clicked "Play original".
+      // Videos without a preview must NEVER be automatically buffered into browser memory.
+      if (isVid && !isPreviewAvailable && !forcePlayOriginal) {
+        setIsLoading(false);
+        setMediaUrl(null);
         return;
       }
 
@@ -336,7 +402,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       if (!masterKey) return;
       const { downloadItemFile } = await import("../utils/streamDownload");
       let existingBlob = mediaBlobRef.current;
-      if (!existingBlob && mediaUrl && !item.preview) {
+      const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
+        item.name,
+      );
+      // For RAW images, previews, or videos, ensure we download the true original file bytes!
+      if (item.preview || isRawImage) {
+        existingBlob = null;
+      } else if (!existingBlob && mediaUrl) {
         try {
           const res = await fetch(mediaUrl);
           existingBlob = await res.blob();
@@ -490,7 +562,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             >
               <Icon name="download" size={15} />
               <span>Download original</span>
-              {(isVid || item.preview) && (
+              {(isVid ||
+                item.preview ||
+                /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name)) && (
                 <span className="hidden sm:inline opacity-80 font-mono">
                   ({formatBytes(item.size)})
                 </span>
@@ -856,6 +930,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 {item.preview.durationMs
                   ? ` (${Math.floor(item.preview.durationMs / 60000)}:${(Math.floor(item.preview.durationMs / 1000) % 60).toString().padStart(2, "0")})`
                   : ""}
+              </span>
+            </>
+          )}
+          {/\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name) && (
+            <>
+              <span>•</span>
+              <span className="text-indigo-400 font-medium">
+                RAW Preview
               </span>
             </>
           )}
