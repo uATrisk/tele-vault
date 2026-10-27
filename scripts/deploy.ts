@@ -37,6 +37,19 @@ export async function runDeployCLI() {
     process.exit(1);
   }
 
+  // 0. Synchronize build commit version between worker and web
+  let gitCommit = "1.0.0";
+  try {
+    gitCommit = execSync("git rev-parse --short HEAD", { cwd: rootDir })
+      .toString()
+      .trim();
+  } catch {}
+  fs.writeFileSync(
+    path.join(workerDir, "src/version.ts"),
+    `export const APP_VERSION = "${gitCommit}";\n`,
+  );
+  console.log(`Synced version across web & worker: ${gitCommit}`);
+
   // 1. Build Web App & Monorepo
   console.log(
     "Step 1: Building production Web SPA bundle and crypto package...",

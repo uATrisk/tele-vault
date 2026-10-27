@@ -61,12 +61,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const mediaBlobRef = useRef<Blob | null>(null);
-  const [playOriginalConfirmed, setPlayOriginalConfirmed] = useState(false);
-  const [showLargeFileWarning, setShowLargeFileWarning] = useState(false);
   const [showCreatePreviewConfirm, setShowCreatePreviewConfirm] = useState(false);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
   const [previewGenStage, setPreviewGenStage] = useState<string | null>(null);
   const [previewGenError, setPreviewGenError] = useState<string | null>(null);
+  const [previewTrigger, setPreviewTrigger] = useState(0);
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
@@ -75,11 +74,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const isStarred = item.starred || item.favorite;
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
 
-  // Reset play original state when switching items
-  useEffect(() => {
-    setPlayOriginalConfirmed(false);
-    setShowLargeFileWarning(false);
-  }, [item.id]);
 
   // Cleanup all preloaded blob URLs when DrivePreview unmounts
   useEffect(() => {
@@ -203,9 +197,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         item.preview && item.preview.chunks && item.preview.chunks.length > 0,
       );
 
-      // Rule 3: Small videos (<= 30 MB) play original directly without needing a preview.
-      // Large videos (> 30 MB) without preview only play original if user explicitly clicks "Play original".
-      if (isVid && !isPreviewAvailable && !isSmallVideo && !playOriginalConfirmed) {
+      // Tab Crash Prevention (Google Drive Pattern):
+      // Small videos (<= 10 MB) play original directly.
+      // Large videos (> 10 MB) without a preview must NEVER be buffered in browser memory as raw video,
+      // which causes catastrophic out-of-memory browser tab crashes on multi-gigabyte/4K videos.
+      if (isVid && !isPreviewAvailable && !isSmallVideo) {
         setIsLoading(false);
         setMediaUrl(null);
         return;
@@ -301,7 +297,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, isSmallVideo, playOriginalConfirmed]);
+  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, isSmallVideo, previewTrigger]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
@@ -343,6 +339,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   // Create preview for this video directly in the browser
   const handleConfirmAndStartPreview = useCallback(async () => {
+    if (item.size > 50 * 1024 * 1024) {
+      setShowCreatePreviewConfirm(false);
+      setPreviewGenError(
+        "Videos larger than 50 MB cannot be processed in-browser to prevent tab crashes. Please download the original file.",
+      );
+      return;
+    }
     setShowCreatePreviewConfirm(false);
     setIsGeneratingPreview(true);
     setPreviewGenStage("Preparing video...");
@@ -359,7 +362,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       Object.assign(item, updated);
       setIsGeneratingPreview(false);
       setPreviewGenStage(null);
-      setPlayOriginalConfirmed(false);
+      setPreviewTrigger((v) => v + 1);
     } catch (err: any) {
       setIsGeneratingPreview(false);
       setPreviewGenStage(null);
@@ -672,19 +675,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   </>
                 )}
               </div>
-              <p className="text-xs text-white/70 pt-1 font-medium max-w-xs">
+              <p className="text-xs text-white/70 pt-1 font-medium max-w-xs text-center">
                 {isVid
                   ? (isGeneratingPreview
-                      ? "Making preview..."
+                      ? "Generating lightweight preview to keep playback smooth and prevent crashes..."
                       : item.previewReason && !item.previewReason.includes("generated automatically")
                         ? (item.previewReason.startsWith("Preview not possible")
                             ? item.previewReason
                             : `Preview not possible: ${item.previewReason}`)
-                        : "Preview not possible: Not generated yet")
+                        : item.size > 50 * 1024 * 1024 && !item.preview
+                          ? "This video was uploaded without a preview. Download the original to watch without browser tab crashes."
+                          : "Video preview not generated yet. Generate preview or download original to view.")
                   : "Preview not available for this file type"}
               </p>
               {previewGenError && (
-                <p className="text-xs text-red-400 font-mono max-w-xs">
+                <p className="text-xs text-red-400 font-mono max-w-xs text-center">
                   {previewGenError}
                 </p>
               )}
@@ -692,22 +697,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
             {isVid ? (
               <div className="flex flex-col items-center gap-3 pt-2">
-                {/* Create Preview Now Button / Progress */}
                 {showCreatePreviewConfirm ? (
-                  <div className="flex flex-col items-center gap-2 p-3 rounded-xl bg-white/10 border border-white/20 text-xs max-w-xs animate-in fade-in">
-                    <p className="text-white/90 text-center font-medium">
-                      This needs to download {formatBytes(item.size)} once (about{" "}
-                      {Math.max(
-                        1,
-                        Math.round(item.size / (5 * 1024 * 1024 * 60)),
-                      )}{" "}
-                      min). Continue?
+                  <div className="flex flex-col items-center gap-2 p-3.5 rounded-xl bg-white/10 border border-white/15 text-xs max-w-sm backdrop-blur-sm animate-in fade-in">
+                    <p className="text-white/90 text-center font-medium leading-relaxed">
+                      Generating a lightweight preview for {formatBytes(item.size)} will process once in the background. Continue?
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => setShowCreatePreviewConfirm(false)}
-                        className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/80 font-medium text-xs cursor-pointer"
+                        className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white/80 font-medium text-xs cursor-pointer transition-colors"
                       >
                         Cancel
                       </button>
@@ -715,14 +714,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                         type="button"
                         onClick={handleConfirmAndStartPreview}
                         data-testid="confirm-create-preview-btn"
-                        className="px-3 py-1 rounded-full bg-accent text-white font-medium text-xs hover:brightness-110 cursor-pointer shadow-sm"
+                        className="px-3.5 py-1.5 rounded-full bg-accent text-white font-medium text-xs hover:brightness-110 cursor-pointer shadow-sm transition-colors"
                       >
                         Continue
                       </button>
                     </div>
                   </div>
                 ) : isGeneratingPreview ? (
-                  <div className="flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-accent/20 border border-accent/40 text-xs font-mono text-white/90">
+                  <div className="flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-accent/20 border border-accent/40 text-xs font-mono text-white/90 shadow-sm">
                     <svg
                       className="w-4 h-4 animate-spin text-accent"
                       viewBox="0 0 24 24"
@@ -745,43 +744,42 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     <span>{previewGenStage || "Making preview..."}</span>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowCreatePreviewConfirm(true)}
-                    data-testid="create-preview-now-btn"
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Icon name="refresh" size={16} />
-                    <span>Retry preview</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-center gap-2.5">
+                    {item.preview ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewTrigger((v) => v + 1);
+                          setIsLoading(true);
+                        }}
+                        data-testid="create-preview-now-btn"
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Icon name="play_arrow" size={16} />
+                        <span>Play preview</span>
+                      </button>
+                    ) : item.size <= 50 * 1024 * 1024 ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePreviewConfirm(true)}
+                        data-testid="create-preview-now-btn"
+                        className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Icon name="play_arrow" size={16} />
+                        <span>Generate preview</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={handleDownload}
+                      data-testid="download-original-card-btn"
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Icon name="download" size={14} />
+                      <span>Download original ({formatBytes(item.size)})</span>
+                    </button>
+                  </div>
                 )}
-
-                <div className="flex flex-col sm:flex-row items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    data-testid="download-original-card-btn"
-                    className="w-full sm:w-auto px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5"
-                  >
-                    <Icon name="download" size={14} />
-                    <span>Download original ({formatBytes(item.size)})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (item.size > 2 * 1024 * 1024 * 1024) {
-                        setShowLargeFileWarning(true);
-                      } else {
-                        setPlayOriginalConfirmed(true);
-                      }
-                    }}
-                    data-testid="play-original-btn"
-                    className="w-full sm:w-auto px-4 py-2 rounded-full bg-white/10 text-white/90 hover:bg-white/15 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5"
-                  >
-                    <Icon name="play_arrow" size={14} />
-                    <span>Play original ({formatBytes(item.size)})</span>
-                  </button>
-                </div>
               </div>
             ) : (
               <button
@@ -792,39 +790,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 <Icon name="download" size={16} />
                 <span>Download file</span>
               </button>
-            )}
-
-            {showLargeFileWarning && (
-              <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left space-y-3 max-w-sm">
-                <div className="flex items-start gap-2.5 text-amber-300 text-xs leading-relaxed">
-                  <Icon name="warning" size={18} className="shrink-0 mt-0.5" />
-                  <span>
-                    Warning: Loading this full {formatBytes(item.size)} video directly into browser memory may cause tab crashes on large files. "Download original" is strongly recommended.
-                  </span>
-                </div>
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowLargeFileWarning(false);
-                      setPlayOriginalConfirmed(true);
-                    }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-white/80 hover:text-white hover:bg-white/10"
-                  >
-                    Play anyway
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowLargeFileWarning(false);
-                      handleDownload();
-                    }}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500 text-black font-semibold hover:bg-amber-400"
-                  >
-                    Download original (recommended)
-                  </button>
-                </div>
-              </div>
             )}
           </div>
         )}

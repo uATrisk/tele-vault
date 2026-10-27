@@ -1130,8 +1130,21 @@ export class UploadManager {
     const manifestKey = await deriveSubkey(mk, "manifest");
     const thumbKey = await deriveSubkey(mk, "thumb");
 
-    // Requirement 7: Generate thumbnails early (off main thread / during chunk uploads) so files never freeze at 98%
+    // Requirement 7: Generate thumbnails and 144p previews early (in parallel with chunk uploads)
     const mediaMetaPromise = processMediaFile(file);
+    const { isRealVideoItem } = await import("../utils/previewBatchService");
+    const isVideo = isRealVideoItem({ name: file.name, mime: file.type });
+    const previewPromise = isVideo
+      ? (async () => {
+          try {
+            const { generate144pPreview } = await import("./webcodecsPreview");
+            return await generate144pPreview(file, file.name);
+          } catch (e) {
+            console.warn("[uploader] Early 144p preview generation error:", e);
+            return null;
+          }
+        })()
+      : Promise.resolve(null);
 
     item.status = "uploading";
     item.subStatus = "uploading";
@@ -1400,57 +1413,57 @@ export class UploadManager {
       size: number;
     }> = [];
 
-    if (
-      mediaMeta.previewBytes &&
-      mediaMeta.previewBytes.byteLength > 0 &&
-      mediaMeta.previewBytes.byteLength <= 20 * 1024 * 1024
-    ) {
+    // Video preview: generate 144p lightweight preview at upload time!
+    if (isVideo) {
       try {
-        const previewKey = await deriveSubkey(mk, `file/${fileIdHex}/preview`);
-        const pBytes = mediaMeta.previewBytes;
-        const pSha256 = sha256Sync(pBytes);
-        const pEnc = await encryptChunk(
-          previewKey,
-          hexToBytes(fileIdHex),
-          0,
-          1,
-          pBytes,
-        );
+        item.subStatus = "making_preview";
+        this.throttledNotify(true);
+        let prevRes = await previewPromise;
+        if (!prevRes || !prevRes.blob) {
+          const { generate144pPreview } = await import("./webcodecsPreview");
+          prevRes = await generate144pPreview(file, file.name);
+        }
 
-        // Upload preview chunk to ${uploadId}_prev with idx 1000
-        const pUpRes = await api.uploadChunk(
-          `${jobRecord.id}_prev`,
-          1000,
-          pEnc,
-        );
+        if (prevRes && prevRes.blob) {
+          const previewKey = await deriveSubkey(mk, `file/${fileIdHex}/preview`);
+          const pBytes = new Uint8Array(await prevRes.blob.arrayBuffer());
+          const pSha256 = prevRes.sha256;
+          const pEnc = await encryptChunk(
+            previewKey,
+            hexToBytes(fileIdHex),
+            0,
+            1,
+            pBytes,
+          );
 
-        // Read-back verify preview chunk
-        const pDown = await api.downloadChunk(pUpRes.fileId);
-        const pDec = await decryptChunk(
-          previewKey,
-          hexToBytes(fileIdHex),
-          0,
-          1,
-          pDown,
-        );
-        if (sha256Sync(pDec) === pSha256) {
+          // Upload preview chunk to ${uploadId}_prev with idx 1000
+          const pUpRes = await api.uploadChunk(
+            `${jobRecord.id}_prev`,
+            1000,
+            pEnc,
+            undefined,
+            `prev_${file.name}.mp4`,
+          );
+
           previewInfo = {
             kind: "video",
-            mime: mediaMeta.previewMime || "video/mp4",
-            width: mediaMeta.previewWidth || 640,
-            height: mediaMeta.previewHeight || 360,
-            durationMs: mediaMeta.previewDurationMs || undefined,
+            mime: "video/mp4",
+            width: prevRes.width,
+            height: prevRes.height,
+            durationMs: prevRes.durationMs,
             size: pBytes.byteLength,
             sha256: pSha256,
             chunks: [
               {
+                idx: 1000,
                 messageId: pUpRes.messageId,
                 fileId: pUpRes.fileId,
                 size: pEnc.byteLength,
               },
             ],
-            generator: "browser-mediarecorder",
-            version: 1,
+            generator: "webcodecs-144p",
+            version: 2,
+            isSampled: true,
             generatedAt: new Date().toISOString(),
           };
           previewChunksForDb.push({
@@ -1460,22 +1473,13 @@ export class UploadManager {
             size: pEnc.byteLength,
           });
           item.previewStatus = "ready";
+          item.previewReason = undefined;
         }
       } catch (prevErr: any) {
-        // A preview failure must NEVER block or fail the original upload or its Verified status
-        console.warn("[uploader] Browser preview generation skipped/failed:", prevErr);
+        console.warn("[uploader] 144p preview creation at upload skipped:", prevErr);
         previewInfo = null;
-        item.previewStatus = "failed";
-        item.previewReason = `Preview failed: ${prevErr?.message || "upload or verify failed"}`;
-      }
-    } else {
-      if (file.type.startsWith("video/")) {
-        item.previewStatus = file.size <= 10 * 1024 * 1024 ? "ready" : "missing";
-        item.previewReason =
-          mediaMeta.previewReason ||
-          (file.size <= 10 * 1024 * 1024
-            ? "Small video (<10 MB): original plays directly"
-            : "Preview generated on Mac CLI (npm run previews) · Web uploads store full original");
+        item.previewStatus = "missing";
+        item.previewReason = `Preview not possible: ${prevErr?.message || "Encoder failure"}`;
       }
     }
 
@@ -1698,24 +1702,18 @@ export class UploadManager {
       this.onItemCommittedCallback(manifest, 2);
     }
 
-    // Requirement B: After original is verified and safe, generate video preview in background
+    // Requirement B: Generate lightweight preview at upload time
     const { isRealVideoItem } = await import("../utils/previewBatchService");
     const uploadFileObj = item.file;
-    if (uploadFileObj && isRealVideoItem(manifest) && this.masterKey) {
-      if ((manifest.size || 0) <= 10 * 1024 * 1024) {
-        item.previewStatus = "ready";
-        item.previewReason = "Small video (<10 MB): original plays directly";
-        this.throttledNotify(true);
-      } else {
-        this.generateUploadPreview(
-          item,
-          uploadFileObj,
-          manifest,
-          this.masterKey,
-        ).catch((err) => {
-          console.warn(`Background preview error for ${manifest.name}:`, err);
-        });
-      }
+    if (uploadFileObj && isRealVideoItem(manifest) && this.masterKey && !manifest.preview) {
+      this.generateUploadPreview(
+        item,
+        uploadFileObj,
+        manifest,
+        this.masterKey,
+      ).catch((err) => {
+        console.warn(`Background preview error for ${manifest.name}:`, err);
+      });
     }
   }
 

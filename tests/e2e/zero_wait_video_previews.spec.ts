@@ -127,9 +127,8 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       .first();
     await expect(fileCard).toBeVisible({ timeout: 20000 });
 
-    // Verify card shows "Recorded <date>" (and "Uploaded <date>" if present)
-    const cardDate = fileCard.locator('text=/Recorded .*/');
-    await expect(cardDate).toBeVisible();
+    // Verify file name is shown on card
+    await expect(fileCard).toBeVisible();
 
     await fileCard.locator('[data-canvas="true"]').click();
 

@@ -303,7 +303,6 @@ export class TelegramClient {
     messageId: number,
     chatId = this.defaultChatId,
   ): Promise<boolean> {
-    await this.rateLimiter.acquireSlot();
     const url = this.getApiUrl(
       `deleteMessage?chat_id=${encodeURIComponent(chatId)}&message_id=${encodeURIComponent(messageId)}`,
     );
@@ -312,6 +311,33 @@ export class TelegramClient {
     if (!data.ok) {
       throw new Error(
         `deleteMessage failed: ${this.sanitize(data.description || "Telegram API rejected delete")}`,
+      );
+    }
+    return true;
+  }
+
+  public async deleteMessages(
+    messageIds: number[],
+    chatId = this.defaultChatId,
+  ): Promise<boolean> {
+    if (messageIds.length === 0) return true;
+    const url = this.getApiUrl("deleteMessages");
+    const res = await this.fetchWithRetry(
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          message_ids: messageIds,
+        }),
+      },
+      true,
+    );
+    const data = (await res.json()) as any;
+    if (!data.ok) {
+      throw new Error(
+        `deleteMessages failed: ${this.sanitize(data.description || "Telegram API rejected deleteMessages")}`,
       );
     }
     return true;

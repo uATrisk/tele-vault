@@ -505,6 +505,54 @@ export class MockTelegramServer {
       return;
     }
 
+    if (method === "deleteMessages") {
+      let msgIds: number[] = [];
+      try {
+        const json = JSON.parse(bodyBuf.toString("utf8"));
+        if (Array.isArray(json.message_ids)) msgIds = json.message_ids.map(Number);
+      } catch {}
+      if (!msgIds.length) {
+        const params = this.parseParams(req, url, bodyBuf);
+        if (params.message_ids) {
+          try {
+            const parsed = JSON.parse(params.message_ids);
+            if (Array.isArray(parsed)) msgIds = parsed.map(Number);
+          } catch {}
+        }
+      }
+
+      let allExist = true;
+      for (const msgId of msgIds) {
+        if (!this.messages.has(msgId)) {
+          allExist = false;
+          break;
+        }
+      }
+      if (!allExist) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            error_code: 400,
+            description: "Bad Request: message to delete not found",
+          }),
+        );
+        return;
+      }
+
+      for (const msgId of msgIds) {
+        const msg = this.messages.get(msgId);
+        if (msg?.document?.file_id) {
+          this.files.delete(msg.document.file_id);
+        }
+        this.messages.delete(msgId);
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, result: true }));
+      return;
+    }
+
     if (method === "deleteMessage") {
       const params = this.parseParams(req, url, bodyBuf);
       const msgId = Number(params.message_id);

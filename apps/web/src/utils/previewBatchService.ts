@@ -10,6 +10,7 @@ import {
   hexToBytes,
   bytesToHex,
   sha256Sync,
+  createIncrementalSha256,
 } from "@televault/crypto";
 import { api } from "../api";
 import { generateVideoPreviewWithFallback } from "../upload/webcodecsPreview";
@@ -43,7 +44,7 @@ export function isRealVideoItem(item: ItemManifest | { name: string; mime?: stri
   const isImageOrDoc = /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|ico|tiff|dng|raw|cr2|nef|arw|pdf|docx?|xlsx?|txt|zip|tar|gz|7z)$/i.test(name);
   if (isImageOrDoc) return false;
 
-  const isVideoExt = /\.(mp4|mov|m4v|mkv|webm|avi|wmv)$/i.test(name);
+  const isVideoExt = /\.(mp4|mov|m4v|mkv|webm|avi|wmv|flv|ts|3gp|m2ts|mts)$/i.test(name);
   const isVideoMime = mime.startsWith("video/");
 
   return isVideoExt || isVideoMime;
@@ -90,13 +91,21 @@ export async function processSingleVideoPreview(
 ): Promise<ItemManifest> {
   if (signal?.aborted) throw new Error("Cancelled by user");
 
-  onProgress?.("Downloading original from Telegram...", 10);
+  // Safety cap: Prevent tab crash on large files (>50MB). Previews for large files must be generated at upload time.
+  if ((item.size || 0) > 50 * 1024 * 1024) {
+    throw new Error(
+      "Cannot generate in-browser preview for videos larger than 50 MB to prevent browser tab crash. Please download the original file.",
+    );
+  }
+
+  onProgress?.("Fetching video from vault...", 10);
   const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
   const fileIdBytes = hexToBytes(item.id);
   const totalChunks = item.chunks.length;
   const decryptedChunks: Uint8Array[] = [];
   let totalBytes = 0;
 
+  const hasher = createIncrementalSha256();
   for (let idx = 0; idx < totalChunks; idx++) {
     if (signal?.aborted) throw new Error("Cancelled by user");
     const c = item.chunks[idx];
@@ -108,24 +117,18 @@ export async function processSingleVideoPreview(
       totalChunks,
       cipherBytes,
     );
+    hasher.update(plainBytes);
     decryptedChunks.push(plainBytes);
     totalBytes += plainBytes.byteLength;
     onProgress?.(
-      `Downloaded part ${idx + 1}/${totalChunks}...`,
+      `Fetching piece ${idx + 1}/${totalChunks}...`,
       10 + Math.round(((idx + 1) / totalChunks) * 20),
     );
   }
 
-  const fullBuffer = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of decryptedChunks) {
-    fullBuffer.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
   // Verify original file SHA-256 before generating preview
   if (item.sha256) {
-    const actualSha = sha256Sync(fullBuffer);
+    const actualSha = hasher.digestHex();
     if (actualSha !== item.sha256) {
       throw new Error(`Original file SHA-256 mismatch: expected ${item.sha256}, got ${actualSha}`);
     }
@@ -133,13 +136,15 @@ export async function processSingleVideoPreview(
 
   if (signal?.aborted) throw new Error("Cancelled by user");
 
-  onProgress?.("Transcoding to 360p preview (WebCodecs)...", 35);
-  const rawBuffer = fullBuffer.buffer.slice(
-    fullBuffer.byteOffset,
-    fullBuffer.byteOffset + fullBuffer.byteLength,
-  );
+  onProgress?.("Transcoding preview...", 35);
+  // Pass Blob directly to avoid allocating gigabytes of contiguous ArrayBuffer
+  const videoBlob = new Blob(decryptedChunks as unknown as BlobPart[], {
+    type: item.mime || "video/mp4",
+  });
+  decryptedChunks.length = 0;
+
   const prevResult = await generateVideoPreviewWithFallback(
-    rawBuffer,
+    videoBlob,
     item.name,
     (status, pct) => {
       onProgress?.(status, 35 + Math.round((pct || 0) * 0.35));
@@ -148,7 +153,7 @@ export async function processSingleVideoPreview(
 
   if (signal?.aborted) throw new Error("Cancelled by user");
 
-  onProgress?.("Encrypting preview chunk...", 75);
+  onProgress?.("Encrypting preview...", 75);
   const previewKey = await deriveSubkey(masterKey, `file/${item.id}/preview`);
   const previewBytes = new Uint8Array(await prevResult.blob.arrayBuffer());
   const encChunk = await encryptChunk(
@@ -159,7 +164,7 @@ export async function processSingleVideoPreview(
     previewBytes,
   );
 
-  onProgress?.("Uploading preview piece to Telegram...", 85);
+  onProgress?.("Saving preview to vault...", 85);
   const uploadId = `prev_${item.id}_${Date.now()}`;
   const uploadRes = await api.uploadChunk(
     uploadId,
@@ -170,7 +175,7 @@ export async function processSingleVideoPreview(
   );
 
   // Read-back verification of preview chunk
-  onProgress?.("Read-back verifying preview integrity...", 92);
+  onProgress?.("Verifying preview...", 92);
   const downloadedCipher = await api.downloadChunk(uploadRes.fileId);
   const decryptedPreview = await decryptChunk(
     previewKey,
@@ -189,7 +194,7 @@ export async function processSingleVideoPreview(
   }
 
   // Update manifest with additive revision
-  onProgress?.("Updating vault manifest...", 97);
+  onProgress?.("Updating vault...", 97);
   const newRev = (item.rev || 1) + 1;
   const updatedItem: ItemManifest = {
     ...item,

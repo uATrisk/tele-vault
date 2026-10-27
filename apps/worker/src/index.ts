@@ -1285,17 +1285,31 @@ app.delete("/api/items/:id", async (c) => {
   const failedMessages: Array<{ messageId: number; error: string }> = [];
   let deletedChunks = 0;
 
-  for (const ch of chunkRows.results) {
-    if (isProtectedMessage(ch.message_id, snapshotMsgId)) {
-      continue; // Protected system message
-    }
+  const validChunks = chunkRows.results.filter(
+    (ch) => !isProtectedMessage(ch.message_id, snapshotMsgId),
+  );
+  const validMessageIds = validChunks.map((ch) => ch.message_id);
 
+  if (validMessageIds.length > 0) {
     try {
-      await tg.deleteMessage(ch.message_id);
-      deletedChunks++;
-    } catch (err: any) {
-      const errStr = err?.message || String(err);
-      failedMessages.push({ messageId: ch.message_id, error: errStr });
+      // Fast path: batch delete messages using Telegram's deleteMessages API (up to 100 at a time)
+      for (let i = 0; i < validMessageIds.length; i += 100) {
+        const batch = validMessageIds.slice(i, i + 100);
+        await tg.deleteMessages(batch);
+      }
+      deletedChunks += validMessageIds.length;
+    } catch {
+      // Fallback: delete in parallel if deleteMessages fails or is unsupported
+      const deletePromises = validChunks.map(async (ch) => {
+        try {
+          await tg.deleteMessage(ch.message_id);
+          deletedChunks++;
+        } catch (err: any) {
+          const errStr = err?.message || String(err);
+          failedMessages.push({ messageId: ch.message_id, error: errStr });
+        }
+      });
+      await Promise.all(deletePromises);
     }
   }
 

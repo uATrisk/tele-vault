@@ -8,7 +8,6 @@ import { api } from "../api";
 import { hexToBytes } from "@televault/crypto";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
 import { truncateMiddle } from "../lib/utils";
-import { formatRecordedAndUploadedDates } from "../utils/folderTree";
 
 interface DriveFileCardProps {
   item: ItemManifest;
@@ -70,12 +69,15 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   }, [item.id, thumbKey, meta.previewable]);
 
   const isTrashed = !!(item.trashed || isTrashView);
+  const isVideo = meta.category === "video" || item.mime.startsWith("video/");
+  const previewLabel = isVideo ? "Play preview" : "Preview";
+  const previewIcon = isVideo ? ("play_arrow" as const) : ("image" as const);
   const downloadLabel =
-    item.preview || meta.category === "video" ? "Download original" : "Download";
+    item.preview || isVideo ? "Download original" : "Download";
 
   const menuItems: MenuItemProps[] = isTrashed
     ? [
-        { label: "Preview", icon: "image", onClick: onOpen },
+        { label: previewLabel, icon: previewIcon, onClick: onOpen },
         { label: downloadLabel, icon: "download", onClick: onDownload },
         { label: "Details", icon: "info", onClick: onOpenDetails },
         ...(onRestore
@@ -101,7 +103,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           : []),
       ]
     : [
-        { label: "Preview", icon: "image", onClick: onOpen },
+        { label: previewLabel, icon: previewIcon, onClick: onOpen },
         { label: downloadLabel, icon: "download", onClick: onDownload },
         { label: "Rename", icon: "edit", shortcut: "F2", onClick: onRename },
         { label: "Move to", icon: "drive_file_move", onClick: onMoveTo },
@@ -292,13 +294,6 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           <Icon name="more_vert" size={18} />
         </button>
       </div>
-
-      {/* Date Row (Recorded / Uploaded) */}
-      {formatRecordedAndUploadedDates(item) && (
-        <div className="text-[11px] text-text-secondary truncate mt-0.5 px-0.5">
-          {formatRecordedAndUploadedDates(item)}
-        </div>
-      )}
 
       {/* Context Menu */}
       {isMenuOpen && menuBtnRef.current && (

@@ -64,6 +64,7 @@ import {
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { FilterCategory, FilterModified } from "./components/DriveFilterChips";
 import { Icon } from "./components/ui/Icon";
+import { BrandLogo } from "./components/ui/BrandLogo";
 import { Toaster, toast } from "./components/ui/Toaster";
 
 const DrivePreview = React.lazy(() =>
@@ -1001,34 +1002,57 @@ export const App: React.FC = () => {
     let successfullyDeletedBytes = 0;
 
     try {
-      for (let i = 0; i < toDelete.length; i++) {
-        const item = toDelete[i];
-        const res = await api.deleteItem(item.id);
-        if (res.failedMessages && res.failedMessages.length > 0) {
-          for (const fm of res.failedMessages) {
-            newFailedMessages.push({ ...fm, itemId: item.id });
+      // Delete with concurrency (up to 3 parallel requests) for fast throughput
+      const CONCURRENCY = 3;
+      let currentIndex = 0;
+      let completedCount = 0;
+
+      const deleteWorker = async () => {
+        while (currentIndex < toDelete.length) {
+          const idx = currentIndex++;
+          const item = toDelete[idx];
+          try {
+            const res = await api.deleteItem(item.id);
+            if (res.failedMessages && res.failedMessages.length > 0) {
+              for (const fm of res.failedMessages) {
+                newFailedMessages.push({ ...fm, itemId: item.id });
+              }
+            }
+            if (item.kind !== "folder") {
+              successfullyDeletedBytes += item.size || 0;
+            }
+            setItems((prev) => prev.filter((it) => it.id !== item.id));
+          } catch (itemErr: any) {
+            console.error(`Failed to delete item ${item.name}:`, itemErr);
+          } finally {
+            completedCount++;
+            setDeleteProgress({ current: completedCount, total: toDelete.length });
           }
         }
-        if (item.kind !== "folder") {
-          successfullyDeletedBytes += item.size || 0;
-        }
-        setDeleteProgress({ current: i + 1, total: toDelete.length });
-        setItems((prev) => prev.filter((it) => it.id !== item.id));
-      }
+      };
+
+      const workers = Array.from(
+        { length: Math.min(CONCURRENCY, toDelete.length) },
+        () => deleteWorker(),
+      );
+      await Promise.all(workers);
 
       // Update usedBytes in state
       setUsedBytes((prev) => Math.max(0, prev - successfullyDeletedBytes));
       setSelectedIds(new Set());
 
-      // Refresh disaster recovery snapshot immediately so recovery will not bring deleted items back
-      try {
-        await api.createSnapshot();
-      } catch (snapErr) {
+      // Close the modal immediately so the user doesn't wait
+      setIsDeleting(false);
+      setDeleteProgress(null);
+      setConfirmDeleteTargets(null);
+
+      // Refresh disaster recovery snapshot in background
+      api.createSnapshot().catch((snapErr) => {
         console.warn(
           "Failed to refresh snapshot after permanent delete:",
           snapErr,
         );
-      }
+      });
 
       // Handle Telegram deletion failures without pretending success
       if (newFailedMessages.length > 0) {
@@ -1194,18 +1218,38 @@ export const App: React.FC = () => {
   // 15. Render Views based on AppState
   if (appState === "loading") {
     return (
-      <div className="min-h-screen bg-page flex flex-col items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-4 text-text-secondary">
-          <div className="w-14 h-14 rounded-2xl bg-accent/10 border border-accent/20 flex items-center justify-center text-accent shadow-inner">
-            <Icon name="shield" size={32} className="animate-pulse" />
+      <div className="relative min-h-screen w-full bg-page flex flex-col items-center justify-center p-4 overflow-hidden select-none">
+        {/* Dynamic Atmospheric Background */}
+        <div className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(11,87,208,0.14),transparent_60%)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(168,199,250,0.09),transparent_60%)]" />
+        <div className="pointer-events-none absolute inset-0 z-0 opacity-45 dark:opacity-20 [background-image:radial-gradient(rgba(11,87,208,0.22)_1px,transparent_1px)] [background-size:24px_24px]" />
+        <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[540px] h-[320px] bg-accent/15 blur-[100px] rounded-full" />
+
+        <div className="relative z-10 flex flex-col items-center gap-5 text-text-secondary">
+          <div className="relative p-3.5 rounded-2xl bg-gradient-to-b from-accent/12 to-accent/4 border border-accent/25 shadow-xs">
+            <BrandLogo size={52} className="animate-pulse" />
           </div>
-          <div className="flex items-center gap-2 text-sm">
-            <Icon
-              name="refresh"
-              size={16}
-              className="animate-spin text-accent"
-            />
-            <span>Connecting to TeleVault...</span>
+          <div className="flex items-center gap-2.5 text-xs font-medium text-text-primary">
+            <svg
+              className="animate-spin h-3.5 w-3.5 text-accent"
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="3"
+              />
+              <path
+                className="opacity-90"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+              />
+            </svg>
+            <span className="tracking-wide">Connecting to TeleVault...</span>
           </div>
         </div>
       </div>

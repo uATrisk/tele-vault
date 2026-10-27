@@ -421,19 +421,89 @@ export async function generateCanvasFallbackPreview(
     });
 
     const durationSec = video.duration || 60;
-    const NUM_POINTS = 12;
+    const NUM_POINTS = 8;
     const canvas = document.createElement("canvas");
-    canvas.width = 640;
-    canvas.height = 360;
+    canvas.width = 256;
+    canvas.height = 144;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("Could not acquire 2D canvas context");
+
+    const hasWebCodecsEncoder = typeof VideoEncoder !== "undefined";
+
+    if (!hasWebCodecsEncoder && typeof MediaRecorder !== "undefined") {
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+        ? "video/webm;codecs=vp8"
+        : MediaRecorder.isTypeSupported("video/mp4")
+          ? "video/mp4"
+          : "video/webm";
+      const stream = (canvas as any).captureStream ? (canvas as any).captureStream(10) : null;
+      if (stream) {
+        const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 150_000 });
+        const recordedChunks: Blob[] = [];
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+        };
+        recorder.start();
+
+        for (let p = 0; p < NUM_POINTS; p++) {
+          const seekTime = Math.min(
+            Math.max(0.1, durationSec - 0.5),
+            Math.max(0.1, (p / NUM_POINTS) * durationSec),
+          );
+          video.currentTime = seekTime;
+          await new Promise<void>((resolve) => {
+            const onSeeked = () => { cleanup(); resolve(); };
+            const timer = setTimeout(() => { cleanup(); resolve(); }, 1500);
+            function cleanup() {
+              clearTimeout(timer);
+              video.removeEventListener("seeked", onSeeked);
+            }
+            video.addEventListener("seeked", onSeeked);
+          });
+
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(0, 0, 256, 144);
+          const vWidth = video.videoWidth || 256;
+          const vHeight = video.videoHeight || 144;
+          const scale = Math.min(256 / vWidth, 144 / vHeight);
+          const destW = Math.round(vWidth * scale);
+          const destH = Math.round(vHeight * scale);
+          ctx.drawImage(
+            video,
+            Math.round((256 - destW) / 2),
+            Math.round((144 - destH) / 2),
+            destW,
+            destH,
+          );
+          await new Promise((r) => setTimeout(r, 200));
+        }
+
+        recorder.stop();
+        await new Promise<void>((resolve) => {
+          recorder.onstop = () => resolve();
+        });
+
+        const resBlob = new Blob(recordedChunks, { type: mimeType });
+        const resBuf = new Uint8Array(await resBlob.arrayBuffer());
+        return {
+          blob: resBlob,
+          width: 256,
+          height: 144,
+          durationMs: NUM_POINTS * 200,
+          isSampled: true,
+          generator: "mediarecorder-144p",
+          sha256: sha256Sync(resBuf),
+          size: resBuf.byteLength,
+        };
+      }
+    }
 
     const muxer = new Mp4Muxer.Muxer({
       target: new Mp4Muxer.ArrayBufferTarget(),
       video: {
         codec: "avc",
-        width: 640,
-        height: 360,
+        width: 256,
+        height: 144,
       },
       fastStart: "in-memory",
     });
@@ -442,16 +512,12 @@ export async function generateCanvasFallbackPreview(
     let encoderError: any = null;
     const encoder = new VideoEncoder({
       output: (chunk, meta) => {
-        chunksReceived++;
-        const data = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(data);
-        muxer.addVideoChunkRaw(
-          data,
-          chunk.type,
-          chunk.timestamp,
-          chunk.duration ?? frameIntervalUs,
-          meta,
-        );
+        try {
+          chunksReceived++;
+          muxer.addVideoChunk(chunk, meta);
+        } catch (e) {
+          console.error("Muxer addVideoChunk error:", e);
+        }
       },
       error: (e) => {
         encoderError = e;
@@ -461,15 +527,15 @@ export async function generateCanvasFallbackPreview(
 
     encoder.configure({
       codec: "avc1.4d001f",
-      width: 640,
-      height: 360,
-      bitrate: 450_000,
-      framerate: 15,
+      width: 256,
+      height: 144,
+      bitrate: 150_000,
+      framerate: 10,
     });
 
     let presentationTsUs = 0;
-    const FPS = 15;
-    const FRAMES_PER_SHOT = 15; // 1 second per shot -> 12 seconds total preview
+    const FPS = 10;
+    const FRAMES_PER_SHOT = 4; // 0.4s per shot -> 3.2 seconds total preview
     const frameIntervalUs = Math.round(1_000_000 / FPS);
 
     for (let p = 0; p < NUM_POINTS; p++) {
@@ -482,7 +548,7 @@ export async function generateCanvasFallbackPreview(
       video.currentTime = seekTime;
       await new Promise<void>((resolve) => {
         const onSeeked = () => { cleanup(); resolve(); };
-        const timer = setTimeout(() => { cleanup(); resolve(); }, 2500);
+        const timer = setTimeout(() => { cleanup(); resolve(); }, 2000);
         function cleanup() {
           clearTimeout(timer);
           video.removeEventListener("seeked", onSeeked);
@@ -490,55 +556,68 @@ export async function generateCanvasFallbackPreview(
         video.addEventListener("seeked", onSeeked);
       });
 
-      // Draw letterboxed / scaled to 640x360
+      // Draw letterboxed / scaled to 256x144
       ctx.fillStyle = "#000000";
-      ctx.fillRect(0, 0, 640, 360);
-      const vWidth = video.videoWidth || 640;
-      const vHeight = video.videoHeight || 360;
-      const scale = Math.min(640 / vWidth, 360 / vHeight);
+      ctx.fillRect(0, 0, 256, 144);
+      const vWidth = video.videoWidth || 256;
+      const vHeight = video.videoHeight || 144;
+      const scale = Math.min(256 / vWidth, 144 / vHeight);
       const destW = Math.round(vWidth * scale);
       const destH = Math.round(vHeight * scale);
-      const destX = Math.round((640 - destW) / 2);
-      const destY = Math.round((360 - destH) / 2);
+      const destX = Math.round((256 - destW) / 2);
+      const destY = Math.round((144 - destH) / 2);
 
       ctx.drawImage(video, destX, destY, destW, destH);
 
-      // Encode held frames for this shot
+      // Encode held frames for this shot (always starting with a keyframe)
       for (let f = 0; f < FRAMES_PER_SHOT; f++) {
+        if (encoder.encodeQueueSize > 4) {
+          await new Promise<void>((r) => {
+            encoder.ondequeue = () => {
+              encoder.ondequeue = null;
+              r();
+            };
+          });
+        }
         const frame = new VideoFrame(canvas, {
           timestamp: presentationTsUs,
           duration: frameIntervalUs,
         });
         presentationTsUs += frameIntervalUs;
-        encoder.encode(frame, { keyFrame: f === 0 && p % 2 === 0 });
+        encoder.encode(frame, { keyFrame: f === 0 });
         frame.close();
       }
 
       const pct = Math.round(20 + ((p + 1) / NUM_POINTS) * 75);
-      onProgress?.(`Sampling fallback preview (${p + 1}/${NUM_POINTS})...`, pct);
+      onProgress?.(`Generating 144p preview (${p + 1}/${NUM_POINTS})...`, pct);
     }
 
-    await encoder.flush();
+    await Promise.race([
+      encoder.flush(),
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 4000),
+      ),
+    ]);
     encoder.close();
     muxer.finalize();
 
     const previewBytes = new Uint8Array(muxer.target.buffer);
-    const HARD_CAP_BYTES = 14 * 1024 * 1024;
+    const HARD_CAP_BYTES = 5 * 1024 * 1024;
     if (previewBytes.byteLength > HARD_CAP_BYTES) {
-      throw new Error(`Fallback preview exceeded 14 MB hard cap: ${(previewBytes.byteLength / 1024 / 1024).toFixed(2)} MB`);
+      throw new Error(`Fallback preview exceeded cap: ${(previewBytes.byteLength / 1024 / 1024).toFixed(2)} MB`);
     }
 
     const sha256 = sha256Sync(previewBytes);
     const resultBlob = new Blob([previewBytes], { type: "video/mp4" });
-    onProgress?.("Preview ready", 100);
+    onProgress?.("144p Preview ready", 100);
 
     return {
       blob: resultBlob,
-      width: 640,
-      height: 360,
-      durationMs: NUM_POINTS * 1000,
+      width: 256,
+      height: 144,
+      durationMs: NUM_POINTS * 400,
       isSampled: true,
-      generator: "canvas-fallback",
+      generator: "webcodecs-144p",
       sha256,
       size: previewBytes.byteLength,
     };
@@ -564,10 +643,6 @@ export async function generateVideoPreviewWithFallback(
   onProgress?: (status: string, percent?: number) => void,
   onStep?: (step: string) => void,
 ): Promise<PreviewResult> {
-  const forceFallback =
-    typeof window !== "undefined" &&
-    (window as any).__forcePreviewFallback === true;
-
   const forceBothFail =
     typeof window !== "undefined" &&
     (window as any).__forceBothPreviewFailures === true;
@@ -577,27 +652,14 @@ export async function generateVideoPreviewWithFallback(
     throw new Error("Decoder failure: Injected decoder error on both WebCodecs and fallback");
   }
 
-  if (!forceFallback) {
-    try {
-      return await generateWebCodecsPreview(input, fileName, onProgress, onStep);
-    } catch (primaryErr: any) {
-      console.warn("[webcodecs] Primary WebCodecs decode failed, trying HTMLVideoElement canvas fallback:", primaryErr);
-      if (
-        primaryErr?.message?.includes("HEVC") ||
-        primaryErr?.message?.includes("Safari")
-      ) {
-        // Chromium without HEVC decoder cannot decode HEVC in HTMLVideoElement either; rethrow clear message
-        throw primaryErr;
-      }
-    }
-  }
-
   try {
     onStep?.("canvas_fallback");
-    onProgress?.("Generating sampled fallback preview...", 15);
+    onProgress?.("Generating 144p preview...", 15);
     return await generateCanvasFallbackPreview(input, fileName, onProgress, onStep);
   } catch (fallbackErr: any) {
-    console.error("[webcodecs] Fallback preview generation also failed:", fallbackErr);
-    throw new Error(`Decoder failure: ${fallbackErr?.message || "Playback error in both WebCodecs and canvas fallback"}`);
+    console.error("[webcodecs] 144p preview generation failed:", fallbackErr);
+    throw new Error(`Decoder failure: ${fallbackErr?.message || "Playback error in preview generator"}`);
   }
 }
+
+export const generate144pPreview = generateCanvasFallbackPreview;
