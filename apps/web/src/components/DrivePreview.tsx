@@ -73,12 +73,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
+  const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name);
+  const isImg =
+    meta.category === "image" ||
+    item.mime.startsWith("image/") ||
+    isRawImage;
   const isPlayableVideo = isVid && item.size <= 250 * 1024 * 1024;
   const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
-
+  const [viewOriginalImage, setViewOriginalImage] = useState(false);
 
   // Cleanup all preloaded blob URLs when DrivePreview unmounts
   useEffect(() => {
@@ -93,6 +98,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   }, []);
 
   const previewBadgeText = useMemo(() => {
+    if (isImg) {
+      if (viewOriginalImage) {
+        return isRawImage ? "Original RAW" : `Original (${formatBytes(item.size)})`;
+      }
+      return isRawImage ? "RAW Preview" : "Grid Preview";
+    }
     if (item.preview) {
       const p = item.preview;
       if (p.kind === "video") {
@@ -103,15 +114,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
       return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
     }
-    const isRaw = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name);
-    if (isRaw) {
-      return "RAW Preview";
-    }
     if (forcePlayOriginal) {
       return `Original (${formatBytes(item.size)})`;
     }
     return null;
-  }, [item.preview, item.name, forcePlayOriginal, item.size]);
+  }, [item.preview, item.name, forcePlayOriginal, item.size, isImg, isRawImage, viewOriginalImage]);
 
   const formattedDate = useMemo(() => {
     return formatRecordedAndUploadedDates(item);
@@ -266,9 +273,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           } catch {}
         }
 
+        // If not viewing original image, display the instant high-quality preview immediately (same preview shown in grid!)
+        if (!viewOriginalImage && thumbLoaded) {
+          setIsLoading(false);
+          triggerPreloadNext();
+          return;
+        }
+
         // For RAW camera images (.dng, .raw, etc.), browsers cannot decode raw sensor streams in <img>.
-        // The high-quality JPEG preview is the exact display format; clicking "Download original" fetches the real DNG.
-        if (isRawImage && thumbLoaded) {
+        // If user requested "Original" on a RAW file, keep the high-quality preview JPEG displayed in <img>,
+        // and clicking "Download original" will stream the bit-exact DNG file.
+        if (isRawImage && thumbLoaded && (!item.preview?.chunks || item.preview.chunks.length === 0)) {
           setIsLoading(false);
           triggerPreloadNext();
           return;
@@ -285,14 +300,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       try {
-        const chunksToLoad = isPreviewAvailable
+        const shouldLoadPreview = isPreviewAvailable && !forcePlayOriginal && !viewOriginalImage;
+        const chunksToLoad = shouldLoadPreview
           ? item.preview!.chunks
           : item.chunks;
         const totalChunks = chunksToLoad.length;
-        const subkeyLabel = isPreviewAvailable
+        const subkeyLabel = shouldLoadPreview
           ? `file/${item.id}/preview`
           : `file/${item.id}`;
-        let targetMime = isPreviewAvailable ? item.preview!.mime : item.mime;
+        let targetMime = shouldLoadPreview ? item.preview!.mime : item.mime;
         if (!targetMime || targetMime === "application/octet-stream") {
           const ext = item.name.split(".").pop()?.toLowerCase();
           if (ext === "mp4" || ext === "m4v") targetMime = "video/mp4";
@@ -309,7 +325,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
         for (let idx = 0; idx < totalChunks; idx++) {
           if (!active) return;
-          const labelPrefix = isPreviewAvailable
+          const labelPrefix = shouldLoadPreview
             ? "Decrypting preview part"
             : "Decrypting part";
           setLoadProgress(`${labelPrefix} ${idx + 1}/${totalChunks}...`);
@@ -334,7 +350,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
 
         // Integrity verification for preview chunk(s)
-        if (isPreviewAvailable && item.preview?.sha256) {
+        if (shouldLoadPreview && item.preview?.sha256) {
           const actualSha = sha256Sync(fullBuffer);
           if (actualSha !== item.preview.sha256) {
             throw new Error(
@@ -345,7 +361,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
         const blob = new Blob([fullBuffer], { type: targetMime });
         // Only set mediaBlobRef if this is the original file, so Download original never downloads the preview
-        mediaBlobRef.current = isPreviewAvailable ? null : blob;
+        mediaBlobRef.current = shouldLoadPreview ? null : blob;
         objectUrl = URL.createObjectURL(blob);
         preloadedBlobsRef.current.set(item.id, objectUrl);
         if (active) {
@@ -373,10 +389,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, forcePlayOriginal, previewTrigger]);
+  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, forcePlayOriginal, viewOriginalImage, previewTrigger]);
 
   useEffect(() => {
     setForcePlayOriginal(false);
+    setViewOriginalImage(false);
   }, [item.id]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next (only for non-video items)
@@ -405,8 +422,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
         item.name,
       );
-      // For RAW images, previews, or videos, ensure we download the true original file bytes!
-      if (item.preview || isRawImage) {
+      // For RAW images, previews, or when viewing lightweight preview, ensure we download the true original file bytes!
+      if (item.preview || isRawImage || !viewOriginalImage) {
         existingBlob = null;
       } else if (!existingBlob && mediaUrl) {
         try {
@@ -423,7 +440,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     } catch (err) {
       alert("Download failed");
     }
-  }, [item, masterKey, mediaUrl]);
+  }, [item, masterKey, mediaUrl, viewOriginalImage]);
 
   // Create preview for this video directly in the browser
   const handleConfirmAndStartPreview = useCallback(async () => {
@@ -549,6 +566,41 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               />
               {item.preview?.isSampled ? "Sampled" : item.preview ? "Preview" : "Original"}
             </span>
+          )}
+
+          {/* Segmented Image Preview / Original Switcher */}
+          {isImg && (
+            <div
+              className="inline-flex items-center rounded-lg bg-white/10 p-0.5 border border-white/10 shrink-0 select-none text-xs mr-1"
+              role="group"
+              aria-label="Image resolution mode"
+            >
+              <button
+                type="button"
+                onClick={() => setViewOriginalImage(false)}
+                className={`px-2.5 py-1 rounded-md transition-all font-medium text-xs flex items-center gap-1.5 ${
+                  !viewOriginalImage
+                    ? "bg-white/20 text-white shadow-sm"
+                    : "text-white/60 hover:text-white"
+                }`}
+              >
+                <span>Preview</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewOriginalImage(true)}
+                className={`px-2.5 py-1 rounded-md transition-all font-medium text-xs flex items-center gap-1.5 ${
+                  viewOriginalImage
+                    ? "bg-white/20 text-white shadow-sm"
+                    : "text-white/60 hover:text-white"
+                }`}
+              >
+                <span>Original</span>
+                <span className="hidden sm:inline font-mono opacity-60 text-[10px]">
+                  ({formatBytes(item.size)})
+                </span>
+              </button>
+            </div>
           )}
 
           {!(isVid && !mediaUrl) && (
@@ -678,6 +730,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           >
             <Icon name="chevron_right" size={28} />
           </button>
+        )}
+
+        {/* Info banner for RAW camera images in original view mode */}
+        {isRawImage && viewOriginalImage && (
+          <div className="absolute top-4 z-20 px-3.5 py-1.5 rounded-lg bg-neutral-900/90 border border-white/10 backdrop-blur-md text-xs text-white/90 shadow-lg flex items-center gap-2 max-w-lg text-center pointer-events-none">
+            <Icon name="info" size={16} className="text-amber-400 shrink-0" />
+            <span>
+              Camera RAW file ({formatBytes(item.size)}). Browsers cannot render RAW sensor data directly. Use <strong>Download original</strong> to view uncompressed RAW file.
+            </span>
+          </div>
         )}
 
         {/* Content */}

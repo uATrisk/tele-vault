@@ -380,30 +380,38 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onMouseDown={handleScrubberMouseDown}
           onMouseMove={(e) => handleScrubberMove(e.clientX)}
           onMouseLeave={() => setHoverTime(null)}
-          className="relative group/bar h-3 w-full mb-3 cursor-pointer flex items-center"
+          className="relative group/bar h-5 w-full mb-2.5 cursor-pointer flex items-center"
         >
-          {/* Track Container */}
-          <div className="absolute inset-x-0 h-1 group-hover/bar:h-1.5 bg-white/20 rounded-full transition-all overflow-visible">
+          {/* Track Container: Centered vertically in h-5 */}
+          <div className="relative w-full h-1 group-hover/bar:h-1.5 bg-white/20 rounded-full transition-all">
             {/* Buffered */}
             <div
-              className="absolute left-0 top-0 bottom-0 bg-white/25 rounded-full transition-all"
+              className="absolute left-0 top-0 bottom-0 bg-white/25 rounded-full transition-all pointer-events-none"
               style={{ width: `${bufferedPercent}%` }}
             />
             {/* Played */}
             <div
-              className="absolute left-0 top-0 bottom-0 bg-indigo-500 rounded-full relative"
+              className="absolute left-0 top-0 bottom-0 bg-indigo-500 rounded-full pointer-events-none"
               style={{ width: `${progressPercent}%` }}
-            >
-              {/* Knob */}
-              <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-lg scale-0 group-hover/bar:scale-100 transition-transform ring-2 ring-indigo-500" />
-            </div>
+            />
+            {/* Scrubber Knob: Perfectly centered horizontally at progressPercent and vertically on track */}
+            <div
+              className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-lg ring-2 ring-indigo-500 pointer-events-none transition-transform duration-75 ${
+                isScrubbing ? "scale-125" : "scale-100 group-hover/bar:scale-110"
+              }`}
+              style={{
+                left: `${progressPercent}%`,
+              }}
+            />
           </div>
 
           {/* Hover Tooltip Timestamp */}
           {hoverTime !== null && (
             <div
-              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded text-[11px] font-mono bg-neutral-900/90 text-white border border-white/10 pointer-events-none shadow-md backdrop-blur-sm whitespace-nowrap"
-              style={{ left: `${hoverPosition}%` }}
+              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded text-[11px] font-mono bg-neutral-900/95 text-white border border-white/10 pointer-events-none shadow-md backdrop-blur-sm whitespace-nowrap z-20"
+              style={{
+                left: `clamp(24px, ${hoverPosition}%, calc(100% - 24px))`,
+              }}
             >
               {formatTime(hoverTime)}
             </div>
