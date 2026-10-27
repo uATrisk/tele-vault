@@ -389,6 +389,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   // Drag down to dismiss, swipe left/right for next/prev
   const bind = useDrag(
     ({ down, movement: [mx, my], velocity: [vx, vy], direction: [dx, dy] }) => {
+      // If a video is active, disable swipe gestures so video controls and scrubbing work cleanly
+      const isVideoActive =
+        meta.category === "video" || item.preview?.kind === "video";
+      if (isVideoActive) return;
+
       if (zoom > 1) {
         setPan({ x: mx, y: my });
         return;
@@ -571,7 +576,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       {/* Main Preview Area with Touch/Mouse Gestures */}
       <div
         {...(bind() as any)}
-        className="relative flex-1 flex items-center justify-center overflow-hidden p-4 touch-none"
+        className={`relative flex-1 flex items-center justify-center overflow-hidden p-4 ${
+          meta.category === "video" || item.preview?.kind === "video"
+            ? ""
+            : "touch-none"
+        }`}
       >
         {/* Left Arrow */}
         {currentIndex > 0 && (

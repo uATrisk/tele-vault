@@ -247,6 +247,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return Math.min(100, (currentTime / duration) * 100);
   }, [currentTime, duration]);
 
+  // Compute container dimensions: Theater sizing in modal, 100vw/100vh in fullscreen
+  const containerStyle = useMemo<React.CSSProperties>(() => {
+    if (isFullscreen) {
+      return {
+        width: "100vw",
+        height: "100vh",
+        maxWidth: "100vw",
+        maxHeight: "100vh",
+        borderRadius: 0,
+      };
+    }
+
+    const aspect = videoAspect || 16 / 9;
+    if (aspect >= 1) {
+      // Landscape or square: fill width up to 960px, constrained by 75vh height
+      return {
+        width: `min(92vw, min(960px, calc(75vh * ${aspect})))`,
+        aspectRatio: `${aspect}`,
+        maxHeight: "75vh",
+      };
+    } else {
+      // Portrait (e.g. mobile 9:16): fill height up to 75vh, constrained by 92vw width
+      return {
+        height: `min(75vh, calc(92vw / ${aspect}))`,
+        aspectRatio: `${aspect}`,
+        maxWidth: "92vw",
+      };
+    }
+  }, [isFullscreen, videoAspect]);
+
   return (
     <div
       ref={containerRef}
@@ -254,14 +284,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       onTouchStart={(e) => e.stopPropagation()}
       onMouseMove={resetHideTimer}
       onClick={resetHideTimer}
-      style={{
-        aspectRatio: videoAspect ? `${videoAspect}` : undefined,
-        maxHeight: "75vh",
-        maxWidth: "min(92vw, 1024px)",
-      }}
-      className={`relative rounded-2xl shadow-2xl bg-black overflow-hidden select-none group flex items-center justify-center ring-1 ring-white/10 ${className}`}
+      style={containerStyle}
+      className={`relative shadow-2xl bg-black overflow-hidden select-none group flex items-center justify-center ring-1 ring-white/10 ${
+        isFullscreen ? "rounded-none fixed inset-0 z-[9999]" : "rounded-2xl"
+      } ${className}`}
     >
-      {/* Video Element */}
+      {/* Video Element: Fills container at proper scale */}
       <video
         ref={videoRef}
         src={src}
@@ -309,13 +337,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {/* Center Play/Pause Ripple Indicator */}
       {centerAnimation && (
         <div className="absolute pointer-events-none inset-0 flex items-center justify-center">
-          <div className="w-14 h-14 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/15 shadow-2xl animate-ping">
+          <div className="w-16 h-16 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center border border-white/15 shadow-2xl animate-ping">
             {centerAnimation === "play" ? (
-              <svg className="w-6 h-6 fill-current ml-0.5" viewBox="0 0 24 24">
+              <svg className="w-7 h-7 fill-current ml-0.5" viewBox="0 0 24 24">
                 <path d="M8 5v14l11-7z" />
               </svg>
             ) : (
-              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+              <svg className="w-7 h-7 fill-current" viewBox="0 0 24 24">
                 <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
               </svg>
             )}
@@ -329,9 +357,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           type="button"
           aria-label="Play video"
           onClick={togglePlayPause}
-          className="absolute z-20 w-14 h-14 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shadow-2xl transition-transform hover:scale-105 active:scale-95 focus:outline-none"
+          className="absolute z-20 w-16 h-16 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 backdrop-blur-md border border-white/25 text-white flex items-center justify-center shadow-2xl transition-all hover:scale-105 focus:outline-none"
         >
-          <svg className="w-6 h-6 fill-current ml-0.5" viewBox="0 0 24 24">
+          <svg className="w-7 h-7 fill-current ml-0.5" viewBox="0 0 24 24">
             <path d="M8 5v14l11-7z" />
           </svg>
         </button>
@@ -339,7 +367,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
       {/* Bottom Control Bar */}
       <div
-        className={`absolute bottom-0 inset-x-0 z-30 flex flex-col pt-10 pb-3 px-4 bg-gradient-to-t from-black/90 via-black/40 to-transparent transition-opacity duration-200 ${
+        className={`absolute bottom-0 inset-x-0 z-30 flex flex-col pt-12 pb-3.5 px-4 bg-gradient-to-t from-black/95 via-black/50 to-transparent transition-opacity duration-200 ${
           showControls || !isPlaying || showSpeedMenu
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none"
@@ -352,7 +380,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           onMouseDown={handleScrubberMouseDown}
           onMouseMove={(e) => handleScrubberMove(e.clientX)}
           onMouseLeave={() => setHoverTime(null)}
-          className="relative group/bar h-3 w-full mb-2.5 cursor-pointer flex items-center"
+          className="relative group/bar h-3 w-full mb-3 cursor-pointer flex items-center"
         >
           {/* Track Container */}
           <div className="absolute inset-x-0 h-1 group-hover/bar:h-1.5 bg-white/20 rounded-full transition-all overflow-visible">
@@ -367,14 +395,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               style={{ width: `${progressPercent}%` }}
             >
               {/* Knob */}
-              <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3 h-3 bg-white rounded-full shadow-md scale-0 group-hover/bar:scale-100 transition-transform" />
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-lg scale-0 group-hover/bar:scale-100 transition-transform ring-2 ring-indigo-500" />
             </div>
           </div>
 
           {/* Hover Tooltip Timestamp */}
           {hoverTime !== null && (
             <div
-              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded text-[11px] font-mono bg-neutral-900/90 text-white border border-white/10 pointer-events-none shadow-md backdrop-blur-sm"
+              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded text-[11px] font-mono bg-neutral-900/90 text-white border border-white/10 pointer-events-none shadow-md backdrop-blur-sm whitespace-nowrap"
               style={{ left: `${hoverPosition}%` }}
             >
               {formatTime(hoverTime)}
@@ -383,15 +411,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         </div>
 
         {/* Action Controls Row */}
-        <div className="flex items-center justify-between text-white text-xs">
+        <div className="flex items-center justify-between text-white text-xs gap-2">
           {/* Left Actions: Play/Pause, Rewind, Forward, Volume, Time */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Play/Pause Button */}
             <button
               type="button"
               aria-label={isPlaying ? "Pause" : "Play"}
               onClick={togglePlayPause}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-white transition-colors focus:outline-none"
+              className="p-1.5 rounded-lg hover:bg-white/15 text-white transition-colors focus:outline-none"
             >
               {isPlaying ? (
                 <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
@@ -410,7 +438,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               aria-label="Rewind 5 seconds"
               title="Rewind 5s (Left Arrow)"
               onClick={() => seekBy(-5)}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition-colors focus:outline-none"
+              className="p-1.5 rounded-lg hover:bg-white/15 text-white/80 hover:text-white transition-colors focus:outline-none"
             >
               <svg
                 className="w-4 h-4 stroke-current fill-none stroke-2"
@@ -429,7 +457,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               aria-label="Forward 5 seconds"
               title="Forward 5s (Right Arrow)"
               onClick={() => seekBy(5)}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition-colors focus:outline-none"
+              className="p-1.5 rounded-lg hover:bg-white/15 text-white/80 hover:text-white transition-colors focus:outline-none"
             >
               <svg
                 className="w-4 h-4 stroke-current fill-none stroke-2"
@@ -448,7 +476,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 type="button"
                 aria-label={isMuted || volume === 0 ? "Unmute" : "Mute"}
                 onClick={toggleMute}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition-colors focus:outline-none"
+                className="p-1.5 rounded-lg hover:bg-white/15 text-white/80 hover:text-white transition-colors focus:outline-none"
               >
                 {isMuted || volume === 0 ? (
                   <svg
@@ -484,37 +512,40 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                   </svg>
                 )}
               </button>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={isMuted ? 0 : volume}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value);
-                  setVolume(val);
-                  setIsMuted(val === 0);
-                  resetHideTimer();
-                }}
-                className="w-14 h-1 rounded-full appearance-none cursor-pointer bg-white/20 accent-indigo-400 opacity-60 group-hover/vol:opacity-100 transition-opacity"
-              />
+              {/* Custom styled volume slider */}
+              <div className="relative w-16 h-4 flex items-center cursor-pointer">
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    setVolume(val);
+                    setIsMuted(val === 0);
+                    resetHideTimer();
+                  }}
+                  className="w-full h-1 bg-white/20 rounded-full appearance-none cursor-pointer accent-indigo-400 opacity-60 hover:opacity-100 transition-opacity"
+                />
+              </div>
             </div>
 
-            {/* Time Stamp */}
-            <span className="text-[11px] font-mono text-white/70 tracking-tight ml-1">
+            {/* Time Stamp (whitespace-nowrap prevents line wrap) */}
+            <span className="text-[11px] font-mono text-white/70 tracking-tight whitespace-nowrap shrink-0 ml-1">
               {formatTime(currentTime)} / {formatTime(duration)}
             </span>
           </div>
 
           {/* Right Actions: Speed, Loop, Fullscreen */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Speed Selector Menu */}
             <div className="relative">
               <button
                 type="button"
                 aria-label="Playback speed"
                 onClick={() => setShowSpeedMenu((prev) => !prev)}
-                className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/15 text-[11px] font-mono font-medium text-white/90 hover:text-white transition-colors focus:outline-none flex items-center gap-0.5 border border-white/5"
+                className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/15 text-[11px] font-mono font-medium text-white/90 hover:text-white transition-colors focus:outline-none flex items-center gap-0.5 border border-white/5 whitespace-nowrap"
               >
                 <span>{playbackSpeed}x</span>
                 <svg className="w-2.5 h-2.5 fill-current opacity-60" viewBox="0 0 20 20">
