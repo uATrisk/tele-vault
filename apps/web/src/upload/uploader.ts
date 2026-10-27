@@ -1145,7 +1145,7 @@ export class UploadManager {
               return null;
             }
           })(),
-          new Promise<null>((r) => setTimeout(() => r(null), 30000)),
+          new Promise<null>((r) => setTimeout(() => r(null), 60000)),
         ])
       : Promise.resolve(null);
 
@@ -1410,14 +1410,14 @@ export class UploadManager {
         this.throttledNotify(true);
         let prevRes = await Promise.race([
           previewPromise,
-          new Promise<null>((r) => setTimeout(() => r(null), 6000)),
+          new Promise<null>((r) => setTimeout(() => r(null), 12000)),
         ]);
         if (!prevRes || !prevRes.blob) {
           try {
             const { generate144pPreview } = await import("./webcodecsPreview");
             prevRes = await Promise.race([
               generate144pPreview(file, file.name),
-              new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+              new Promise<null>((r) => setTimeout(() => r(null), 8000)),
             ]);
           } catch {}
         }

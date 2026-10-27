@@ -343,10 +343,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   // Create preview for this video directly in the browser
   const handleConfirmAndStartPreview = useCallback(async () => {
-    if (item.size > 50 * 1024 * 1024) {
+    if (item.size > 250 * 1024 * 1024) {
       setShowCreatePreviewConfirm(false);
       setPreviewGenError(
-        "Videos larger than 50 MB cannot be processed in-browser to prevent tab crashes. Please download the original file.",
+        "Videos larger than 250 MB cannot be processed in-browser to prevent tab crashes. Please download the original file.",
       );
       return;
     }
@@ -683,13 +683,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 {isVid
                   ? (isGeneratingPreview
                       ? "Generating lightweight preview to keep playback smooth and prevent crashes..."
-                      : item.previewReason && !item.previewReason.includes("generated automatically")
-                        ? (item.previewReason.startsWith("Preview not possible")
-                            ? item.previewReason
-                            : `Preview not possible: ${item.previewReason}`)
-                        : item.size > 50 * 1024 * 1024 && !item.preview
-                          ? "This video was uploaded without a preview. Download the original to watch without browser tab crashes."
-                          : "Video preview not generated yet. Generate preview or download original to view.")
+                      : item.size > 250 * 1024 * 1024 && !item.preview
+                        ? "This video is larger than 250 MB and was uploaded without a preview. Download original to watch without browser tab crashes."
+                        : !item.preview
+                          ? "Video preview not generated yet. Click 'Generate preview' below to create and watch it in 144p."
+                          : "Preview ready.")
                   : "Preview not available for this file type"}
               </p>
               {previewGenError && (
@@ -762,10 +760,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                         <Icon name="play_arrow" size={16} />
                         <span>Play preview</span>
                       </button>
-                    ) : item.size <= 50 * 1024 * 1024 ? (
+                    ) : item.size <= 250 * 1024 * 1024 ? (
                       <button
                         type="button"
-                        onClick={() => setShowCreatePreviewConfirm(true)}
+                        onClick={handleConfirmAndStartPreview}
                         data-testid="create-preview-now-btn"
                         className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
                       >

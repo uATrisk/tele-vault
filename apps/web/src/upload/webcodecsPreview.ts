@@ -413,7 +413,7 @@ export async function generateCanvasFallbackPreview(
   }
   video.src = objectUrl;
 
-  let encoder: VideoEncoder | null = null;
+  let encoder: any = null;
   try {
     onProgress?.("Loading video in fallback player...", 10);
     await new Promise<void>((resolve, reject) => {
@@ -458,205 +458,232 @@ export async function generateCanvasFallbackPreview(
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("Could not acquire 2D canvas context");
 
-    const hasWebCodecsEncoder = typeof VideoEncoder !== "undefined";
-
-    if (!hasWebCodecsEncoder && typeof MediaRecorder !== "undefined") {
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
-        ? "video/webm;codecs=vp8"
-        : MediaRecorder.isTypeSupported("video/mp4")
-          ? "video/mp4"
-          : "video/webm";
+    const runMediaRecorder = async (): Promise<PreviewResult> => {
+      onProgress?.("Encoding 144p preview stream...", 40);
+      const mimeType =
+        typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+          ? "video/webm;codecs=vp8"
+          : typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/mp4")
+            ? "video/mp4"
+            : "video/webm";
       const stream = (canvas as any).captureStream ? (canvas as any).captureStream(10) : null;
-      if (stream) {
-        const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 150_000 });
-        const recordedChunks: Blob[] = [];
-        recorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) recordedChunks.push(e.data);
-        };
-        recorder.start();
+      if (!stream) {
+        throw new Error("Canvas captureStream is not supported in this browser");
+      }
 
-        for (let p = 0; p < NUM_POINTS; p++) {
-          const seekTime = Math.min(
-            Math.max(0.1, durationSec - 0.5),
-            Math.max(0.1, (p / NUM_POINTS) * durationSec),
-          );
-          video.currentTime = seekTime;
-          await new Promise<void>((resolve) => {
-            const onSeeked = () => { cleanup(); resolve(); };
-            const timer = setTimeout(() => { cleanup(); resolve(); }, 1500);
-            function cleanup() {
-              clearTimeout(timer);
-              video.removeEventListener("seeked", onSeeked);
-            }
-            video.addEventListener("seeked", onSeeked);
-          });
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 150_000 });
+      const recordedChunks: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+      recorder.start();
 
-          ctx.fillStyle = "#000000";
-          ctx.fillRect(0, 0, 256, 144);
-          const vWidth = video.videoWidth || 256;
-          const vHeight = video.videoHeight || 144;
-          const scale = Math.min(256 / vWidth, 144 / vHeight);
-          const destW = Math.round(vWidth * scale);
-          const destH = Math.round(vHeight * scale);
-          ctx.drawImage(
-            video,
-            Math.round((256 - destW) / 2),
-            Math.round((144 - destH) / 2),
-            destW,
-            destH,
-          );
-          await new Promise((r) => setTimeout(r, 200));
-        }
-
-        recorder.stop();
+      for (let p = 0; p < NUM_POINTS; p++) {
+        const seekTime = Math.min(
+          Math.max(0.1, durationSec - 0.5),
+          Math.max(0.1, (p / NUM_POINTS) * durationSec),
+        );
+        video.currentTime = seekTime;
         await new Promise<void>((resolve) => {
-          recorder.onstop = () => resolve();
+          const onSeeked = () => { cleanup(); resolve(); };
+          const timer = setTimeout(() => { cleanup(); resolve(); }, 800);
+          function cleanup() {
+            clearTimeout(timer);
+            video.removeEventListener("seeked", onSeeked);
+          }
+          video.addEventListener("seeked", onSeeked);
         });
 
-        const resBlob = new Blob(recordedChunks, { type: mimeType });
-        const resBuf = new Uint8Array(await resBlob.arrayBuffer());
-        return {
-          blob: resBlob,
-          width: 256,
-          height: 144,
-          durationMs: NUM_POINTS * 200,
-          isSampled: true,
-          generator: "mediarecorder-144p",
-          sha256: sha256Sync(resBuf),
-          size: resBuf.byteLength,
-        };
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, 256, 144);
+        const vWidth = video.videoWidth || 256;
+        const vHeight = video.videoHeight || 144;
+        const scale = Math.min(256 / vWidth, 144 / vHeight);
+        const destW = Math.round(vWidth * scale);
+        const destH = Math.round(vHeight * scale);
+        ctx.drawImage(
+          video,
+          Math.round((256 - destW) / 2),
+          Math.round((144 - destH) / 2),
+          destW,
+          destH,
+        );
+        await new Promise((r) => setTimeout(r, 150));
+        const pct = Math.round(40 + ((p + 1) / NUM_POINTS) * 55);
+        onProgress?.(`Generating 144p preview (${p + 1}/${NUM_POINTS})...`, pct);
       }
-    }
 
-    const muxer = new Mp4Muxer.Muxer({
-      target: new Mp4Muxer.ArrayBufferTarget(),
-      video: {
-        codec: "avc",
-        width: 256,
-        height: 144,
-      },
-      fastStart: "in-memory",
-    });
-
-    let chunksReceived = 0;
-    let encoderError: any = null;
-    encoder = new VideoEncoder({
-      output: (chunk, meta) => {
-        try {
-          chunksReceived++;
-          muxer.addVideoChunk(chunk, meta);
-        } catch (e) {
-          console.error("Muxer addVideoChunk error:", e);
-        }
-      },
-      error: (e) => {
-        encoderError = e;
-        console.error("Fallback VideoEncoder error:", e);
-      },
-    });
-
-    encoder.configure({
-      codec: "avc1.4d001f",
-      width: 256,
-      height: 144,
-      bitrate: 150_000,
-      framerate: 10,
-    });
-
-    let presentationTsUs = 0;
-    const FPS = 10;
-    const FRAMES_PER_SHOT = 4; // 0.4s per shot -> 2.4s total preview for 6 shots
-    const frameIntervalUs = Math.round(1_000_000 / FPS);
-
-    for (let p = 0; p < NUM_POINTS; p++) {
-      if (encoderError) throw new Error(`VideoEncoder failed: ${encoderError?.message || encoderError}`);
-      const seekTime = Math.min(
-        Math.max(0.1, durationSec - 0.5),
-        Math.max(0.1, (p / NUM_POINTS) * durationSec)
-      );
-
-      video.currentTime = seekTime;
+      recorder.stop();
       await new Promise<void>((resolve) => {
-        const onSeeked = () => { cleanup(); resolve(); };
-        const timer = setTimeout(() => { cleanup(); resolve(); }, 800);
-        function cleanup() {
-          clearTimeout(timer);
-          video.removeEventListener("seeked", onSeeked);
-        }
-        video.addEventListener("seeked", onSeeked);
+        recorder.onstop = () => resolve();
       });
 
-      // Draw letterboxed / scaled to 256x144
-      ctx.fillStyle = "#000000";
-      ctx.fillRect(0, 0, 256, 144);
-      const vWidth = video.videoWidth || 256;
-      const vHeight = video.videoHeight || 144;
-      const scale = Math.min(256 / vWidth, 144 / vHeight);
-      const destW = Math.round(vWidth * scale);
-      const destH = Math.round(vHeight * scale);
-      const destX = Math.round((256 - destW) / 2);
-      const destY = Math.round((144 - destH) / 2);
+      const resBlob = new Blob(recordedChunks, { type: mimeType });
+      const resBuf = new Uint8Array(await resBlob.arrayBuffer());
+      onProgress?.("144p Preview ready", 100);
+      return {
+        blob: resBlob,
+        width: 256,
+        height: 144,
+        durationMs: NUM_POINTS * 150,
+        isSampled: true,
+        generator: "mediarecorder-144p",
+        sha256: sha256Sync(resBuf),
+        size: resBuf.byteLength,
+      };
+    };
 
-      ctx.drawImage(video, destX, destY, destW, destH);
+    const runWebCodecs = async (): Promise<PreviewResult> => {
+      const muxer = new Mp4Muxer.Muxer({
+        target: new Mp4Muxer.ArrayBufferTarget(),
+        video: {
+          codec: "avc",
+          width: 256,
+          height: 144,
+        },
+        fastStart: "in-memory",
+      });
 
-      // Encode held frames for this shot (always starting with a keyframe)
-      for (let f = 0; f < FRAMES_PER_SHOT; f++) {
-        if (encoder.encodeQueueSize > 4) {
-          await Promise.race([
-            new Promise<void>((r) => {
-              if (!encoder) return r();
-              encoder.ondequeue = () => {
-                if (encoder) encoder.ondequeue = null;
-                r();
-              };
-            }),
-            new Promise<void>((r) => setTimeout(r, 100)),
-          ]);
-        }
-        const frame = new VideoFrame(canvas, {
-          timestamp: presentationTsUs,
-          duration: frameIntervalUs,
+      let chunksReceived = 0;
+      let encoderError: any = null;
+      encoder = new VideoEncoder({
+        output: (chunk, meta) => {
+          try {
+            chunksReceived++;
+            muxer.addVideoChunk(chunk, meta);
+          } catch (e) {
+            console.error("Muxer addVideoChunk error:", e);
+          }
+        },
+        error: (e) => {
+          encoderError = e;
+          console.error("Fallback VideoEncoder error:", e);
+        },
+      });
+
+      // Use Constrained Baseline with realtime mode to disable B-frames and output chunks immediately
+      encoder.configure({
+        codec: "avc1.42e01e",
+        width: 256,
+        height: 144,
+        bitrate: 150_000,
+        framerate: 10,
+        latencyMode: "realtime",
+      });
+
+      let presentationTsUs = 0;
+      const FPS = 10;
+      const FRAMES_PER_SHOT = 4;
+      const frameIntervalUs = Math.round(1_000_000 / FPS);
+
+      for (let p = 0; p < NUM_POINTS; p++) {
+        if (encoderError) throw new Error(`VideoEncoder failed: ${encoderError?.message || encoderError}`);
+        const seekTime = Math.min(
+          Math.max(0.1, durationSec - 0.5),
+          Math.max(0.1, (p / NUM_POINTS) * durationSec)
+        );
+
+        video.currentTime = seekTime;
+        await new Promise<void>((resolve) => {
+          const onSeeked = () => { cleanup(); resolve(); };
+          const timer = setTimeout(() => { cleanup(); resolve(); }, 800);
+          function cleanup() {
+            clearTimeout(timer);
+            video.removeEventListener("seeked", onSeeked);
+          }
+          video.addEventListener("seeked", onSeeked);
         });
-        presentationTsUs += frameIntervalUs;
-        encoder.encode(frame, { keyFrame: f === 0 });
-        frame.close();
+
+        // Draw letterboxed / scaled to 256x144
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, 256, 144);
+        const vWidth = video.videoWidth || 256;
+        const vHeight = video.videoHeight || 144;
+        const scale = Math.min(256 / vWidth, 144 / vHeight);
+        const destW = Math.round(vWidth * scale);
+        const destH = Math.round(vHeight * scale);
+        const destX = Math.round((256 - destW) / 2);
+        const destY = Math.round((144 - destH) / 2);
+
+        ctx.drawImage(video, destX, destY, destW, destH);
+
+        for (let f = 0; f < FRAMES_PER_SHOT; f++) {
+          if (encoder.encodeQueueSize > 4) {
+            await Promise.race([
+              new Promise<void>((r) => {
+                if (!encoder) return r();
+                encoder.ondequeue = () => {
+                  if (encoder) encoder.ondequeue = null;
+                  r();
+                };
+              }),
+              new Promise<void>((r) => setTimeout(r, 100)),
+            ]);
+          }
+          const frame = new VideoFrame(canvas, {
+            timestamp: presentationTsUs,
+            duration: frameIntervalUs,
+          });
+          presentationTsUs += frameIntervalUs;
+          encoder.encode(frame, { keyFrame: f === 0 });
+          frame.close();
+        }
+
+        const pct = Math.round(20 + ((p + 1) / NUM_POINTS) * 75);
+        onProgress?.(`Generating 144p preview (${p + 1}/${NUM_POINTS})...`, pct);
       }
 
-      const pct = Math.round(20 + ((p + 1) / NUM_POINTS) * 75);
-      onProgress?.(`Generating 144p preview (${p + 1}/${NUM_POINTS})...`, pct);
-    }
+      await Promise.race([
+        encoder.flush(),
+        new Promise<void>((_, reject) =>
+          setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 8000),
+        ),
+      ]);
+      try {
+        encoder.close();
+      } catch {}
+      muxer.finalize();
 
-    await Promise.race([
-      encoder.flush(),
-      new Promise<void>((_, reject) =>
-        setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 3000),
-      ),
-    ]);
-    try {
-      encoder.close();
-    } catch {}
-    muxer.finalize();
+      const previewBytes = new Uint8Array(muxer.target.buffer);
+      const HARD_CAP_BYTES = 5 * 1024 * 1024;
+      if (previewBytes.byteLength > HARD_CAP_BYTES) {
+        throw new Error(`Fallback preview exceeded cap: ${(previewBytes.byteLength / 1024 / 1024).toFixed(2)} MB`);
+      }
 
-    const previewBytes = new Uint8Array(muxer.target.buffer);
-    const HARD_CAP_BYTES = 5 * 1024 * 1024;
-    if (previewBytes.byteLength > HARD_CAP_BYTES) {
-      throw new Error(`Fallback preview exceeded cap: ${(previewBytes.byteLength / 1024 / 1024).toFixed(2)} MB`);
-    }
+      const sha256 = sha256Sync(previewBytes);
+      const resultBlob = new Blob([previewBytes], { type: "video/mp4" });
+      onProgress?.("144p Preview ready", 100);
 
-    const sha256 = sha256Sync(previewBytes);
-    const resultBlob = new Blob([previewBytes], { type: "video/mp4" });
-    onProgress?.("144p Preview ready", 100);
-
-    return {
-      blob: resultBlob,
-      width: 256,
-      height: 144,
-      durationMs: NUM_POINTS * 400,
-      isSampled: true,
-      generator: "webcodecs-144p",
-      sha256,
-      size: previewBytes.byteLength,
+      return {
+        blob: resultBlob,
+        width: 256,
+        height: 144,
+        durationMs: NUM_POINTS * 400,
+        isSampled: true,
+        generator: "webcodecs-144p",
+        sha256,
+        size: previewBytes.byteLength,
+      };
     };
+
+    if (typeof VideoEncoder !== "undefined") {
+      try {
+        return await runWebCodecs();
+      } catch (wcErr) {
+        console.warn("[webcodecs] VideoEncoder failed, attempting MediaRecorder fallback:", wcErr);
+        try {
+          if (encoder && encoder.state !== "closed") {
+            encoder.close();
+          }
+        } catch {}
+      }
+    }
+
+    if (typeof MediaRecorder !== "undefined") {
+      return await runMediaRecorder();
+    }
+
+    throw new Error("Neither VideoEncoder nor MediaRecorder is supported in this browser");
   } finally {
     try {
       if (encoder && encoder.state !== "closed") {

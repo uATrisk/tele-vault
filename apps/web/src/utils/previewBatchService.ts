@@ -91,10 +91,10 @@ export async function processSingleVideoPreview(
 ): Promise<ItemManifest> {
   if (signal?.aborted) throw new Error("Cancelled by user");
 
-  // Safety cap: Prevent tab crash on large files (>50MB). Previews for large files must be generated at upload time.
-  if ((item.size || 0) > 50 * 1024 * 1024) {
+  // Safety cap: Prevent tab crash on very large files (>250MB). Previews for very large files must be generated at upload time.
+  if ((item.size || 0) > 250 * 1024 * 1024) {
     throw new Error(
-      "Cannot generate in-browser preview for videos larger than 50 MB to prevent browser tab crash. Please download the original file.",
+      "Cannot generate in-browser preview for videos larger than 250 MB to prevent browser tab crash. Please download the original file.",
     );
   }
 
