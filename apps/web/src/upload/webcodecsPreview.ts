@@ -413,21 +413,29 @@ export async function generateCanvasFallbackPreview(
   }
   video.src = objectUrl;
 
+  let encoder: VideoEncoder | null = null;
   try {
     onProgress?.("Loading video in fallback player...", 10);
     await new Promise<void>((resolve, reject) => {
+      let resolved = false;
       const onLoaded = () => {
+        if (resolved) return;
+        resolved = true;
         cleanup();
         resolve();
       };
       const onError = () => {
+        if (resolved) return;
+        resolved = true;
         cleanup();
         reject(new Error(`HTMLVideoElement decode error: ${video.error?.message || "unsupported video stream"}`));
       };
       const timeout = setTimeout(() => {
+        if (resolved) return;
+        resolved = true;
         cleanup();
         reject(new Error("Timeout loading video in fallback player"));
-      }, 30000);
+      }, 3000);
       function cleanup() {
         clearTimeout(timeout);
         video.removeEventListener("loadedmetadata", onLoaded);
@@ -435,11 +443,15 @@ export async function generateCanvasFallbackPreview(
       }
       video.addEventListener("loadedmetadata", onLoaded);
       video.addEventListener("error", onError);
-      video.load();
+      if (video.readyState >= 1) {
+        onLoaded();
+      } else {
+        video.load();
+      }
     });
 
     const durationSec = video.duration || 60;
-    const NUM_POINTS = 8;
+    const NUM_POINTS = 6;
     const canvas = document.createElement("canvas");
     canvas.width = 256;
     canvas.height = 144;
@@ -528,7 +540,7 @@ export async function generateCanvasFallbackPreview(
 
     let chunksReceived = 0;
     let encoderError: any = null;
-    const encoder = new VideoEncoder({
+    encoder = new VideoEncoder({
       output: (chunk, meta) => {
         try {
           chunksReceived++;
@@ -553,7 +565,7 @@ export async function generateCanvasFallbackPreview(
 
     let presentationTsUs = 0;
     const FPS = 10;
-    const FRAMES_PER_SHOT = 4; // 0.4s per shot -> 3.2 seconds total preview
+    const FRAMES_PER_SHOT = 4; // 0.4s per shot -> 2.4s total preview for 6 shots
     const frameIntervalUs = Math.round(1_000_000 / FPS);
 
     for (let p = 0; p < NUM_POINTS; p++) {
@@ -566,7 +578,7 @@ export async function generateCanvasFallbackPreview(
       video.currentTime = seekTime;
       await new Promise<void>((resolve) => {
         const onSeeked = () => { cleanup(); resolve(); };
-        const timer = setTimeout(() => { cleanup(); resolve(); }, 2000);
+        const timer = setTimeout(() => { cleanup(); resolve(); }, 800);
         function cleanup() {
           clearTimeout(timer);
           video.removeEventListener("seeked", onSeeked);
@@ -590,12 +602,16 @@ export async function generateCanvasFallbackPreview(
       // Encode held frames for this shot (always starting with a keyframe)
       for (let f = 0; f < FRAMES_PER_SHOT; f++) {
         if (encoder.encodeQueueSize > 4) {
-          await new Promise<void>((r) => {
-            encoder.ondequeue = () => {
-              encoder.ondequeue = null;
-              r();
-            };
-          });
+          await Promise.race([
+            new Promise<void>((r) => {
+              if (!encoder) return r();
+              encoder.ondequeue = () => {
+                if (encoder) encoder.ondequeue = null;
+                r();
+              };
+            }),
+            new Promise<void>((r) => setTimeout(r, 100)),
+          ]);
         }
         const frame = new VideoFrame(canvas, {
           timestamp: presentationTsUs,
@@ -613,10 +629,12 @@ export async function generateCanvasFallbackPreview(
     await Promise.race([
       encoder.flush(),
       new Promise<void>((_, reject) =>
-        setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 4000),
+        setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 3000),
       ),
     ]);
-    encoder.close();
+    try {
+      encoder.close();
+    } catch {}
     muxer.finalize();
 
     const previewBytes = new Uint8Array(muxer.target.buffer);
@@ -640,6 +658,11 @@ export async function generateCanvasFallbackPreview(
       size: previewBytes.byteLength,
     };
   } finally {
+    try {
+      if (encoder && encoder.state !== "closed") {
+        encoder.close();
+      }
+    } catch {}
     try {
       if (video.parentNode) {
         video.parentNode.removeChild(video);

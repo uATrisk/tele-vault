@@ -66,6 +66,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [previewGenStage, setPreviewGenStage] = useState<string | null>(null);
   const [previewGenError, setPreviewGenError] = useState<string | null>(null);
   const [previewTrigger, setPreviewTrigger] = useState(0);
+  const [forcePlayOriginal, setForcePlayOriginal] = useState(false);
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
@@ -92,17 +93,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       const p = item.preview;
       if (p.kind === "video") {
         if (p.generator === "canvas-fallback" || (p as any).isSilentFallback) {
-          return "Sampled preview (no sound)";
+          return "144p Preview (no sound)";
         }
-        return p.isSampled ? "Sampled preview" : "Preview";
+        return p.isSampled ? "144p Preview" : "Preview";
       }
       return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
     }
-    if (isSmallVideo) {
+    if (forcePlayOriginal) {
       return `Original (${formatBytes(item.size)})`;
     }
     return null;
-  }, [item.preview, isSmallVideo, item.size]);
+  }, [item.preview, forcePlayOriginal, item.size]);
 
   const formattedDate = useMemo(() => {
     return formatRecordedAndUploadedDates(item);
@@ -198,10 +199,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       );
 
       // Tab Crash Prevention (Google Drive Pattern):
-      // Small videos (<= 10 MB) play original directly.
-      // Large videos (> 10 MB) without a preview must NEVER be buffered in browser memory as raw video,
-      // which causes catastrophic out-of-memory browser tab crashes on multi-gigabyte/4K videos.
-      if (isVid && !isPreviewAvailable && !isSmallVideo) {
+      // Only play preview if available, or if the user explicitly clicked "Play original".
+      // Videos without a preview must NEVER be automatically buffered into browser memory.
+      if (isVid && !isPreviewAvailable && !forcePlayOriginal) {
         setIsLoading(false);
         setMediaUrl(null);
         return;
@@ -297,7 +297,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, isSmallVideo, previewTrigger]);
+  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, forcePlayOriginal, previewTrigger]);
+
+  useEffect(() => {
+    setForcePlayOriginal(false);
+  }, [item.id]);
 
   // Keyboard navigation: Esc to close, Arrow keys for prev/next
   useEffect(() => {
@@ -769,6 +773,20 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                         <span>Generate preview</span>
                       </button>
                     ) : null}
+                    {isSmallVideo && !item.preview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForcePlayOriginal(true);
+                          setIsLoading(true);
+                        }}
+                        data-testid="play-original-btn"
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Icon name="play_arrow" size={14} />
+                        <span>Play original ({formatBytes(item.size)})</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleDownload}

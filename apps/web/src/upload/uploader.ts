@@ -1135,15 +1135,18 @@ export class UploadManager {
     const { isRealVideoItem } = await import("../utils/previewBatchService");
     const isVideo = isRealVideoItem({ name: file.name, mime: file.type });
     const previewPromise = isVideo
-      ? (async () => {
-          try {
-            const { generate144pPreview } = await import("./webcodecsPreview");
-            return await generate144pPreview(file, file.name);
-          } catch (e) {
-            console.warn("[uploader] Early 144p preview generation error:", e);
-            return null;
-          }
-        })()
+      ? Promise.race([
+          (async () => {
+            try {
+              const { generate144pPreview } = await import("./webcodecsPreview");
+              return await generate144pPreview(file, file.name);
+            } catch (e) {
+              console.warn("[uploader] Early 144p preview generation error:", e);
+              return null;
+            }
+          })(),
+          new Promise<null>((r) => setTimeout(() => r(null), 30000)),
+        ])
       : Promise.resolve(null);
 
     item.status = "uploading";
@@ -1405,10 +1408,18 @@ export class UploadManager {
       try {
         item.subStatus = "making_preview";
         this.throttledNotify(true);
-        let prevRes = await previewPromise;
+        let prevRes = await Promise.race([
+          previewPromise,
+          new Promise<null>((r) => setTimeout(() => r(null), 6000)),
+        ]);
         if (!prevRes || !prevRes.blob) {
-          const { generate144pPreview } = await import("./webcodecsPreview");
-          prevRes = await generate144pPreview(file, file.name);
+          try {
+            const { generate144pPreview } = await import("./webcodecsPreview");
+            prevRes = await Promise.race([
+              generate144pPreview(file, file.name),
+              new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+            ]);
+          } catch {}
         }
 
         if (prevRes && prevRes.blob) {
@@ -1461,6 +1472,9 @@ export class UploadManager {
           });
           item.previewStatus = "ready";
           item.previewReason = undefined;
+        } else {
+          item.previewStatus = "missing";
+          item.previewReason = "Preview timed out";
         }
       } catch (prevErr: any) {
         console.warn("[uploader] 144p preview creation at upload skipped:", prevErr);

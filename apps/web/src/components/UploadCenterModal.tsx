@@ -92,6 +92,7 @@ export function getPlainStageText(item: UploadQueueItem): string {
   if (item.subStatus === "uploading" || item.status === "uploading") {
     return `Uploading (${item.progress}%)`;
   }
+  if (item.subStatus === "making_preview") return "Generating 144p preview…";
   if (item.subStatus === "committing") return "Saving to Telegram…";
   if (item.subStatus === "verifying" || item.status === "verifying")
     return "Verifying…";
