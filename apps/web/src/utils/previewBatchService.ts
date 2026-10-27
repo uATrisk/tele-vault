@@ -137,9 +137,16 @@ export async function processSingleVideoPreview(
   if (signal?.aborted) throw new Error("Cancelled by user");
 
   onProgress?.("Transcoding preview...", 35);
-  // Pass Blob directly to avoid allocating gigabytes of contiguous ArrayBuffer
+  // Pass Blob directly with proper video MIME type based on extension and metadata
+  const ext = (item.name || "").split(".").pop()?.toLowerCase();
+  let correctMime = "video/mp4";
+  if (ext === "webm") correctMime = "video/webm";
+  else if (ext === "mov") correctMime = "video/quicktime";
+  else if (ext === "mkv") correctMime = "video/x-matroska";
+  else if (item.mime && item.mime.startsWith("video/")) correctMime = item.mime;
+
   const videoBlob = new Blob(decryptedChunks as unknown as BlobPart[], {
-    type: item.mime || "video/mp4",
+    type: correctMime,
   });
   decryptedChunks.length = 0;
 

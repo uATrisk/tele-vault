@@ -70,6 +70,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
+  const isPlayableVideo = isVid && item.size <= 250 * 1024 * 1024;
   const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = item.starred || item.favorite;
@@ -224,7 +225,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         const subkeyLabel = isPreviewAvailable
           ? `file/${item.id}/preview`
           : `file/${item.id}`;
-        const targetMime = isPreviewAvailable ? item.preview!.mime : item.mime;
+        let targetMime = isPreviewAvailable ? item.preview!.mime : item.mime;
+        if (!targetMime || targetMime === "application/octet-stream") {
+          const ext = item.name.split(".").pop()?.toLowerCase();
+          if (ext === "mp4" || ext === "m4v") targetMime = "video/mp4";
+          else if (ext === "webm") targetMime = "video/webm";
+          else if (ext === "mov") targetMime = "video/quicktime";
+          else if (ext === "mkv") targetMime = "video/x-matroska";
+          else if (meta.category === "video") targetMime = "video/mp4";
+        }
 
         const fileKey = await deriveSubkey(masterKey, subkeyLabel);
         const fileIdBytes = hexToBytes(item.id);
@@ -760,30 +769,34 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                         <Icon name="play_arrow" size={16} />
                         <span>Play preview</span>
                       </button>
-                    ) : item.size <= 250 * 1024 * 1024 ? (
-                      <button
-                        type="button"
-                        onClick={handleConfirmAndStartPreview}
-                        data-testid="create-preview-now-btn"
-                        className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <Icon name="play_arrow" size={16} />
-                        <span>Generate preview</span>
-                      </button>
-                    ) : null}
-                    {isSmallVideo && !item.preview && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setForcePlayOriginal(true);
-                          setIsLoading(true);
-                        }}
-                        data-testid="play-original-btn"
-                        className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Icon name="play_arrow" size={14} />
-                        <span>Play original ({formatBytes(item.size)})</span>
-                      </button>
+                    ) : (
+                      <>
+                        {isPlayableVideo && !item.preview && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForcePlayOriginal(true);
+                              setIsLoading(true);
+                            }}
+                            data-testid="play-original-btn"
+                            className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Icon name="play_arrow" size={16} />
+                            <span>Play video ({formatBytes(item.size)})</span>
+                          </button>
+                        )}
+                        {item.size <= 250 * 1024 * 1024 && (
+                          <button
+                            type="button"
+                            onClick={handleConfirmAndStartPreview}
+                            data-testid="create-preview-now-btn"
+                            className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Icon name="video" size={14} />
+                            <span>Generate 144p preview</span>
+                          </button>
+                        )}
+                      </>
                     )}
                     <button
                       type="button"

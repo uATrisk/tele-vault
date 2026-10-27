@@ -395,18 +395,35 @@ export async function generateCanvasFallbackPreview(
 
   onStep?.("canvas_fallback_load");
 
-  const blob = input instanceof Blob ? input : new Blob([input], { type: "video/mp4" });
+  const ext = (fileName || "").split(".").pop()?.toLowerCase();
+  let properMime = "video/mp4";
+  if (ext === "webm") properMime = "video/webm";
+  else if (ext === "mov") properMime = "video/quicktime";
+  else if (ext === "mkv") properMime = "video/x-matroska";
+
+  let blob: Blob;
+  if (input instanceof Blob) {
+    if (!input.type || input.type === "application/octet-stream") {
+      blob = new Blob([input], { type: properMime });
+    } else {
+      blob = input;
+    }
+  } else {
+    blob = new Blob([input], { type: properMime });
+  }
+
   const objectUrl = URL.createObjectURL(blob);
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
   video.style.position = "fixed";
-  video.style.top = "-9999px";
-  video.style.left = "-9999px";
-  video.style.width = "1px";
-  video.style.height = "1px";
-  video.style.opacity = "0";
+  video.style.bottom = "0px";
+  video.style.right = "0px";
+  video.style.width = "320px";
+  video.style.height = "180px";
+  video.style.zIndex = "-99999";
+  video.style.opacity = "0.01";
   video.style.pointerEvents = "none";
   if (typeof document !== "undefined" && document.body) {
     document.body.appendChild(video);
@@ -421,6 +438,9 @@ export async function generateCanvasFallbackPreview(
       const onLoaded = () => {
         if (resolved) return;
         resolved = true;
+        try {
+          video.pause();
+        } catch {}
         cleanup();
         resolve();
       };
@@ -428,7 +448,8 @@ export async function generateCanvasFallbackPreview(
         if (resolved) return;
         resolved = true;
         cleanup();
-        reject(new Error(`HTMLVideoElement decode error: ${video.error?.message || "unsupported video stream"}`));
+        const errDetails = video.error ? `code ${video.error.code}: ${video.error.message}` : "unknown error";
+        reject(new Error(`HTMLVideoElement decode error: ${errDetails}`));
       };
       const timeout = setTimeout(() => {
         if (resolved) return;
@@ -451,6 +472,7 @@ export async function generateCanvasFallbackPreview(
         onLoaded();
       } else {
         video.load();
+        video.play().catch(() => {});
       }
     });
 
