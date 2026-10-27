@@ -1383,19 +1383,6 @@ export class UploadManager {
       );
     }
 
-    // Deduplication check: if file already verified in vault, skip!
-    if (this.existingHashes.has(finalSha256)) {
-      item.status = "skipped";
-      item.subStatus = "done";
-      item.progress = 100;
-      item.bytesUploaded = file.size;
-      item.isDuplicate = true;
-      api.cancelUpload(jobRecord.id).catch(() => {});
-      await idb.deleteUploadJob(jobRecord.id);
-      this.throttledNotify(true);
-      return;
-    }
-
     // 6. Extract media metadata & thumbnail (awaited from early promise)
     const mediaMeta = await mediaMetaPromise;
 

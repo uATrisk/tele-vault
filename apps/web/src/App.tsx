@@ -379,7 +379,12 @@ export const App: React.FC = () => {
       setItemRevs(revs);
       setUsedBytes(totalBytes);
       uploadManager.setExistingHashes(
-        new Set(decryptedItems.map((i) => i.sha256).filter(Boolean)),
+        new Set(
+          decryptedItems
+            .filter((i) => !i.trashed)
+            .map((i) => i.sha256)
+            .filter(Boolean),
+        ),
       );
     } catch (err) {
       console.error("Failed to sync items:", err);
@@ -400,7 +405,10 @@ export const App: React.FC = () => {
       toast.success(`${newManifest.name} upload complete`);
       uploadManager.setExistingHashes(
         new Set([
-          ...items.map((i) => i.sha256).filter(Boolean),
+          ...items
+            .filter((i) => !i.trashed)
+            .map((i) => i.sha256)
+            .filter(Boolean),
           newManifest.sha256,
         ]),
       );
@@ -871,6 +879,14 @@ export const App: React.FC = () => {
       prev.map((i) => (idsToTrash.has(i.id) ? { ...i, trashed: true } : i)),
     );
     setSelectedIds(new Set());
+    uploadManager.setExistingHashes(
+      new Set(
+        items
+          .filter((i) => !idsToTrash.has(i.id) && !i.trashed)
+          .map((i) => i.sha256)
+          .filter(Boolean),
+      ),
+    );
 
     const count = targets.length;
     const label =
@@ -939,6 +955,15 @@ export const App: React.FC = () => {
       prev.map((i) => (idsToRestore.has(i.id) ? { ...i, trashed: false } : i)),
     );
     setSelectedIds(new Set());
+    uploadManager.setExistingHashes(
+      new Set(
+        items
+          .map((i) => (idsToRestore.has(i.id) ? { ...i, trashed: false } : i))
+          .filter((i) => !i.trashed)
+          .map((i) => i.sha256)
+          .filter(Boolean),
+      ),
+    );
 
     const count = targets.length;
     toast(`Restored ${count} item${count === 1 ? "" : "s"}`, {
@@ -1036,6 +1061,15 @@ export const App: React.FC = () => {
         () => deleteWorker(),
       );
       await Promise.all(workers);
+
+      uploadManager.setExistingHashes(
+        new Set(
+          items
+            .filter((it) => !toDelete.some((d) => d.id === it.id) && !it.trashed)
+            .map((i) => i.sha256)
+            .filter(Boolean),
+        ),
+      );
 
       // Update usedBytes in state
       setUsedBytes((prev) => Math.max(0, prev - successfullyDeletedBytes));
