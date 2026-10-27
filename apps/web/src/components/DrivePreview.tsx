@@ -631,8 +631,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               src={mediaUrl}
               controls
               autoPlay
+              loop
               playsInline
-              className="max-h-[80vh] max-w-[90vw] rounded-lg shadow-2xl"
+              className="w-full max-w-4xl max-h-[80vh] aspect-video object-contain rounded-xl shadow-2xl bg-black"
             />
           ) : (
             <div

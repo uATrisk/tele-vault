@@ -1445,7 +1445,7 @@ export class UploadManager {
 
           previewInfo = {
             kind: "video",
-            mime: "video/mp4",
+            mime: prevRes.blob.type || "video/mp4",
             width: prevRes.width,
             height: prevRes.height,
             durationMs: prevRes.durationMs,

@@ -477,7 +477,9 @@ export async function generateCanvasFallbackPreview(
     });
 
     const durationSec = video.duration || 60;
-    const NUM_POINTS = 6;
+    const NUM_POINTS = 10; // 10 representative scenes across the entire video
+    const FPS = 10;
+    const FRAMES_PER_SHOT = 10; // 1.0 second per scene -> 10.0 seconds total preview
     const canvas = document.createElement("canvas");
     canvas.width = 256;
     canvas.height = 144;
@@ -509,10 +511,15 @@ export async function generateCanvasFallbackPreview(
           Math.max(0.1, durationSec - 0.5),
           Math.max(0.1, (p / NUM_POINTS) * durationSec),
         );
-        video.currentTime = seekTime;
+        if ((video as any).fastSeek) {
+          try { (video as any).fastSeek(seekTime); } catch { video.currentTime = seekTime; }
+        } else {
+          video.currentTime = seekTime;
+        }
         await new Promise<void>((resolve) => {
-          const onSeeked = () => { cleanup(); resolve(); };
-          const timer = setTimeout(() => { cleanup(); resolve(); }, 800);
+          let done = false;
+          const onSeeked = () => { if (!done) { done = true; cleanup(); resolve(); } };
+          const timer = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(); } }, 250);
           function cleanup() {
             clearTimeout(timer);
             video.removeEventListener("seeked", onSeeked);
@@ -534,7 +541,7 @@ export async function generateCanvasFallbackPreview(
           destW,
           destH,
         );
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 100));
         const pct = Math.round(40 + ((p + 1) / NUM_POINTS) * 55);
         onProgress?.(`Generating 144p preview (${p + 1}/${NUM_POINTS})...`, pct);
       }
@@ -551,7 +558,7 @@ export async function generateCanvasFallbackPreview(
         blob: resBlob,
         width: 256,
         height: 144,
-        durationMs: NUM_POINTS * 150,
+        durationMs: NUM_POINTS * 1000,
         isSampled: true,
         generator: "mediarecorder-144p",
         sha256: sha256Sync(resBuf),
@@ -593,13 +600,11 @@ export async function generateCanvasFallbackPreview(
         width: 256,
         height: 144,
         bitrate: 150_000,
-        framerate: 10,
+        framerate: FPS,
         latencyMode: "realtime",
       });
 
       let presentationTsUs = 0;
-      const FPS = 10;
-      const FRAMES_PER_SHOT = 4;
       const frameIntervalUs = Math.round(1_000_000 / FPS);
 
       for (let p = 0; p < NUM_POINTS; p++) {
@@ -609,10 +614,15 @@ export async function generateCanvasFallbackPreview(
           Math.max(0.1, (p / NUM_POINTS) * durationSec)
         );
 
-        video.currentTime = seekTime;
+        if ((video as any).fastSeek) {
+          try { (video as any).fastSeek(seekTime); } catch { video.currentTime = seekTime; }
+        } else {
+          video.currentTime = seekTime;
+        }
         await new Promise<void>((resolve) => {
-          const onSeeked = () => { cleanup(); resolve(); };
-          const timer = setTimeout(() => { cleanup(); resolve(); }, 800);
+          let done = false;
+          const onSeeked = () => { if (!done) { done = true; cleanup(); resolve(); } };
+          const timer = setTimeout(() => { if (!done) { done = true; cleanup(); resolve(); } }, 250);
           function cleanup() {
             clearTimeout(timer);
             video.removeEventListener("seeked", onSeeked);
@@ -643,7 +653,7 @@ export async function generateCanvasFallbackPreview(
                   r();
                 };
               }),
-              new Promise<void>((r) => setTimeout(r, 100)),
+              new Promise<void>((r) => setTimeout(r, 50)),
             ]);
           }
           const frame = new VideoFrame(canvas, {
@@ -684,7 +694,7 @@ export async function generateCanvasFallbackPreview(
         blob: resultBlob,
         width: 256,
         height: 144,
-        durationMs: NUM_POINTS * 400,
+        durationMs: NUM_POINTS * 1000,
         isSampled: true,
         generator: "webcodecs-144p",
         sha256,
