@@ -186,11 +186,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     const triggerPreloadNearby = () => {
       // Preload next and previous items for instant 0ms browsing
       const targetsToPreload: ItemManifest[] = [];
-      if (currentIndex !== -1 && currentIndex < allItems.length - 1) {
-        targetsToPreload.push(allItems[currentIndex + 1]);
-      }
-      if (currentIndex > 0) {
-        targetsToPreload.push(allItems[currentIndex - 1]);
+      if (allItems.length > 1 && currentIndex !== -1) {
+        const nextIdx = (currentIndex + 1) % allItems.length;
+        const prevIdx = (currentIndex - 1 + allItems.length) % allItems.length;
+        if (nextIdx !== currentIndex) targetsToPreload.push(allItems[nextIdx]);
+        if (prevIdx !== currentIndex && prevIdx !== nextIdx) targetsToPreload.push(allItems[prevIdx]);
       }
 
       for (const targetItem of targetsToPreload) {
@@ -1010,9 +1010,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       if (!down && Math.abs(mx) > 80 && (vx > 0.4 || Math.abs(mx) > 150)) {
-        if (dx < 0 && currentIndex < allItems.length - 1) {
+        if (dx < 0 && allItems.length > 1) {
           onNext();
-        } else if (dx > 0 && currentIndex > 0) {
+        } else if (dx > 0 && allItems.length > 1) {
           onPrev();
         }
       }
@@ -1265,24 +1265,24 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }`}
       >
         {/* Left Arrow */}
-        {currentIndex > 0 && (
+        {allItems.length > 1 && (
           <button
             type="button"
             aria-label="Previous item"
             onClick={onPrev}
-            className="absolute left-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-transform hover:scale-110 focus:outline-none"
+            className="absolute left-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-transform hover:scale-110 focus:outline-none cursor-pointer"
           >
             <Icon name="chevron_left" size={28} />
           </button>
         )}
 
         {/* Right Arrow */}
-        {currentIndex !== -1 && currentIndex < allItems.length - 1 && (
+        {allItems.length > 1 && (
           <button
             type="button"
             aria-label="Next item"
             onClick={onNext}
-            className="absolute right-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-transform hover:scale-110 focus:outline-none"
+            className="absolute right-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-transform hover:scale-110 focus:outline-none cursor-pointer"
           >
             <Icon name="chevron_right" size={28} />
           </button>

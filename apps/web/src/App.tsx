@@ -626,6 +626,50 @@ export const App: React.FC = () => {
     return filteredViewItems.filter((i) => i.kind !== "folder");
   }, [filteredViewItems]);
 
+  const previewItemsList = useMemo(() => {
+    if (currentRoute === "photos" || currentRoute === "videos") {
+      return [...filteredViewItems]
+        .filter((i) => i.kind !== "folder")
+        .sort((a, b) => {
+          const timeA = new Date(a.takenAt || a.uploadedAt).getTime();
+          const timeB = new Date(b.takenAt || b.uploadedAt).getTime();
+          return timeB - timeA;
+        });
+    }
+    const sortField =
+      (typeof localStorage !== "undefined" &&
+        localStorage.getItem("tv_sort_field")) ||
+      "modified";
+    const sortOrder =
+      (typeof localStorage !== "undefined" &&
+        localStorage.getItem("tv_sort_order")) ||
+      "desc";
+    return [...viewFiles].sort((a, b) => {
+      let cmp = 0;
+      if (sortField === "name") {
+        cmp = a.name.localeCompare(b.name, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+      } else if (sortField === "size") {
+        cmp = (a.size || 0) - (b.size || 0);
+      } else {
+        const timeA = new Date(a.modifiedAt || a.uploadedAt).getTime();
+        const timeB = new Date(b.modifiedAt || b.uploadedAt).getTime();
+        cmp = timeA - timeB;
+      }
+      return sortOrder === "asc" ? cmp : -cmp;
+    });
+  }, [currentRoute, filteredViewItems, viewFiles]);
+
+  const activePreviewList = useMemo(() => {
+    if (!previewItem) return previewItemsList;
+    if (previewItemsList.some((i) => i.id === previewItem.id)) {
+      return previewItemsList;
+    }
+    return [previewItem, ...previewItemsList];
+  }, [previewItem, previewItemsList]);
+
   const lastSelectedIdRef = useRef<string | null>(null);
 
   // 10. Selection Handlers
@@ -1831,17 +1875,24 @@ export const App: React.FC = () => {
         <React.Suspense fallback={null}>
           <DrivePreview
             item={items.find((i) => i.id === previewItem.id) || previewItem}
-            allItems={viewFiles}
+            allItems={activePreviewList}
             masterKey={masterKey}
             onClose={() => setPreviewItem(null)}
             onNext={() => {
-              const idx = viewFiles.findIndex((i) => i.id === previewItem.id);
-              if (idx !== -1 && idx < viewFiles.length - 1)
-                setPreviewItem(viewFiles[idx + 1]);
+              if (activePreviewList.length <= 1) return;
+              const idx = activePreviewList.findIndex((i) => i.id === previewItem.id);
+              if (idx !== -1) {
+                const nextIdx = (idx + 1) % activePreviewList.length;
+                setPreviewItem(activePreviewList[nextIdx]);
+              }
             }}
             onPrev={() => {
-              const idx = viewFiles.findIndex((i) => i.id === previewItem.id);
-              if (idx > 0) setPreviewItem(viewFiles[idx - 1]);
+              if (activePreviewList.length <= 1) return;
+              const idx = activePreviewList.findIndex((i) => i.id === previewItem.id);
+              if (idx !== -1) {
+                const prevIdx = (idx - 1 + activePreviewList.length) % activePreviewList.length;
+                setPreviewItem(activePreviewList[prevIdx]);
+              }
             }}
             isTrashView={currentRoute === "trash"}
             onRestore={(it) => {
