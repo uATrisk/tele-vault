@@ -1166,6 +1166,34 @@ export class UploadManager {
     // Rolling window for accurate real-time upload speed calculation (Fix 9)
     const rollingSamples: Array<{ time: number; bytes: number }> = [];
 
+    interface PreparedChunk {
+      idx: number;
+      plaintextChunk: Uint8Array;
+      encryptedChunk: Uint8Array;
+    }
+
+    let nextChunkPromise: Promise<PreparedChunk | null> | null = null;
+
+    const prepareChunkData = async (idx: number): Promise<PreparedChunk> => {
+      const cStart = idx * chunkSize;
+      const cEnd = Math.min(cStart + chunkSize, file.size);
+      const sliceBlob = file.slice(cStart, cEnd);
+      const sliceBuf = await sliceBlob.arrayBuffer().catch((err) => {
+        throw new Error(
+          `Failed to read source file chunk: ${err.message || "Permission/I/O error"}`,
+        );
+      });
+      const plaintextChunk = new Uint8Array(sliceBuf);
+      const encryptedChunk = await encryptChunk(
+        fileKey,
+        hexToBytes(jobRecord.fileIdHex),
+        idx,
+        totalChunks,
+        plaintextChunk,
+      );
+      return { idx, plaintextChunk, encryptedChunk };
+    };
+
     for (let i = 0; i < totalChunks; i++) {
       if ((item.status as UploadStatus) === "paused") {
         jobRecord.status = "paused";
@@ -1190,34 +1218,56 @@ export class UploadManager {
 
       const start = i * chunkSize;
       const end = Math.min(start + chunkSize, file.size);
-      const sliceBlob = file.slice(start, end);
-      const sliceBuf = await sliceBlob.arrayBuffer().catch((err) => {
-        throw new Error(
-          `Failed to read source file chunk: ${err.message || "Permission/I/O error"}`,
-        );
-      });
-      const plaintextChunk = new Uint8Array(sliceBuf);
 
-      // Feed Incremental SHA-256 Hasher in the single read pass!
-      incrementalHasher.update(plaintextChunk);
+      let plaintextChunk: Uint8Array;
+      let encryptedChunk: Uint8Array;
 
       // Check if this chunk was already confirmed
       const alreadyConfirmed = confirmedChunks.find((c) => c.idx === i);
       if (alreadyConfirmed) {
         // Chunk already confirmed on Telegram: DO NOT RE-UPLOAD (Invariant I3)
+        const sliceBlob = file.slice(start, end);
+        const sliceBuf = await sliceBlob.arrayBuffer().catch((err) => {
+          throw new Error(
+            `Failed to read source file chunk: ${err.message || "Permission/I/O error"}`,
+          );
+        });
+        plaintextChunk = new Uint8Array(sliceBuf);
+        incrementalHasher.update(plaintextChunk);
         continue;
       }
 
-      // Encrypt chunk
-      item.subStatus = "encrypting";
-      this.throttledNotify();
-      const encryptedChunk = await encryptChunk(
-        fileKey,
-        hexToBytes(jobRecord.fileIdHex),
-        i,
-        totalChunks,
-        plaintextChunk,
-      );
+      if (nextChunkPromise) {
+        const prepared: PreparedChunk | null = await nextChunkPromise;
+        if (prepared && prepared.idx === i) {
+          plaintextChunk = prepared.plaintextChunk;
+          encryptedChunk = prepared.encryptedChunk;
+        } else {
+          item.subStatus = "encrypting";
+          this.throttledNotify();
+          const preparedFresh = await prepareChunkData(i);
+          plaintextChunk = preparedFresh.plaintextChunk;
+          encryptedChunk = preparedFresh.encryptedChunk;
+        }
+        nextChunkPromise = null;
+      } else {
+        item.subStatus = "encrypting";
+        this.throttledNotify();
+        const preparedFresh = await prepareChunkData(i);
+        plaintextChunk = preparedFresh.plaintextChunk;
+        encryptedChunk = preparedFresh.encryptedChunk;
+      }
+
+      // Feed Incremental SHA-256 Hasher in the single read pass!
+      incrementalHasher.update(plaintextChunk);
+
+      // Pre-read and pre-encrypt chunk i + 1 concurrently while chunk i uploads to Telegram!
+      if (
+        i + 1 < totalChunks &&
+        !confirmedChunks.some((c) => c.idx === i + 1)
+      ) {
+        nextChunkPromise = prepareChunkData(i + 1).catch(() => null);
+      }
 
       // Upload chunk with temporary error retries
       item.subStatus = "uploading";

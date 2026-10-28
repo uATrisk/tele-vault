@@ -377,6 +377,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       role="button"
                       tabIndex={0}
                       title={item.name}
+                      data-filename={item.name}
                       onClick={() => onItemClick(item)}
                       className={`group relative aspect-square rounded-lg overflow-hidden bg-card cursor-pointer border-2 transition-all duration-150 ${
                         isSelected

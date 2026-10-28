@@ -484,82 +484,6 @@ export const App: React.FC = () => {
     setAppState("login");
   };
 
-  // 7. Global Keyboard Shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setIsCommandOpen((prev) => !prev);
-        return;
-      }
-
-      if (
-        document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
-      ) {
-        return;
-      }
-
-      if (e.key === "?") {
-        e.preventDefault();
-        setIsShortcutsOpen(true);
-      } else if (e.key === "Escape") {
-        setSelectedIds(new Set());
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
-        e.preventDefault();
-        handleSelectAll();
-      } else if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedIds.size > 0 && currentRoute !== "trash") {
-          const targets = items.filter((i) => selectedIds.has(i.id));
-          handleTrashItems(targets);
-        }
-      } else if (e.key === "s" || e.key === "S") {
-        if (selectedIds.size > 0 && currentRoute !== "trash") {
-          e.preventDefault();
-          const targets = items.filter((i) => selectedIds.has(i.id));
-          handleToggleStarItems(targets);
-        }
-      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
-        if (selectedIds.size > 0 && currentRoute !== "trash") {
-          e.preventDefault();
-          const targets = items.filter((i) => selectedIds.has(i.id));
-          handleRateItems(targets, parseInt(e.key, 10));
-        }
-      } else if (e.key === "0") {
-        if (selectedIds.size > 0 && currentRoute !== "trash") {
-          e.preventDefault();
-          const targets = items.filter((i) => selectedIds.has(i.id));
-          handleRateItems(targets, 0);
-        }
-      } else if (e.key === "d" || e.key === "D") {
-        if (selectedIds.size > 0 && currentRoute !== "trash") {
-          e.preventDefault();
-          handleBulkDownloadZip();
-        }
-      } else if (e.key === "F2") {
-        if (selectedIds.size === 1) {
-          const target = items.find((i) => selectedIds.has(i.id));
-          if (target) setRenameTarget(target);
-        }
-      } else if (e.key === " " || e.key === "Enter") {
-        if (selectedIds.size === 1) {
-          e.preventDefault();
-          const target = items.find((i) => selectedIds.has(i.id));
-          if (target) {
-            if (target.kind === "folder") {
-              updateRoute("drive", target.id);
-            } else {
-              setPreviewItem(target);
-            }
-          }
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [items, selectedIds, currentRoute]);
-
   // 8. Navigation & Breadcrumb derivation
   const currentFolder = useMemo(() => {
     if (!currentFolderId) return null;
@@ -764,6 +688,209 @@ export const App: React.FC = () => {
     const all = [...viewFolders, ...viewFiles];
     setSelectedIds(new Set(all.map((i) => i.id)));
   };
+
+  // Global Keyboard Shortcuts & Arrow Grid Navigation
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsCommandOpen((prev) => !prev);
+        return;
+      }
+
+      if (
+        document.activeElement?.tagName === "INPUT" ||
+        document.activeElement?.tagName === "TEXTAREA"
+      ) {
+        return;
+      }
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setIsShortcutsOpen(true);
+      } else if (e.key === "Escape") {
+        setSelectedIds(new Set());
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) {
+        e.preventDefault();
+        handleSelectAll();
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleTrashItems(targets);
+        }
+      } else if (e.key === "s" || e.key === "S") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleToggleStarItems(targets);
+        }
+      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleRateItems(targets, parseInt(e.key, 10));
+        }
+      } else if (e.key === "0") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleRateItems(targets, 0);
+        }
+      } else if (e.key === "d" || e.key === "D") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          handleBulkDownloadZip();
+        }
+      } else if (e.key === "F2") {
+        if (selectedIds.size === 1) {
+          const target = items.find((i) => selectedIds.has(i.id));
+          if (target) setRenameTarget(target);
+        }
+      } else if (e.key === " " || e.key === "Enter") {
+        if (selectedIds.size === 1) {
+          e.preventDefault();
+          const target = items.find((i) => selectedIds.has(i.id));
+          if (target) {
+            if (target.kind === "folder") {
+              updateRoute("drive", target.id);
+            } else {
+              setPreviewItem(target);
+            }
+          }
+        }
+      } else if (
+        [
+          "ArrowRight",
+          "ArrowLeft",
+          "ArrowDown",
+          "ArrowUp",
+          "Home",
+          "End",
+        ].includes(e.key)
+      ) {
+        if (
+          previewItem ||
+          isCommandOpen ||
+          isSettingsOpen ||
+          isUploadCenterOpen ||
+          isShortcutsOpen ||
+          renameTarget ||
+          (moveTargets && moveTargets.length > 0) ||
+          confirmDeleteTargets !== null
+        ) {
+          return;
+        }
+
+        const visibleItems =
+          currentRoute === "photos" || currentRoute === "videos"
+            ? filteredViewItems
+            : [...viewFolders, ...viewFiles];
+
+        if (visibleItems.length === 0) return;
+
+        e.preventDefault();
+
+        const isGrid =
+          currentRoute === "photos" ||
+          currentRoute === "videos" ||
+          localStorage.getItem("televault_view_mode") !== "list";
+
+        let cols = 1;
+        if (isGrid) {
+          const w = window.innerWidth;
+          if (w >= 1280) cols = 5;
+          else if (w >= 1024) cols = 4;
+          else if (w >= 640) cols = 3;
+          else cols = 2;
+        }
+
+        const activeId =
+          lastSelectedIdRef.current || Array.from(selectedIds)[0];
+        const currentIdx = activeId
+          ? visibleItems.findIndex((i) => i.id === activeId)
+          : -1;
+
+        let targetIdx = 0;
+        if (e.key === "Home") {
+          targetIdx = 0;
+        } else if (e.key === "End") {
+          targetIdx = visibleItems.length - 1;
+        } else if (currentIdx === -1) {
+          targetIdx =
+            e.key === "ArrowUp" || e.key === "ArrowLeft"
+              ? visibleItems.length - 1
+              : 0;
+        } else {
+          switch (e.key) {
+            case "ArrowRight":
+              targetIdx = Math.min(visibleItems.length - 1, currentIdx + 1);
+              break;
+            case "ArrowLeft":
+              targetIdx = Math.max(0, currentIdx - 1);
+              break;
+            case "ArrowDown":
+              targetIdx = Math.min(
+                visibleItems.length - 1,
+                currentIdx + cols,
+              );
+              break;
+            case "ArrowUp":
+              targetIdx = Math.max(0, currentIdx - cols);
+              break;
+          }
+        }
+
+        const targetItem = visibleItems[targetIdx];
+        if (!targetItem) return;
+
+        if (e.shiftKey) {
+          const anchorId = lastSelectedIdRef.current || targetItem.id;
+          const anchorIdx = visibleItems.findIndex((i) => i.id === anchorId);
+          const start = Math.min(
+            anchorIdx !== -1 ? anchorIdx : targetIdx,
+            targetIdx,
+          );
+          const end = Math.max(
+            anchorIdx !== -1 ? anchorIdx : targetIdx,
+            targetIdx,
+          );
+          const nextSet = new Set<string>();
+          for (let idx = start; idx <= end; idx++) {
+            nextSet.add(visibleItems[idx].id);
+          }
+          setSelectedIds(nextSet);
+        } else {
+          setSelectedIds(new Set([targetItem.id]));
+          lastSelectedIdRef.current = targetItem.id;
+        }
+
+        const el = document.querySelector(
+          `[data-filename="${CSS.escape(targetItem.name)}"]`,
+        );
+        if (el && typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    items,
+    selectedIds,
+    currentRoute,
+    previewItem,
+    isCommandOpen,
+    isSettingsOpen,
+    isUploadCenterOpen,
+    isShortcutsOpen,
+    renameTarget,
+    moveTargets,
+    confirmDeleteTargets,
+    filteredViewItems,
+    viewFolders,
+    viewFiles,
+  ]);
 
   // 11. Folder Operations
   const handleCreateFolder = async (

@@ -12,13 +12,22 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
   onClose,
 }) => {
   const shortcuts = [
+    { key: "↑ / ↓ / ← / →", desc: "Navigate files and folders" },
+    { key: "Shift + Arrows", desc: "Expand selection range" },
+    { key: "Home / End", desc: "Jump to first / last item" },
+    { key: "1 – 5", desc: "Rate selected item(s) 1 to 5 stars" },
+    { key: "0", desc: "Clear rating on selected item(s)" },
+    { key: "s", desc: "Star / unstar selected item(s)" },
+    { key: "d", desc: "Download selected file or ZIP" },
     { key: "/", desc: "Focus search bar" },
     { key: "Esc", desc: "Clear selection or close modal" },
     { key: "Enter / Space", desc: "Open folder or preview file" },
     { key: "Delete / Backspace", desc: "Move selected item(s) to trash" },
     { key: "Ctrl / Cmd + A", desc: "Select all items in current view" },
     { key: "F2", desc: "Rename selected item" },
-    { key: "← / →", desc: "Previous / next file in preview" },
+    { key: "← / → / j / k", desc: "Previous / next file in preview" },
+    { key: "+ / - / z", desc: "Zoom in / out / toggle in preview" },
+    { key: "i", desc: "Toggle file details drawer in preview" },
     { key: "?", desc: "Show this keyboard shortcuts dialog" },
   ];
 
