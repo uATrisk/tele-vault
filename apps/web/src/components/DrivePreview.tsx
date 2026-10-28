@@ -85,6 +85,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = Boolean(item.starred || item.favorite || (item.rating && item.rating > 0));
+  const itemRating = item.rating || (isStarred ? 5 : 0);
+  const [showInfo, setShowInfo] = useState(false);
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
 
@@ -628,19 +630,24 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </Button>
           )}
 
-          {onOpenDetails && (
-            <Tooltip text="Details">
-              <IconButton
-                variant="dark"
-                size="md"
-                aria-label="Details"
-                onClick={onOpenDetails}
-                className="text-white hover:text-white hover:bg-white/15"
-              >
-                <Icon name="info" size={20} />
-              </IconButton>
-            </Tooltip>
-          )}
+          <Tooltip text={showInfo ? "Hide details" : "File details"}>
+            <IconButton
+              variant="dark"
+              size="md"
+              aria-label="File details"
+              onClick={() => {
+                setShowInfo((prev) => !prev);
+                onOpenDetails?.();
+              }}
+              className={
+                showInfo
+                  ? "bg-white/25 text-white ring-1 ring-white/30"
+                  : "text-white hover:text-white hover:bg-white/15"
+              }
+            >
+              <Icon name="info" size={20} />
+            </IconButton>
+          </Tooltip>
 
           {isTrashView || item.trashed ? (
             <>
@@ -688,7 +695,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   size="md"
                   aria-label="Move to trash"
                   onClick={() => onTrash(item)}
-                  className="text-white hover:text-white hover:bg-white/15"
+                  className="text-white hover:text-red-400 hover:bg-red-500/20"
                 >
                   <Icon name="trash" size={20} />
                 </IconButton>
@@ -1034,6 +1041,181 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           <div className="w-16" />
         )}
       </div>
+
+      {/* File Details Slide-Over Drawer with Interactive 5-Star Rating */}
+      {showInfo && (
+        <aside
+          className="fixed top-0 right-0 bottom-0 w-80 sm:w-96 bg-neutral-900/95 border-l border-white/15 z-40 flex flex-col backdrop-blur-xl shadow-2xl text-white select-text animate-in slide-in-from-right duration-200"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between h-16 px-5 border-b border-white/10 shrink-0">
+            <div className="flex items-center gap-2">
+              <Icon name="info" size={18} className="text-amber-400" />
+              <h3 className="text-sm font-semibold text-white tracking-wide">File Details</h3>
+            </div>
+            <IconButton
+              variant="dark"
+              size="sm"
+              aria-label="Close details"
+              onClick={() => setShowInfo(false)}
+              className="text-white/70 hover:text-white hover:bg-white/10"
+            >
+              <Icon name="close" size={18} />
+            </IconButton>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5 space-y-6">
+            {/* File Name & Type */}
+            <div>
+              <h4 className="text-base font-semibold text-white break-words select-all">
+                {item.name}
+              </h4>
+              <p className="text-xs text-white/50 mt-1 uppercase tracking-wider font-mono">
+                {meta.label || item.mime}
+              </p>
+            </div>
+
+            {/* 5-STAR RATING CONTROL */}
+            <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-white/60">
+                  Star Rating
+                </span>
+                {itemRating > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onRate) onRate(item, 0);
+                      else onToggleStar(item);
+                    }}
+                    className="text-[11px] text-red-400 hover:text-red-300 font-medium hover:underline focus:outline-none"
+                  >
+                    Remove star
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 py-1">
+                {[1, 2, 3, 4, 5].map((stars) => (
+                  <button
+                    key={stars}
+                    type="button"
+                    onClick={() => {
+                      const nextRating = itemRating === stars ? 0 : stars;
+                      if (onRate) onRate(item, nextRating);
+                      else if ((nextRating > 0 && !isStarred) || (nextRating === 0 && isStarred)) {
+                        onToggleStar(item);
+                      }
+                    }}
+                    className="p-1 rounded-lg transition-transform hover:scale-125 active:scale-95 hover:bg-white/10 focus:outline-none"
+                    title={`Rate ${stars} star${stars > 1 ? "s" : ""}`}
+                  >
+                    <Icon
+                      name={stars <= itemRating ? "star_filled" : "star"}
+                      size={26}
+                      className={
+                        stars <= itemRating
+                          ? "text-amber-400"
+                          : "text-white/30 hover:text-amber-300 transition-colors"
+                      }
+                    />
+                  </button>
+                ))}
+                <span className="ml-2 font-mono text-xs font-semibold text-amber-300">
+                  {itemRating > 0 ? `${itemRating}/5` : "0/5"}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-white/60">
+                {itemRating > 0
+                  ? `Rated ${itemRating} Star${itemRating > 1 ? "s" : ""} · Starred in vault`
+                  : "Unrated · Click any star to rate and star"}
+              </p>
+            </div>
+
+            {/* Information List */}
+            <div className="space-y-3.5 text-xs">
+              <div className="flex items-center justify-between py-1 border-b border-white/5">
+                <span className="text-white/50">Size</span>
+                <span className="font-mono text-white/90">{formatBytes(item.size)}</span>
+              </div>
+
+              {item.width && item.height ? (
+                <div className="flex items-center justify-between py-1 border-b border-white/5">
+                  <span className="text-white/50">Dimensions</span>
+                  <span className="font-mono text-white/90">
+                    {item.width} × {item.height}
+                  </span>
+                </div>
+              ) : null}
+
+              {item.durationMs ? (
+                <div className="flex items-center justify-between py-1 border-b border-white/5">
+                  <span className="text-white/50">Duration</span>
+                  <span className="font-mono text-white/90">
+                    {Math.round(item.durationMs / 1000)}s
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-between py-1 border-b border-white/5">
+                <span className="text-white/50">Uploaded</span>
+                <span className="text-white/90">
+                  {new Date(item.uploadedAt).toLocaleString()}
+                </span>
+              </div>
+
+              {item.modifiedAt && (
+                <div className="flex items-center justify-between py-1 border-b border-white/5">
+                  <span className="text-white/50">Modified</span>
+                  <span className="text-white/90">
+                    {new Date(item.modifiedAt).toLocaleString()}
+                  </span>
+                </div>
+              )}
+
+              {item.takenAt && (
+                <div className="flex items-center justify-between py-1 border-b border-white/5">
+                  <span className="text-white/50">Captured</span>
+                  <span className="text-white/90">
+                    {new Date(item.takenAt).toLocaleString()}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between py-1 border-b border-white/5">
+                <span className="text-white/50">Encrypted Chunks</span>
+                <span className="font-mono text-white/90">
+                  {item.chunks?.length || 1} chunk{item.chunks?.length === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              {item.sha256 && (
+                <div className="pt-2">
+                  <div className="flex items-center justify-between text-white/50 mb-1">
+                    <span>SHA-256 Checksum</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(item.sha256);
+                        alert("SHA-256 copied to clipboard");
+                      }}
+                      className="text-[11px] text-amber-400 hover:underline flex items-center gap-1"
+                    >
+                      <Icon name="copy" size={12} />
+                      Copy
+                    </button>
+                  </div>
+                  <p className="font-mono text-[10px] text-white/70 break-all bg-black/40 p-2 rounded-lg border border-white/5 select-all">
+                    {item.sha256}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
     </motion.div>
   );
 };

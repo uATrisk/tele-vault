@@ -138,7 +138,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
         <DropdownMenuContent
           align="end"
           sideOffset={6}
-          className="z-50 min-w-[175px] bg-neutral-900/95 dark:bg-neutral-900/95 border border-white/15 text-white shadow-2xl backdrop-blur-md rounded-xl p-1.5"
+          className="z-[9999] min-w-[175px] bg-neutral-900/95 dark:bg-neutral-900/95 border border-white/15 text-white shadow-2xl backdrop-blur-md rounded-xl p-1.5"
         >
           <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50 border-b border-white/10 mb-1 select-none">
             Star Rating
@@ -147,8 +147,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
           {[5, 4, 3, 2, 1].map((stars) => (
             <DropdownMenuPrimitive.Item
               key={stars}
-              onSelect={(e) => {
-                e.preventDefault();
+              onSelect={() => {
                 handleSelectRating(stars);
               }}
               className={`relative flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer outline-none transition-colors select-none ${
@@ -177,8 +176,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
             <>
               <DropdownMenuSeparator className="my-1 border-white/10" />
               <DropdownMenuPrimitive.Item
-                onSelect={(e) => {
-                  e.preventDefault();
+                onSelect={() => {
                   handleSelectRating(0);
                 }}
                 className="relative flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-red-400 hover:text-red-300 hover:bg-red-500/20 focus:bg-red-500/20 focus:text-red-300 data-[highlighted]:bg-red-500/20 data-[highlighted]:text-red-300 cursor-pointer outline-none transition-colors select-none font-medium"
