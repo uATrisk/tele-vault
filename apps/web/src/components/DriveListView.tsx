@@ -222,7 +222,12 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                   className="px-3 py-2 text-center"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onToggleSelect(item.id);
+                    onToggleSelect(item.id, {
+                      isCheckbox: true,
+                      shiftKey: e.shiftKey,
+                      ctrlKey: e.ctrlKey,
+                      metaKey: e.metaKey,
+                    } as any);
                   }}
                 >
                   <div
@@ -230,7 +235,12 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                   >
                     <Checkbox
                       checked={isSelected}
-                      onChange={() => onToggleSelect(item.id)}
+                      onChange={(e) => {
+                        onToggleSelect(item.id, {
+                          isCheckbox: true,
+                          shiftKey: (e as any)?.shiftKey,
+                        } as any);
+                      }}
                       ariaLabel={`Select ${item.name}`}
                     />
                   </div>

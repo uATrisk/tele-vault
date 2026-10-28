@@ -513,6 +513,29 @@ export const App: React.FC = () => {
           const targets = items.filter((i) => selectedIds.has(i.id));
           handleTrashItems(targets);
         }
+      } else if (e.key === "s" || e.key === "S") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleToggleStarItems(targets);
+        }
+      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleRateItems(targets, parseInt(e.key, 10));
+        }
+      } else if (e.key === "0") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          const targets = items.filter((i) => selectedIds.has(i.id));
+          handleRateItems(targets, 0);
+        }
+      } else if (e.key === "d" || e.key === "D") {
+        if (selectedIds.size > 0 && currentRoute !== "trash") {
+          e.preventDefault();
+          handleBulkDownloadZip();
+        }
       } else if (e.key === "F2") {
         if (selectedIds.size === 1) {
           const target = items.find((i) => selectedIds.has(i.id));
@@ -679,17 +702,30 @@ export const App: React.FC = () => {
     return filteredViewItems.filter((i) => i.kind !== "folder");
   }, [filteredViewItems]);
 
+  const lastSelectedIdRef = useRef<string | null>(null);
+
   // 10. Selection Handlers
-  const handleToggleSelect = (id: string, e?: React.MouseEvent) => {
+  const handleToggleSelect = (
+    id: string,
+    e?:
+      | React.MouseEvent
+      | { isCheckbox?: boolean; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
+  ) => {
+    const isShift = Boolean(e?.shiftKey);
+    const isModifier = Boolean(e?.ctrlKey || e?.metaKey);
+    const isCheckbox = Boolean((e as any)?.isCheckbox);
+
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (e?.ctrlKey || e?.metaKey) {
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-      } else if (e?.shiftKey && prev.size > 0) {
-        const allList = [...viewFolders, ...viewFiles];
-        const lastSelected = Array.from(prev).pop()!;
-        const idxA = allList.findIndex((i) => i.id === lastSelected);
+
+      if (isShift && lastSelectedIdRef.current) {
+        const allList =
+          currentRoute === "photos" || currentRoute === "videos"
+            ? filteredViewItems
+            : [...viewFolders, ...viewFiles];
+        const idxA = allList.findIndex(
+          (i) => i.id === lastSelectedIdRef.current,
+        );
         const idxB = allList.findIndex((i) => i.id === id);
         if (idxA !== -1 && idxB !== -1) {
           const start = Math.min(idxA, idxB);
@@ -700,12 +736,24 @@ export const App: React.FC = () => {
         } else {
           next.add(id);
         }
+      } else if (isModifier || isCheckbox) {
+        // Toggle specific item without clearing selection
+        if (next.has(id)) {
+          next.delete(id);
+          if (lastSelectedIdRef.current === id) lastSelectedIdRef.current = null;
+        } else {
+          next.add(id);
+          lastSelectedIdRef.current = id;
+        }
       } else {
+        // Plain click on card body: single-select or toggle if already only one
         if (next.has(id) && next.size === 1) {
           next.delete(id);
+          lastSelectedIdRef.current = null;
         } else {
           next.clear();
           next.add(id);
+          lastSelectedIdRef.current = id;
         }
       }
       return next;
@@ -1266,6 +1314,8 @@ export const App: React.FC = () => {
         },
       });
 
+      if (!result) return;
+
       if (result instanceof Blob) {
         const url = URL.createObjectURL(result);
         const a = document.createElement("a");
@@ -1297,6 +1347,7 @@ export const App: React.FC = () => {
           masterKey,
           suggestedFilename: filename,
         });
+        if (!result) return;
         if (result instanceof Blob) {
           const url = URL.createObjectURL(result);
           const a = document.createElement("a");

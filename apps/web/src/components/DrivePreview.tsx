@@ -468,6 +468,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setExifData(null);
     setIsDownloading(false);
     setDownloadProgress(null);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
   }, [item.id]);
 
   // Download media file
@@ -551,6 +553,20 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       } else if (e.key === "d" || e.key === "D") {
         e.preventDefault();
         handleDownload();
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        setZoom((z) => Math.min(5, parseFloat((z + 0.25).toFixed(2))));
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        setZoom((z) => {
+          const next = Math.max(0.5, parseFloat((z - 0.25).toFixed(2)));
+          if (next <= 1) setPan({ x: 0, y: 0 });
+          return next;
+        });
+      } else if (e.key === "z" || e.key === "Z") {
+        e.preventDefault();
+        setZoom((prev) => (prev > 1.05 ? 1 : 2));
+        setPan({ x: 0, y: 0 });
       } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
         e.preventDefault();
         const rating = parseInt(e.key, 10);
@@ -956,8 +972,20 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               }}
               onMouseUp={() => setIsDragging(false)}
               onDoubleClick={() => {
-                setZoom((prev) => (prev > 1 ? 1 : 2));
+                setZoom((prev) => (prev > 1.05 ? 1 : 2));
                 setPan({ x: 0, y: 0 });
+              }}
+              onWheel={(e) => {
+                e.preventDefault();
+                const factor = e.deltaY < 0 ? 1.15 : 0.85;
+                setZoom((prev) => {
+                  const next = Math.min(Math.max(prev * factor, 0.5), 5);
+                  if (next <= 1.05) {
+                    setPan({ x: 0, y: 0 });
+                    return 1;
+                  }
+                  return parseFloat(next.toFixed(2));
+                });
               }}
             >
               <img
@@ -1188,20 +1216,31 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               size="sm"
               aria-label="Zoom out"
               onClick={() => {
-                setZoom((z) => Math.max(0.5, z - 0.25));
-                if (zoom <= 1.25) setPan({ x: 0, y: 0 });
+                setZoom((z) => {
+                  const next = Math.max(0.5, parseFloat((z - 0.25).toFixed(2)));
+                  if (next <= 1) setPan({ x: 0, y: 0 });
+                  return next;
+                });
               }}
               className="text-white hover:bg-white/10"
             >
               <Icon name="zoom_out" size={18} />
             </IconButton>
-            <span className="text-xs font-mono min-w-[45px] text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
+              title="Reset to 100%"
+              className="text-xs font-mono min-w-[45px] text-center hover:text-white transition-colors cursor-pointer text-white/80"
+            >
               {Math.round(zoom * 100)}%
-            </span>
+            </button>
             <IconButton
               size="sm"
               aria-label="Zoom in"
-              onClick={() => setZoom((z) => Math.min(3, z + 0.25))}
+              onClick={() => setZoom((z) => Math.min(5, parseFloat((z + 0.25).toFixed(2))))}
               className="text-white hover:bg-white/10"
             >
               <Icon name="zoom_in" size={18} />

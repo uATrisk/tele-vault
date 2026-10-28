@@ -426,6 +426,11 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             selectedItems.every((i) => i.starred || i.favorite)
           }
           onToggleStar={() => onToggleStarItems(selectedItems)}
+          onRate={
+            onRateItems
+              ? (rating) => onRateItems(selectedItems, rating)
+              : undefined
+          }
           onTrash={() => onTrashItems(selectedItems)}
           onRestore={() => onRestoreItems(selectedItems)}
           onDeleteForever={() => onDeleteForeverItems(selectedItems)}

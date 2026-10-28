@@ -12,6 +12,7 @@ interface DriveSelectionToolbarProps {
   onMoveTo: () => void;
   isStarred: boolean;
   onToggleStar: () => void;
+  onRate?: (rating: number) => void;
   onTrash: () => void;
   onRestore?: () => void;
   onDeleteForever?: () => void;
@@ -28,6 +29,7 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
   onMoveTo,
   isStarred,
   onToggleStar,
+  onRate,
   onTrash,
   onRestore,
   onDeleteForever,
@@ -41,6 +43,30 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
   const overflowItems: MenuItemProps[] = [
     ...(onRename && selectedCount === 1
       ? [{ label: "Rename", icon: "edit" as const, onClick: onRename }]
+      : []),
+    ...(onRate
+      ? [
+          {
+            label: "Rate 5 stars",
+            icon: "star_filled" as const,
+            onClick: () => onRate(5),
+          },
+          {
+            label: "Rate 4 stars",
+            icon: "star" as const,
+            onClick: () => onRate(4),
+          },
+          {
+            label: "Rate 3 stars",
+            icon: "star" as const,
+            onClick: () => onRate(3),
+          },
+          {
+            label: "Clear rating",
+            icon: "star" as const,
+            onClick: () => onRate(0),
+          },
+        ]
       : []),
     { label: "File details", icon: "info" as const, onClick: onOpenDetails },
   ];

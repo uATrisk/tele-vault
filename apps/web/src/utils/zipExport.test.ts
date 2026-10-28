@@ -189,4 +189,43 @@ describe("PERF-01: streaming zip export", () => {
     expect(isLargeVideo("video/mp4", 201 * 1024 * 1024)).toBe(true);
     expect(isLargeVideo("image/png", 250 * 1024 * 1024)).toBe(false);
   });
+
+  it("exportItemsAsZip returns null when user cancels showSaveFilePicker", async () => {
+    const masterKey = await importMasterKey(randomBytes(32));
+    const manifest: ItemManifest = {
+      v: 2,
+      id: "abc",
+      name: "cancel.txt",
+      size: 0,
+      mime: "text/plain",
+      sha256: "",
+      chunkSize: 16777216,
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      chunks: [],
+    };
+
+    const mockPicker = vi.fn().mockRejectedValue({
+      name: "AbortError",
+      message: "The user aborted a request.",
+    });
+
+    (globalThis as any).window = {
+      showSaveFilePicker: mockPicker,
+    };
+
+    const result = await exportItemsAsZip({
+      targets: [manifest],
+      allItems: [manifest],
+      masterKey,
+    });
+
+    expect(result).toBeNull();
+    delete (globalThis as any).window;
+  });
 });

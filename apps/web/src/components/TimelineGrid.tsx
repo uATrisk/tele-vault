@@ -393,7 +393,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         aria-label={`Select ${item.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleSelect(item.id, e);
+                          onToggleSelect(item.id, {
+                            isCheckbox: true,
+                            shiftKey: e.shiftKey,
+                            ctrlKey: e.ctrlKey,
+                            metaKey: e.metaKey,
+                          } as any);
                         }}
                         className={`absolute top-2 left-2 z-10 p-1 rounded-full transition-opacity ${
                           isSelected

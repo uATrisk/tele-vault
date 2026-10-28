@@ -186,11 +186,16 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
               ? "opacity-100 scale-100"
               : "opacity-0 sm:group-hover:opacity-100 scale-90 sm:group-hover:scale-100"
           }`}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect({ isCheckbox: true, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey } as any);
+          }}
         >
           <Checkbox
             checked={isSelected}
-            onChange={() => onSelect({} as any)}
+            onChange={(e) => {
+              onSelect({ isCheckbox: true, shiftKey: (e as any)?.shiftKey } as any);
+            }}
             ariaLabel={`Select ${item.name}`}
           />
         </div>
