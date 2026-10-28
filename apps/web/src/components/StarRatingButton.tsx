@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { ItemManifest } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
@@ -15,6 +15,7 @@ interface StarRatingButtonProps {
   onRate?: (rating: number) => void;
   className?: string;
   size?: "sm" | "md";
+  alwaysVisible?: boolean;
 }
 
 export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
@@ -23,17 +24,32 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
   onRate,
   className = "",
   size = "sm",
+  alwaysVisible = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [optimisticRating, setOptimisticRating] = useState<number | null>(null);
 
-  const isStarred = Boolean(item.starred || item.favorite || (item.rating && item.rating > 0));
-  const currentRating = item.rating || (isStarred ? 5 : 0);
+  // Sync / clear optimistic override when upstream item prop changes
+  useEffect(() => {
+    setOptimisticRating(null);
+  }, [item.starred, item.favorite, item.rating]);
+
+  const effectiveRating =
+    optimisticRating !== null
+      ? optimisticRating
+      : item.rating || (item.starred || item.favorite ? 5 : 0);
+
+  const isStarred = effectiveRating > 0;
+  const currentRating = effectiveRating;
 
   const handleQuickStar = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
+    const nextRating = isStarred ? 0 : 5;
+    // 0ms instant micro-feedback
+    setOptimisticRating(nextRating);
     if (onRate) {
-      onRate(isStarred ? 0 : 5);
+      onRate(nextRating);
     } else if (onToggleStar) {
       onToggleStar();
     }
@@ -41,6 +57,8 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
 
   const handleSelectRating = (rating: number) => {
     setIsOpen(false);
+    // 0ms instant micro-feedback
+    setOptimisticRating(rating);
     if (onRate) {
       onRate(rating);
     } else if (onToggleStar) {
@@ -53,9 +71,13 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
   return (
     <div
       className={`relative inline-flex items-center rounded-full transition-all duration-150 select-none ${
-        isStarred
-          ? "opacity-100 bg-neutral-900/85 text-amber-400 border border-amber-400/40 shadow-lg backdrop-blur-md"
-          : "opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 bg-neutral-900/75 hover:bg-neutral-900/95 text-white/90 border border-white/20 backdrop-blur-md shadow hover:scale-105"
+        alwaysVisible
+          ? isStarred
+            ? "opacity-100 bg-neutral-900/85 text-amber-400 border border-amber-400/40 shadow-lg backdrop-blur-md"
+            : "opacity-100 bg-neutral-900/75 hover:bg-neutral-900/95 text-white/90 border border-white/20 backdrop-blur-md shadow hover:scale-105"
+          : isStarred
+            ? "opacity-100 bg-neutral-900/85 text-amber-400 border border-amber-400/40 shadow-lg backdrop-blur-md"
+            : "opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 bg-neutral-900/75 hover:bg-neutral-900/95 text-white/90 border border-white/20 backdrop-blur-md shadow hover:scale-105"
       } ${isOpen ? "!opacity-100 ring-2 ring-amber-400/50" : ""} ${className}`}
       onClick={(e) => e.stopPropagation()}
     >

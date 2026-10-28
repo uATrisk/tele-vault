@@ -19,6 +19,7 @@ import { IconButton } from "./ui/IconButton";
 import { Button } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
 import { VideoPlayer } from "./VideoPlayer";
+import { StarRatingButton } from "./StarRatingButton";
 import { getFileTypeMeta } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { api } from "../api";
@@ -33,6 +34,7 @@ interface DrivePreviewProps {
   onNext: () => void;
   onPrev: () => void;
   onToggleStar: (item: ItemManifest) => void;
+  onRate?: (item: ItemManifest, rating: number) => void;
   onTrash: (item: ItemManifest) => void;
   onOpenDetails?: () => void;
   isTrashView?: boolean;
@@ -48,6 +50,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   onNext,
   onPrev,
   onToggleStar,
+  onRate,
   onTrash,
   onOpenDetails,
   isTrashView,
@@ -81,7 +84,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const isPlayableVideo = isVid && item.size <= 250 * 1024 * 1024;
   const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
-  const isStarred = item.starred || item.favorite;
+  const isStarred = Boolean(item.starred || item.favorite || (item.rating && item.rating > 0));
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
 
@@ -671,27 +674,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </>
           ) : (
             <>
-              <Tooltip
-                text={isStarred ? "Remove from starred" : "Add to starred"}
-              >
-                <IconButton
-                  variant="dark"
-                  size="md"
-                  aria-label="Star"
-                  onClick={() => onToggleStar(item)}
-                  className={`hover:bg-white/15 ${
-                    isStarred
-                      ? "text-amber-400 hover:text-amber-300"
-                      : "text-white hover:text-white"
-                  }`}
-                >
-                  <Icon
-                    name={isStarred ? "star_filled" : "star"}
-                    size={20}
-                    className={isStarred ? "text-amber-400" : ""}
-                  />
-                </IconButton>
-              </Tooltip>
+              <StarRatingButton
+                item={item}
+                size="md"
+                alwaysVisible
+                onToggleStar={() => onToggleStar(item)}
+                onRate={onRate ? (rating) => onRate(item, rating) : undefined}
+              />
 
               <Tooltip text="Move to trash">
                 <IconButton

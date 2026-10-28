@@ -103,6 +103,15 @@ export const App: React.FC = () => {
   const [itemRevs, setItemRevs] = useState<Record<string, number>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
+  // Coalesced background persistence manager for manifest updates (prevents 409 conflicts & lag)
+  const inFlightUpdates = useRef<Map<string, boolean>>(new Map());
+  const pendingManifestUpdates = useRef<Map<string, ItemManifest>>(new Map());
+  const latestRevsRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    latestRevsRef.current = { ...latestRevsRef.current, ...itemRevs };
+  }, [itemRevs]);
+
   // Routing state
   const [currentRoute, setCurrentRoute] = useState<NavRoute>("drive");
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
@@ -822,44 +831,89 @@ export const App: React.FC = () => {
     }
   };
 
+  const persistItemManifest = async (target: ItemManifest) => {
+    if (!manifestKey) return;
+    const itemId = target.id;
+    pendingManifestUpdates.current.set(itemId, target);
+
+    if (inFlightUpdates.current.get(itemId)) {
+      return;
+    }
+
+    inFlightUpdates.current.set(itemId, true);
+
+    try {
+      while (pendingManifestUpdates.current.has(itemId)) {
+        const nextToSave = pendingManifestUpdates.current.get(itemId)!;
+        pendingManifestUpdates.current.delete(itemId);
+
+        const currentRev = latestRevsRef.current[itemId] || itemRevs[itemId] || 1;
+        const nextRev = currentRev + 1;
+
+        const cipher = await encryptManifest(
+          manifestKey,
+          hexToBytes(itemId),
+          nextRev,
+          nextToSave,
+        );
+
+        const res = await api.updateItem(
+          itemId,
+          bytesToHex(cipher),
+          currentRev,
+        );
+
+        latestRevsRef.current[itemId] = res.rev;
+        setItemRevs((prev) => ({ ...prev, [itemId]: res.rev }));
+      }
+    } catch (err) {
+      console.error(`Failed to persist item manifest ${itemId}:`, err);
+      throw err;
+    } finally {
+      inFlightUpdates.current.delete(itemId);
+    }
+  };
+
   const handleToggleStarItems = async (targets: ItemManifest[]) => {
     if (!manifestKey || targets.length === 0) return;
     const allStarred = targets.every((i) => i.starred || i.favorite || (i.rating && i.rating > 0));
     const nextStar = !allStarred;
 
+    const originalItems = items;
+    const updatedMap = new Map<string, ItemManifest>();
+    for (const item of targets) {
+      const updated: ItemManifest = {
+        ...item,
+        starred: nextStar,
+        favorite: nextStar,
+        rating: nextStar ? (item.rating || 5) : undefined,
+      };
+      updatedMap.set(item.id, updated);
+    }
+
+    // 1. Instant 0ms optimistic UI update across grid, list, preview & sidebar
+    setItems((prev) => prev.map((i) => updatedMap.get(i.id) || i));
+    setPreviewItem((prev) => (prev && updatedMap.has(prev.id) ? updatedMap.get(prev.id)! : prev));
+
+    setSnackbar({
+      message: nextStar ? "Added to Starred" : "Removed from Starred",
+      isOpen: true,
+    });
+
+    // 2. Coalesced background persistence with automatic rollback on network error
     try {
-      for (const item of targets) {
-        const currentRev = itemRevs[item.id] || 1;
-        const nextRev = currentRev + 1;
-        const updated: ItemManifest = {
-          ...item,
-          starred: nextStar,
-          favorite: nextStar,
-          rating: nextStar ? (item.rating || 5) : undefined,
-        };
-
-        const cipher = await encryptManifest(
-          manifestKey,
-          hexToBytes(item.id),
-          nextRev,
-          updated,
-        );
-
-        const res = await api.updateItem(
-          item.id,
-          bytesToHex(cipher),
-          currentRev,
-        );
-        setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
-        setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
-      }
-
+      await Promise.all(
+        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!))
+      );
+    } catch (err) {
+      console.error("Toggle star failed, rolling back:", err);
+      const targetIds = new Set(targets.map((t) => t.id));
+      setItems(originalItems);
+      setPreviewItem((prev) => (prev && targetIds.has(prev.id) ? originalItems.find((i) => i.id === prev.id) || prev : prev));
       setSnackbar({
-        message: nextStar ? "Added to Starred" : "Removed from Starred",
+        message: "Failed to update star rating",
         isOpen: true,
       });
-    } catch (err) {
-      console.error("Toggle star failed:", err);
     }
   };
 
@@ -867,42 +921,44 @@ export const App: React.FC = () => {
     if (!manifestKey || targets.length === 0) return;
     const isStarred = rating > 0;
 
+    const originalItems = items;
+    const updatedMap = new Map<string, ItemManifest>();
+    for (const item of targets) {
+      const updated: ItemManifest = {
+        ...item,
+        starred: isStarred,
+        favorite: isStarred,
+        rating: rating > 0 ? rating : undefined,
+      };
+      updatedMap.set(item.id, updated);
+    }
+
+    // 1. Instant 0ms optimistic UI update across grid, list, preview & sidebar
+    setItems((prev) => prev.map((i) => updatedMap.get(i.id) || i));
+    setPreviewItem((prev) => (prev && updatedMap.has(prev.id) ? updatedMap.get(prev.id)! : prev));
+
+    setSnackbar({
+      message:
+        rating > 0
+          ? `Rated ${rating} star${rating > 1 ? "s" : ""}`
+          : "Removed from Starred",
+      isOpen: true,
+    });
+
+    // 2. Coalesced background persistence with automatic rollback on network error
     try {
-      for (const item of targets) {
-        const currentRev = itemRevs[item.id] || 1;
-        const nextRev = currentRev + 1;
-        const updated: ItemManifest = {
-          ...item,
-          starred: isStarred,
-          favorite: isStarred,
-          rating: rating > 0 ? rating : undefined,
-        };
-
-        const cipher = await encryptManifest(
-          manifestKey,
-          hexToBytes(item.id),
-          nextRev,
-          updated,
-        );
-
-        const res = await api.updateItem(
-          item.id,
-          bytesToHex(cipher),
-          currentRev,
-        );
-        setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
-        setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
-      }
-
+      await Promise.all(
+        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!))
+      );
+    } catch (err) {
+      console.error("Set rating failed, rolling back:", err);
+      const targetIds = new Set(targets.map((t) => t.id));
+      setItems(originalItems);
+      setPreviewItem((prev) => (prev && targetIds.has(prev.id) ? originalItems.find((i) => i.id === prev.id) || prev : prev));
       setSnackbar({
-        message:
-          rating > 0
-            ? `Rated ${rating} star${rating > 1 ? "s" : ""}`
-            : "Removed from Starred",
+        message: "Failed to update rating",
         isOpen: true,
       });
-    } catch (err) {
-      console.error("Set rating failed:", err);
     }
   };
 
@@ -1542,7 +1598,7 @@ export const App: React.FC = () => {
       {previewItem && masterKey && (
         <React.Suspense fallback={null}>
           <DrivePreview
-            item={previewItem}
+            item={items.find((i) => i.id === previewItem.id) || previewItem}
             allItems={viewFiles}
             masterKey={masterKey}
             onClose={() => setPreviewItem(null)}
@@ -1565,6 +1621,7 @@ export const App: React.FC = () => {
               setPreviewItem(null);
             }}
             onToggleStar={(it) => handleToggleStarItems([it])}
+            onRate={(it, rating) => handleRateItems([it], rating)}
             onTrash={(it) => {
               handleTrashItems([it]);
               setPreviewItem(null);
