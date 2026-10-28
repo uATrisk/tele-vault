@@ -1310,11 +1310,25 @@ export const App: React.FC = () => {
         return;
       }
 
+      const toastId = `dl-${item.id}`;
+      toast.loading(`Downloading ${item.name}...`, { id: toastId });
       const { downloadItemFile } = await import("./utils/streamDownload");
-      const res = await downloadItemFile({ item, masterKey });
-      if (res.cancelled) return;
+      const res = await downloadItemFile({
+        item,
+        masterKey,
+        onProgress: (part, total) => {
+          toast.loading(`Downloading ${item.name} (${part}/${total})...`, {
+            id: toastId,
+          });
+        },
+      });
+      if (res.cancelled) {
+        toast.dismiss(toastId);
+        return;
+      }
+      toast.success(`Downloaded ${item.name}`, { id: toastId });
     } catch {
-      toast.error("Download failed");
+      toast.error(`Download failed: ${item.name}`, { id: `dl-${item.id}` });
     }
   };
 

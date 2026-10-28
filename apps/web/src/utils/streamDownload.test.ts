@@ -177,4 +177,59 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
     expect(result.streamed).toBe(true);
     expect(result.cancelled).toBe(true);
   });
+
+  it("instantly streams existingBlob directly to disk without network download", async () => {
+    const writtenChunks: Uint8Array[] = [];
+    let streamClosed = false;
+
+    const mockPicker = vi.fn().mockResolvedValue({
+      createWritable: async () => ({
+        write: async (chunk: Uint8Array) => {
+          writtenChunks.push(chunk);
+        },
+        close: async () => {
+          streamClosed = true;
+        },
+      }),
+    });
+
+    const memoryBlob = new Blob([new Uint8Array([100, 101, 102])], {
+      type: "image/jpeg",
+    });
+
+    const item: ItemManifest = {
+      v: 2,
+      id: "aabbccddeeff00112233445566778899",
+      name: "cached-photo.jpg",
+      size: 3,
+      mime: "image/jpeg",
+      chunkSize: 16777216,
+      uploadedAt: new Date(1000).toISOString(),
+      takenAt: null,
+      width: 100,
+      height: 100,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      sha256: "",
+      chunks: [{ fileId: "tg_msg_99", messageId: 99, size: 3 }],
+    };
+
+    const progressCalls: Array<[number, number]> = [];
+    const result = await downloadItemFile({
+      item,
+      masterKey: mockMasterKey,
+      existingBlob: memoryBlob,
+      saveFilePicker: mockPicker,
+      onProgress: (part, total) => progressCalls.push([part, total]),
+    });
+
+    expect(result.streamed).toBe(true);
+    expect(writtenChunks.length).toBe(1);
+    expect(writtenChunks[0]).toEqual(new Uint8Array([100, 101, 102]));
+    expect(streamClosed).toBe(true);
+    expect(progressCalls).toEqual([[1, 1]]);
+    // Ensure api.downloadChunk was NEVER called
+    expect(api.downloadChunk).not.toHaveBeenCalledWith("tg_msg_99");
+  });
 });

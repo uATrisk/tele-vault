@@ -31,6 +31,7 @@ export type IconName =
   | "restore"
   | "restore_from_trash"
   | "delete_forever"
+  | "spinner"
   | "download"
   | "drive_file_move"
   | "edit"
@@ -281,6 +282,24 @@ export const Icon: React.FC<IconProps> = ({
             d="M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7zm-3.59 5L13 13.41 11.59 12 10 13.59 11.41 15 10 16.41 11.59 18 13 16.59 14.41 18 16 16.41 14.59 15 16 13.59 14.41 12z"
             fill="currentColor"
           />
+        );
+      case "spinner":
+        return (
+          <>
+            <circle
+              cx="12"
+              cy="12"
+              r="10"
+              stroke="currentColor"
+              strokeWidth="3"
+              fill="none"
+              className="opacity-25"
+            />
+            <path
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+            />
+          </>
         );
       case "download":
         return (

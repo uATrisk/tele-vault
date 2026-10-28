@@ -89,6 +89,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const itemRating = item.rating || (isStarred ? 5 : 0);
   const [showInfo, setShowInfo] = useState(false);
   const [exifData, setExifData] = useState<ExifData | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
 
@@ -464,21 +466,27 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setForcePlayOriginal(false);
     setViewOriginalImage(false);
     setExifData(null);
+    setIsDownloading(false);
+    setDownloadProgress(null);
   }, [item.id]);
 
   // Download media file
   const handleDownload = useCallback(async () => {
+    if (isDownloading) return;
     try {
       if (!masterKey) return;
+      setIsDownloading(true);
+      setDownloadProgress(null);
+
       const { downloadItemFile } = await import("../utils/streamDownload");
       let existingBlob = mediaBlobRef.current;
       const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
         item.name,
       );
-      // For RAW images, previews, or when viewing lightweight preview, ensure we download the true original file bytes!
-      if (item.preview || isRawImage || !viewOriginalImage) {
+      // For RAW images, ensure we download the original DNG file, not a preview JPEG
+      if (isRawImage && !viewOriginalImage) {
         existingBlob = null;
-      } else if (!existingBlob && mediaUrl) {
+      } else if (!existingBlob && mediaUrl && (!item.preview || viewOriginalImage)) {
         try {
           const res = await fetch(mediaUrl);
           existingBlob = await res.blob();
@@ -488,12 +496,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         item,
         masterKey,
         existingBlob,
+        onProgress: (part, total) => {
+          setDownloadProgress(`${part}/${total}`);
+        },
       });
       if (res.cancelled) return;
-    } catch (err) {
-      alert("Download failed");
+    } catch (err: any) {
+      alert("Download failed: " + (err?.message || "Unknown error"));
+    } finally {
+      setIsDownloading(false);
+      setDownloadProgress(null);
     }
-  }, [item, masterKey, mediaUrl, viewOriginalImage]);
+  }, [item, masterKey, mediaUrl, viewOriginalImage, isDownloading]);
 
   // Full keyboard navigation & power shortcuts
   useEffect(() => {
@@ -738,17 +752,29 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               aria-label="Download"
               data-testid="download-original-btn"
               onClick={handleDownload}
+              disabled={isDownloading}
               className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs shadow-md shrink-0 font-medium"
             >
-              <Icon name="download" size={15} />
-              <span>Download original</span>
-              {(isVid ||
-                item.preview ||
-                /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name)) && (
-                <span className="hidden sm:inline opacity-80 font-mono">
-                  ({formatBytes(item.size)})
-                </span>
+              {isDownloading ? (
+                <Icon name="spinner" className="animate-spin" size={15} />
+              ) : (
+                <Icon name="download" size={15} />
               )}
+              <span>
+                {isDownloading
+                  ? downloadProgress
+                    ? `Saving (${downloadProgress})...`
+                    : "Saving..."
+                  : "Download original"}
+              </span>
+              {!isDownloading &&
+                (isVid ||
+                  item.preview ||
+                  /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name)) && (
+                  <span className="hidden sm:inline opacity-80 font-mono">
+                    ({formatBytes(item.size)})
+                  </span>
+                )}
             </Button>
           )}
 
@@ -1075,11 +1101,22 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     <button
                       type="button"
                       onClick={handleDownload}
+                      disabled={isDownloading}
                       data-testid="download-original-card-btn"
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Icon name="download" size={14} />
-                      <span>Download original ({formatBytes(item.size)})</span>
+                      {isDownloading ? (
+                        <Icon name="spinner" className="animate-spin" size={14} />
+                      ) : (
+                        <Icon name="download" size={14} />
+                      )}
+                      <span>
+                        {isDownloading
+                          ? downloadProgress
+                            ? `Saving (${downloadProgress})...`
+                            : "Saving..."
+                          : `Download original (${formatBytes(item.size)})`}
+                      </span>
                     </button>
                   </div>
                 )}
@@ -1088,10 +1125,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               <button
                 type="button"
                 onClick={handleDownload}
-                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center gap-2"
+                disabled={isDownloading}
+                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 disabled:opacity-50 transition-colors shadow-md flex items-center gap-2 cursor-pointer"
               >
-                <Icon name="download" size={16} />
-                <span>Download file</span>
+                {isDownloading ? (
+                  <Icon name="spinner" className="animate-spin" size={16} />
+                ) : (
+                  <Icon name="download" size={16} />
+                )}
+                <span>
+                  {isDownloading
+                    ? downloadProgress
+                      ? `Saving (${downloadProgress})...`
+                      : "Saving..."
+                    : "Download file"}
+                </span>
               </button>
             )}
           </div>

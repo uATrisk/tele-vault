@@ -831,28 +831,75 @@ app.get("/api/uploads/:uploadId", async (c) => {
   });
 });
 
+// Bounded in-memory caches to accelerate chunk serving & eliminate duplicate D1/Telegram lookups
+const chunkExistsCache = new Set<string>();
+const filePathCache = new Map<string, { path: string; expires: number }>();
+
+function getCachedFilePath(fileId: string): string | null {
+  const entry = filePathCache.get(fileId);
+  if (!entry) return null;
+  if (Date.now() > entry.expires) {
+    filePathCache.delete(fileId);
+    return null;
+  }
+  return entry.path;
+}
+
+function setCachedFilePath(fileId: string, path: string): void {
+  if (filePathCache.size > 2000) {
+    const oldestKey = filePathCache.keys().next().value;
+    if (oldestKey) filePathCache.delete(oldestKey);
+  }
+  filePathCache.set(fileId, {
+    path,
+    expires: Date.now() + 50 * 60 * 1000, // 50 min TTL (Telegram paths are valid for at least 1 hour)
+  });
+}
+
 app.get("/api/chunks/:fileId", async (c) => {
   const fileId = c.req.param("fileId");
   if (!fileId || typeof fileId !== "string" || fileId.length > 128) {
     return c.json({ ok: false, error: "Invalid fileId parameter" }, 400);
   }
 
-  // Confirm fileId exists in chunks or pending_chunks before calling Telegram
-  const chunkExists = await c.env.DB.prepare(
-    "SELECT file_id FROM chunks WHERE file_id = ? UNION SELECT file_id FROM pending_chunks WHERE file_id = ? LIMIT 1",
-  )
-    .bind(fileId, fileId)
-    .first<{ file_id: string }>();
+  // Confirm fileId exists in chunks or pending_chunks (memory cache or D1 lookup)
+  if (!chunkExistsCache.has(fileId)) {
+    const chunkExists = await c.env.DB.prepare(
+      "SELECT file_id FROM chunks WHERE file_id = ? UNION SELECT file_id FROM pending_chunks WHERE file_id = ? LIMIT 1",
+    )
+      .bind(fileId, fileId)
+      .first<{ file_id: string }>();
 
-  if (!chunkExists) {
-    return c.json({ ok: false, error: "Chunk not found in vault" }, 404);
+    if (!chunkExists) {
+      return c.json({ ok: false, error: "Chunk not found in vault" }, 404);
+    }
+    if (chunkExistsCache.size > 5000) {
+      const oldest = chunkExistsCache.values().next().value;
+      if (oldest) chunkExistsCache.delete(oldest);
+    }
+    chunkExistsCache.add(fileId);
   }
 
   const tg = new TelegramClient(c.env);
 
   try {
-    const filePath = await tg.getFile(fileId);
-    const downloadRes = await tg.getDownloadStream(filePath);
+    let filePath = getCachedFilePath(fileId);
+    let downloadRes: Response;
+
+    if (filePath) {
+      downloadRes = await tg.getDownloadStream(filePath);
+      // Invalidate if path expired / stale
+      if (!downloadRes.ok && downloadRes.status === 404) {
+        filePathCache.delete(fileId);
+        filePath = await tg.getFile(fileId);
+        setCachedFilePath(fileId, filePath);
+        downloadRes = await tg.getDownloadStream(filePath);
+      }
+    } else {
+      filePath = await tg.getFile(fileId);
+      setCachedFilePath(fileId, filePath);
+      downloadRes = await tg.getDownloadStream(filePath);
+    }
 
     // Stream directly to client without buffering in Worker memory!
     return new Response(downloadRes.body, {
