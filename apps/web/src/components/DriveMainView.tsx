@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { ItemManifest } from "@televault/crypto";
 import { DriveBreadcrumbRow } from "./DriveBreadcrumbRow";
 import { DriveSelectionToolbar } from "./DriveSelectionToolbar";
@@ -18,6 +18,7 @@ import { UploadQueueItem } from "../upload/uploader";
 import { getFileTypeMeta } from "../utils/fileType";
 import { api } from "../api";
 import { formatBytes } from "../utils/folderTree";
+import { Pagination } from "./Pagination";
 
 interface DriveMainViewProps {
   currentRoute: NavRoute;
@@ -40,6 +41,7 @@ interface DriveMainViewProps {
   onRenameItem: (item: ItemManifest) => void;
   onMoveItems: (items: ItemManifest[]) => void;
   onToggleStarItems: (items: ItemManifest[]) => void;
+  onRateItems?: (items: ItemManifest[], rating: number) => void;
   onTrashItems: (items: ItemManifest[]) => void;
   onRestoreItems: (items: ItemManifest[]) => void;
   onDeleteForeverItems: (items: ItemManifest[]) => void;
@@ -206,6 +208,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   onRenameItem,
   onMoveItems,
   onToggleStarItems,
+  onRateItems,
   onTrashItems,
   onRestoreItems,
   onDeleteForeverItems,
@@ -307,6 +310,48 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   const sortedFolders = [...folders].sort(sortComparator);
   const sortedFiles = [...files].sort(sortComparator);
+
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const saved = localStorage.getItem("tv_page_size");
+    return saved ? parseInt(saved, 10) : 50;
+  });
+
+  const handlePageSizeChange = (newSize: number) => {
+    setPageSize(newSize);
+    setCurrentPage(1);
+    localStorage.setItem("tv_page_size", newSize.toString());
+  };
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [currentRoute, currentFolder?.id, searchQuery, categoryFilter, modifiedFilter]);
+
+  const isAll = pageSize >= 10000;
+
+  // Grid view file pagination
+  const totalFiles = sortedFiles.length;
+  const totalFilePages = isAll ? 1 : Math.max(1, Math.ceil(totalFiles / pageSize));
+  const safeFilePage = Math.min(Math.max(1, currentPage), totalFilePages);
+  const paginatedFiles = useMemo(() => {
+    if (isAll) return sortedFiles;
+    const start = (safeFilePage - 1) * pageSize;
+    return sortedFiles.slice(start, start + pageSize);
+  }, [sortedFiles, safeFilePage, pageSize, isAll]);
+
+  // List view items pagination
+  const allListItems = useMemo(
+    () => [...sortedFolders, ...sortedFiles],
+    [sortedFolders, sortedFiles],
+  );
+  const totalListItems = allListItems.length;
+  const totalListPages = isAll ? 1 : Math.max(1, Math.ceil(totalListItems / pageSize));
+  const safeListPage = Math.min(Math.max(1, currentPage), totalListPages);
+  const paginatedListItems = useMemo(() => {
+    if (isAll) return allListItems;
+    const start = (safeListPage - 1) * pageSize;
+    return allListItems.slice(start, start + pageSize);
+  }, [allListItems, safeListPage, pageSize, isAll]);
   const totalItemsCount = folders.length + files.length;
   const activeFolderUploads = (uploadQueue || []).filter(
     (u) =>
@@ -547,7 +592,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       }
                     />
                   ))}
-                  {sortedFiles.map((file) => (
+                  {paginatedFiles.map((file) => (
                     <DriveFileCard
                       key={file.id}
                       item={file}
@@ -560,6 +605,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       onMoveTo={() => onMoveItems([file])}
                       onTrash={() => onTrashItems([file])}
                       onToggleStar={() => onToggleStarItems([file])}
+                      onRate={onRateItems ? (rating) => onRateItems([file], rating) : undefined}
                       onOpenDetails={onToggleDetails}
                       isTrashView={currentRoute === "trash"}
                       onRestore={() => onRestoreItems([file])}
@@ -567,35 +613,66 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                     />
                   ))}
                 </div>
+
+                {/* Pagination Bar for Grid View */}
+                {totalFiles > 25 && (
+                  <div className="pt-2">
+                    <Pagination
+                      currentPage={safeFilePage}
+                      totalPages={totalFilePages}
+                      totalItems={totalFiles}
+                      pageSize={pageSize}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={handlePageSizeChange}
+                    />
+                  </div>
+                )}
               </section>
             )}
           </div>
         ) : (
           /* List View */
-          <DriveListView
-            items={[...sortedFolders, ...sortedFiles]}
-            uploadingItems={activeFolderUploads}
-            onCancelUpload={onCancelUpload}
-            selectedIds={selectedIds}
-            onToggleSelect={onToggleSelect}
-            onSelectAll={onSelectAll}
-            onClearSelection={onClearSelection}
-            onOpenItem={(item) =>
-              item.kind === "folder"
-                ? onNavigateFolder(item.id)
-                : onOpenFile(item)
-            }
-            onDownload={onDownloadItem}
-            onRename={onRenameItem}
-            onToggleStar={(item) => onToggleStarItems([item])}
-            onTrash={(item) => onTrashItems([item])}
-            isTrashView={currentRoute === "trash"}
-            onRestoreItem={(item) => onRestoreItems([item])}
-            onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
-            sortField={sortField}
-            sortOrder={sortOrder}
-            onSortChange={handleSortChange}
-          />
+          <div className="space-y-4">
+            <DriveListView
+              items={paginatedListItems}
+              uploadingItems={activeFolderUploads}
+              onCancelUpload={onCancelUpload}
+              selectedIds={selectedIds}
+              onToggleSelect={onToggleSelect}
+              onSelectAll={onSelectAll}
+              onClearSelection={onClearSelection}
+              onOpenItem={(item) =>
+                item.kind === "folder"
+                  ? onNavigateFolder(item.id)
+                  : onOpenFile(item)
+              }
+              onDownload={onDownloadItem}
+              onRename={onRenameItem}
+              onToggleStar={(item) => onToggleStarItems([item])}
+              onRateItem={(item, rating) => onRateItems?.([item], rating)}
+              onTrash={(item) => onTrashItems([item])}
+              isTrashView={currentRoute === "trash"}
+              onRestoreItem={(item) => onRestoreItems([item])}
+              onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
+              sortField={sortField}
+              sortOrder={sortOrder}
+              onSortChange={handleSortChange}
+            />
+
+            {/* Pagination Bar for List View */}
+            {totalListItems > 25 && (
+              <div className="pt-2">
+                <Pagination
+                  currentPage={safeListPage}
+                  totalPages={totalListPages}
+                  totalItems={totalListItems}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={handlePageSizeChange}
+                />
+              </div>
+            )}
+          </div>
         )}
       </div>
 

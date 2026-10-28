@@ -64,6 +64,7 @@ export interface ItemManifest {
   durationMs: number | null;
   favorite?: boolean;
   starred?: boolean;
+  rating?: number; // 1-5 star rating
   trashed: boolean;
   albumIds: string[];
   thumbHash?: string | null;

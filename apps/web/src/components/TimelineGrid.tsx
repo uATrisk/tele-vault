@@ -7,6 +7,7 @@ import { idb } from "../db";
 import { DriveEmptyState } from "./DriveEmptyState";
 import { DriveUploadingCard, isMediaUpload } from "./DriveMainView";
 import type { UploadQueueItem } from "../upload/uploader";
+import { StarRatingButton } from "./StarRatingButton";
 
 interface TimelineGridProps {
   items: ItemManifest[];
@@ -21,6 +22,8 @@ interface TimelineGridProps {
   filterLabel?: string;
   uploadQueue?: UploadQueueItem[];
   onCancelUpload?: (id: string) => void;
+  onToggleStarItem?: (item: ItemManifest) => void;
+  onRateItem?: (item: ItemManifest, rating: number) => void;
 }
 
 const GAP = 8; // px gap between items
@@ -34,6 +37,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   onDropFiles,
   uploadQueue,
   onCancelUpload,
+  onToggleStarItem,
+  onRateItem,
 }) => {
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const parentRef = useRef<HTMLDivElement>(null);
@@ -206,7 +211,22 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       }
 
       if (active && Object.keys(newUrls).length > 0) {
-        setThumbUrls((prev) => ({ ...prev, ...newUrls }));
+        setThumbUrls((prev) => {
+          const updated = { ...prev, ...newUrls };
+          // Memory safety: if cache exceeds 300 thumbnails, revoke and evict oldest off-screen items
+          const keys = Object.keys(updated);
+          if (keys.length > 300) {
+            const evictCount = keys.length - 250;
+            const toEvict = keys.slice(0, evictCount);
+            for (const evictId of toEvict) {
+              try {
+                URL.revokeObjectURL(updated[evictId]);
+              } catch {}
+              delete updated[evictId];
+            }
+          }
+          return updated;
+        });
       }
     }
 
@@ -216,6 +236,20 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       active = false;
     };
   }, [virtualRows, rowVirtualizer.getVirtualItems(), thumbKey, thumbUrls]);
+
+  // Clean up all object URLs when TimelineGrid unmounts
+  useEffect(() => {
+    return () => {
+      setThumbUrls((prev) => {
+        Object.values(prev).forEach((url) => {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {}
+        });
+        return {};
+      });
+    };
+  }, []);
 
   const activeMediaUploads = useMemo(() => {
     return (uploadQueue || []).filter(
@@ -373,12 +407,17 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         />
                       </button>
 
-                      {/* Star badge */}
-                      {isStarred && (
-                        <div className="absolute top-2 right-2 z-10 text-amber-400 drop-shadow">
-                          <Icon name="star_filled" size={16} />
-                        </div>
-                      )}
+                      {/* Star Rating on Corner */}
+                      <div
+                        className="absolute top-2 right-2 z-10"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <StarRatingButton
+                          item={item}
+                          onToggleStar={() => onToggleStarItem?.(item)}
+                          onRate={(rating) => onRateItem?.(item, rating)}
+                        />
+                      </div>
 
                       {/* Image / Video thumbnail */}
                       {url ? (

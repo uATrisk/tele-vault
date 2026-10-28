@@ -8,6 +8,7 @@ import { api } from "../api";
 import { hexToBytes } from "@televault/crypto";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
 import { truncateMiddle } from "../lib/utils";
+import { StarRatingButton } from "./StarRatingButton";
 
 interface DriveFileCardProps {
   item: ItemManifest;
@@ -20,6 +21,7 @@ interface DriveFileCardProps {
   onMoveTo: () => void;
   onTrash: () => void;
   onToggleStar: () => void;
+  onRate?: (rating: number) => void;
   onOpenDetails: () => void;
   isTrashView?: boolean;
   onRestore?: () => void;
@@ -37,6 +39,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   onMoveTo,
   onTrash,
   onToggleStar,
+  onRate,
   onOpenDetails,
   isTrashView,
   onRestore,
@@ -192,6 +195,18 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           />
         </div>
 
+        {/* Star Rating on Corner: absolute top-2 right-2 */}
+        <div
+          className="absolute top-2 right-2 z-10"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <StarRatingButton
+            item={item}
+            onToggleStar={onToggleStar}
+            onRate={onRate}
+          />
+        </div>
+
         {thumbUrl ? (
           <img
             src={thumbUrl}
@@ -267,12 +282,18 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             {truncateMiddle(item.name, 28)}
           </span>
 
-          {(item.starred || item.favorite) && (
-            <Icon
-              name="star_filled"
-              size={14}
-              className="text-amber-500 shrink-0"
-            />
+          {(item.starred || item.favorite || (item.rating && item.rating > 0)) && (
+            <span
+              title={item.rating ? `${item.rating} Stars` : "Starred"}
+              className="inline-flex items-center gap-0.5 text-amber-500 shrink-0"
+            >
+              <Icon name="star_filled" size={14} />
+              {item.rating && item.rating > 0 && (
+                <span className="text-[10px] font-bold font-mono text-amber-600 dark:text-amber-400">
+                  {item.rating}
+                </span>
+              )}
+            </span>
           )}
         </div>
 

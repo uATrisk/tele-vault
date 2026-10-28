@@ -5,6 +5,7 @@ import { Checkbox } from "./ui/Checkbox";
 import { getFileTypeMeta } from "../utils/fileType";
 import { formatBytes, formatDriveDate, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { UploadQueueItem } from "../upload/uploader";
+import { StarRatingButton } from "./StarRatingButton";
 
 export type SortField = "name" | "modified" | "size";
 export type SortOrder = "asc" | "desc";
@@ -21,6 +22,7 @@ interface DriveListViewProps {
   onDownload: (item: ItemManifest) => void;
   onRename: (item: ItemManifest) => void;
   onToggleStar: (item: ItemManifest) => void;
+  onRateItem?: (item: ItemManifest, rating: number) => void;
   onTrash: (item: ItemManifest) => void;
   isTrashView?: boolean;
   onRestoreItem?: (item: ItemManifest) => void;
@@ -42,6 +44,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
   onDownload,
   onRename,
   onToggleStar,
+  onRateItem,
   onTrash,
   isTrashView,
   onRestoreItem,
@@ -240,12 +243,21 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                     <span className="truncate max-w-xs sm:max-w-md lg:max-w-lg">
                       {item.name}
                     </span>
-                    {isStarred && (
-                      <Icon
-                        name="star_filled"
-                        size={14}
-                        className="text-amber-500 shrink-0"
-                      />
+                    {(item.starred || item.favorite || (item.rating && item.rating > 0)) && (
+                      <span
+                        title={item.rating ? `${item.rating} Stars` : "Starred"}
+                        className="inline-flex items-center gap-0.5 text-amber-500 shrink-0"
+                      >
+                        <Icon
+                          name="star_filled"
+                          size={14}
+                        />
+                        {item.rating && item.rating > 0 && (
+                          <span className="text-[10px] font-bold font-mono text-amber-600 dark:text-amber-400">
+                            {item.rating}
+                          </span>
+                        )}
+                      </span>
                     )}
                   </div>
                 </td>
@@ -313,20 +325,12 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                         >
                           <Icon name="edit" size={16} />
                         </button>
-                        <button
-                          type="button"
-                          aria-label={
-                            isStarred ? "Remove from starred" : "Add to starred"
-                          }
-                          onClick={() => onToggleStar(item)}
-                          className="p-1.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-black/10 dark:hover:bg-white/10"
-                          title="Star"
-                        >
-                          <Icon
-                            name={isStarred ? "star_filled" : "star"}
-                            size={16}
-                          />
-                        </button>
+                        <StarRatingButton
+                          item={item}
+                          onToggleStar={() => onToggleStar(item)}
+                          onRate={(rating) => onRateItem?.(item, rating)}
+                          size="sm"
+                        />
                         <button
                           type="button"
                           aria-label="Move to trash"

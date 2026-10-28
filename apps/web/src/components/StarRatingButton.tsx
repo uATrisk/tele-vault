@@ -1,0 +1,170 @@
+import React, { useState } from "react";
+import { ItemManifest } from "@televault/crypto";
+import { Icon } from "./ui/Icon";
+import {
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "./ui/DropdownMenu";
+
+interface StarRatingButtonProps {
+  item: ItemManifest;
+  onToggleStar?: () => void;
+  onRate?: (rating: number) => void;
+  className?: string;
+  size?: "sm" | "md";
+}
+
+export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
+  item,
+  onToggleStar,
+  onRate,
+  className = "",
+  size = "sm",
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+
+  const isStarred = Boolean(item.starred || item.favorite || (item.rating && item.rating > 0));
+  const currentRating = item.rating || (isStarred ? 5 : 0);
+
+  const handleQuickStar = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (onRate) {
+      onRate(isStarred ? 0 : 5);
+    } else if (onToggleStar) {
+      onToggleStar();
+    }
+  };
+
+  const handleSelectRating = (e: React.MouseEvent, rating: number) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setIsOpen(false);
+    if (onRate) {
+      onRate(rating);
+    } else if (onToggleStar) {
+      if ((rating > 0 && !isStarred) || (rating === 0 && isStarred)) {
+        onToggleStar();
+      }
+    }
+  };
+
+  return (
+    <div
+      className={`relative inline-flex items-center rounded-full transition-all duration-150 select-none ${
+        isStarred
+          ? "opacity-100 bg-black/65 text-amber-400 border border-amber-400/30 shadow-md backdrop-blur-sm"
+          : "opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 bg-black/50 hover:bg-black/75 text-white/90 border border-white/15 backdrop-blur-sm shadow"
+      } ${isOpen ? "!opacity-100 ring-2 ring-amber-400/50" : ""} ${className}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* 1-Click Quick Toggle Star */}
+      <button
+        type="button"
+        aria-label={isStarred ? "Remove from starred" : "Add to starred"}
+        title={
+          isStarred
+            ? currentRating > 0
+              ? `Starred (${currentRating}★) - Click to unstar`
+              : "Starred - Click to unstar"
+            : "Click to star (5★)"
+        }
+        onClick={handleQuickStar}
+        className={`flex items-center gap-1 rounded-l-full transition-transform active:scale-90 focus:outline-none ${
+          size === "sm" ? "p-1.5 pl-2" : "p-2 pl-2.5"
+        }`}
+      >
+        <Icon
+          name={isStarred ? "star_filled" : "star"}
+          size={size === "sm" ? 16 : 18}
+          className={isStarred ? "text-amber-400" : "text-white/90 hover:text-amber-300"}
+        />
+        {isStarred && currentRating > 0 && (
+          <span className="text-[11px] font-bold tracking-tight text-amber-300 pr-0.5 font-mono leading-none">
+            {currentRating}
+          </span>
+        )}
+      </button>
+
+      {/* Dropdown Menu for 1 to 5 Stars */}
+      <DropdownMenuRoot open={isOpen} onOpenChange={setIsOpen}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Star rating options"
+            title="Choose 1-5 star rating"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+            className={`rounded-r-full text-white/70 hover:text-white hover:bg-white/15 transition-colors focus:outline-none ${
+              size === "sm" ? "p-1.5 pr-2" : "p-2 pr-2.5"
+            }`}
+          >
+            <svg
+              className={`w-3 h-3 transition-transform duration-150 ${isOpen ? "rotate-180 text-amber-400" : ""}`}
+              viewBox="0 0 20 20"
+              fill="currentColor"
+            >
+              <path
+                fillRule="evenodd"
+                d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
+                clipRule="evenodd"
+              />
+            </svg>
+          </button>
+        </DropdownMenuTrigger>
+
+        <DropdownMenuContent
+          align="end"
+          sideOffset={6}
+          className="z-50 min-w-[170px] bg-neutral-900/95 dark:bg-neutral-900/95 border border-white/15 text-white shadow-2xl backdrop-blur-md rounded-xl p-1"
+        >
+          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50 border-b border-white/10 mb-1">
+            Star Rating
+          </div>
+
+          {[5, 4, 3, 2, 1].map((stars) => (
+            <DropdownMenuItem
+              key={stars}
+              onClick={(e) => handleSelectRating(e, stars)}
+              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                currentRating === stars
+                  ? "bg-amber-500/20 text-amber-300 font-semibold"
+                  : "text-white/90 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <div className="flex items-center gap-1.5">
+                <div className="flex text-amber-400">
+                  {Array.from({ length: stars }).map((_, i) => (
+                    <Icon key={i} name="star_filled" size={13} className="text-amber-400" />
+                  ))}
+                </div>
+                <span>{stars} {stars === 1 ? "Star" : "Stars"}</span>
+              </div>
+              {currentRating === stars && (
+                <Icon name="check" size={14} className="text-amber-400" />
+              )}
+            </DropdownMenuItem>
+          ))}
+
+          {isStarred && (
+            <>
+              <DropdownMenuSeparator className="my-1 border-white/10" />
+              <DropdownMenuItem
+                danger
+                onClick={(e) => handleSelectRating(e, 0)}
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-red-400 hover:bg-red-500/15 cursor-pointer font-medium"
+              >
+                <Icon name="close" size={14} className="text-red-400" />
+                <span>Remove star</span>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenuRoot>
+    </div>
+  );
+};

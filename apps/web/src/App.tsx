@@ -546,7 +546,9 @@ export const App: React.FC = () => {
       result = result.filter((i) => !i.trashed);
 
       if (currentRoute === "starred") {
-        result = result.filter((i) => i.starred || i.favorite);
+        result = result.filter(
+          (i) => i.starred || i.favorite || (i.rating && i.rating > 0),
+        );
       } else if (currentRoute === "recent") {
         // Last 30 days or up to 200 items, sorted by uploadedAt descending
         const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -822,7 +824,7 @@ export const App: React.FC = () => {
 
   const handleToggleStarItems = async (targets: ItemManifest[]) => {
     if (!manifestKey || targets.length === 0) return;
-    const allStarred = targets.every((i) => i.starred || i.favorite);
+    const allStarred = targets.every((i) => i.starred || i.favorite || (i.rating && i.rating > 0));
     const nextStar = !allStarred;
 
     try {
@@ -833,6 +835,7 @@ export const App: React.FC = () => {
           ...item,
           starred: nextStar,
           favorite: nextStar,
+          rating: nextStar ? (item.rating || 5) : undefined,
         };
 
         const cipher = await encryptManifest(
@@ -857,6 +860,49 @@ export const App: React.FC = () => {
       });
     } catch (err) {
       console.error("Toggle star failed:", err);
+    }
+  };
+
+  const handleRateItems = async (targets: ItemManifest[], rating: number) => {
+    if (!manifestKey || targets.length === 0) return;
+    const isStarred = rating > 0;
+
+    try {
+      for (const item of targets) {
+        const currentRev = itemRevs[item.id] || 1;
+        const nextRev = currentRev + 1;
+        const updated: ItemManifest = {
+          ...item,
+          starred: isStarred,
+          favorite: isStarred,
+          rating: rating > 0 ? rating : undefined,
+        };
+
+        const cipher = await encryptManifest(
+          manifestKey,
+          hexToBytes(item.id),
+          nextRev,
+          updated,
+        );
+
+        const res = await api.updateItem(
+          item.id,
+          bytesToHex(cipher),
+          currentRev,
+        );
+        setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
+        setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+      }
+
+      setSnackbar({
+        message:
+          rating > 0
+            ? `Rated ${rating} star${rating > 1 ? "s" : ""}`
+            : "Removed from Starred",
+        isOpen: true,
+      });
+    } catch (err) {
+      console.error("Set rating failed:", err);
     }
   };
 
@@ -1412,6 +1458,8 @@ export const App: React.FC = () => {
               filterLabel={currentRoute === "photos" ? "Photos" : "Videos"}
               uploadQueue={uploadQueue}
               onCancelUpload={(id) => uploadManager.cancel(id)}
+              onToggleStarItem={(item) => handleToggleStarItems([item])}
+              onRateItem={(item, rating) => handleRateItems([item], rating)}
             />
           ) : (
             <DriveMainView
@@ -1438,6 +1486,7 @@ export const App: React.FC = () => {
               onRenameItem={(item) => setRenameTarget(item)}
               onMoveItems={(targets) => setMoveTargets(targets)}
               onToggleStarItems={handleToggleStarItems}
+              onRateItems={handleRateItems}
               onTrashItems={handleTrashItems}
               onRestoreItems={handleRestoreItems}
               onDeleteForeverItems={(targets) =>
