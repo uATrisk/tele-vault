@@ -159,9 +159,14 @@ export const api = {
     chunkBlob: Blob | Uint8Array,
     onProgress?: (loaded: number, total: number) => void,
     fileName?: string,
+    signal?: AbortSignal,
   ): Promise<{ ok: boolean; messageId: number; fileId: string; size: number }> {
     if (typeof XMLHttpRequest !== "undefined") {
       return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          return reject(new UploadNetworkError("Upload aborted", false, 0));
+        }
+
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/chunks");
         xhr.setRequestHeader("X-Upload-Id", uploadId);
@@ -170,6 +175,14 @@ export const api = {
           xhr.setRequestHeader("X-File-Name", encodeURIComponent(fileName));
         }
         xhr.setRequestHeader("Content-Type", "application/octet-stream");
+
+        if (signal) {
+          signal.addEventListener("abort", () => {
+            try {
+              xhr.abort();
+            } catch {}
+          });
+        }
 
         if (onProgress && xhr.upload) {
           xhr.upload.onprogress = (e) => {
@@ -273,6 +286,7 @@ export const api = {
       method: "POST",
       headers,
       body: chunkBlob as unknown as BodyInit,
+      signal,
     });
     if (!res.ok) {
       const retryAfterHeader = res.headers.get("Retry-After");

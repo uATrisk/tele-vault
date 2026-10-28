@@ -100,6 +100,7 @@ export interface UploadQueueItem {
   previewError?: string;
   previewDiagnostic?: { step: string; error: string };
   committedManifest?: ItemManifest;
+  abortController?: AbortController;
 }
 
 export function formatDetailedTechnicalError(err: any, retryCount?: number): string {
@@ -661,6 +662,7 @@ export class UploadManager {
     const idx = this.queue.findIndex((q) => q.id === id);
     if (idx !== -1) {
       const item = this.queue[idx];
+      item.abortController?.abort();
       item.status = "cancelled";
       item.subStatus = "cleaning" as any;
       this.notify();
@@ -945,6 +947,15 @@ export class UploadManager {
       await this.uploadFile(nextItem);
       this.recordSuccess();
     } catch (err: any) {
+      if (
+        (nextItem.status as UploadStatus) === "cancelled" ||
+        nextItem.abortController?.signal.aborted ||
+        err?.name === "AbortError" ||
+        err?.message?.includes("aborted")
+      ) {
+        return;
+      }
+
       const isRateLimit =
         err?.status === 429 ||
         Boolean(err?.isRateLimit) ||
@@ -1055,6 +1066,8 @@ export class UploadManager {
   }
 
   private async uploadFile(item: UploadQueueItem) {
+    if (item.status === "cancelled") return;
+    item.abortController = new AbortController();
     const file = item.file!;
     const mk = this.masterKey!;
 
@@ -1195,6 +1208,10 @@ export class UploadManager {
     };
 
     for (let i = 0; i < totalChunks; i++) {
+      if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+        return;
+      }
+
       if ((item.status as UploadStatus) === "paused") {
         jobRecord.status = "paused";
         await idb.saveUploadJob(jobRecord);
@@ -1289,7 +1306,11 @@ export class UploadManager {
         networkRetries < MAX_NETWORK_RETRIES &&
         rateLimitRetries < MAX_RATE_LIMIT_RETRIES
       ) {
-        if ((item.status as UploadStatus) === "paused") {
+        if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+        return;
+      }
+
+      if ((item.status as UploadStatus) === "paused") {
           jobRecord.status = "paused";
           await idb.saveUploadJob(jobRecord);
           return;
@@ -1335,9 +1356,18 @@ export class UploadManager {
               this.throttledNotify();
             },
             file.name,
+            item.abortController?.signal,
           );
           budgetGuard.record(1, 2);
         } catch (err: any) {
+          if (
+            (item.status as UploadStatus) === "cancelled" ||
+            item.abortController?.signal.aborted ||
+            err?.name === "AbortError" ||
+            err?.message?.includes("aborted")
+          ) {
+            return;
+          }
           lastChunkError = err?.message || String(err);
           const isRateLimit =
             err?.status === 429 ||
@@ -1394,6 +1424,9 @@ export class UploadManager {
       }
 
       if (!uploadRes) {
+        if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+          return;
+        }
         throw new Error(
           `Chunk ${i} upload failed: ${lastChunkError || "Exceeded maximum retry attempts"}`,
         );
@@ -1440,6 +1473,9 @@ export class UploadManager {
     const mediaMeta = await mediaMetaPromise;
 
     // 7. Encrypt Manifest & Thumbnail (and upload preview if available)
+    if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+      return;
+    }
     item.status = "committing";
     item.subStatus = "committing";
     item.progress = 98;
@@ -1491,6 +1527,7 @@ export class UploadManager {
             pEnc,
             undefined,
             `prev_${file.name}.mp4`,
+            item.abortController?.signal,
           );
 
           previewInfo = {
@@ -1582,6 +1619,9 @@ export class UploadManager {
     );
 
     // 8. Idempotent Commit to D1 (Section 5.2)
+    if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+      return;
+    }
     await api.commitItem({
       id: jobRecord.itemId,
       manifest: bytesToHex(encryptedManifest),

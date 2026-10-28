@@ -178,7 +178,11 @@ export const DriveUploadingCard: React.FC<{
         {onCancel && (
           <button
             type="button"
-            onClick={onCancel}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onCancel();
+            }}
             aria-label="Cancel upload"
             className="p-1 rounded-full text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors shrink-0 cursor-pointer"
             title="Cancel upload"
@@ -366,7 +370,8 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       u.status !== "done" &&
       u.status !== "verified" &&
       u.status !== "skipped" &&
-      u.status !== "ignored",
+      u.status !== "ignored" &&
+      u.status !== "cancelled",
   );
   const hasContent = totalItemsCount > 0 || activeFolderUploads.length > 0;
   const selectedCount = selectedIds.size;

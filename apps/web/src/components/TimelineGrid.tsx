@@ -258,7 +258,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
         u.status !== "done" &&
         u.status !== "verified" &&
         u.status !== "skipped" &&
-        u.status !== "ignored",
+        u.status !== "ignored" &&
+        u.status !== "cancelled",
     );
   }, [uploadQueue]);
 
