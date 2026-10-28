@@ -902,12 +902,18 @@ app.get("/api/chunks/:fileId", async (c) => {
     }
 
     // Stream directly to client without buffering in Worker memory!
+    const responseHeaders: Record<string, string> = {
+      "Content-Type": "application/octet-stream",
+      "Cache-Control": "private, max-age=31536000, immutable",
+    };
+    const contentLength = downloadRes.headers.get("content-length");
+    if (contentLength) {
+      responseHeaders["Content-Length"] = contentLength;
+    }
+
     return new Response(downloadRes.body, {
       status: 200,
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Cache-Control": "private, max-age=31536000, immutable",
-      },
+      headers: responseHeaders,
     });
   } catch (err: any) {
     if (err instanceof TelegramRateLimitError || err.retryAfter) {

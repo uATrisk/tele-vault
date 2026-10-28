@@ -51,16 +51,17 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
+  const hasVisualThumb = meta.category === "image" || meta.category === "video";
 
   const blurPlaceholder = React.useMemo(() => {
-    return meta.previewable
+    return hasVisualThumb
       ? thumbnailQueue.getBlurPlaceholder(item.id, item.thumbHash)
       : null;
-  }, [item.id, item.thumbHash, meta.previewable]);
+  }, [item.id, item.thumbHash, hasVisualThumb]);
 
   // Decrypt thumbnail if available via prioritized background queue
   useEffect(() => {
-    if (!thumbKey || !meta.previewable) return;
+    if (!thumbKey || !hasVisualThumb) return;
     const cancel = thumbnailQueue.request(
       item.id,
       async () => {
@@ -71,12 +72,21 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       (url) => setThumbUrl(url),
     );
     return cancel;
-  }, [item.id, thumbKey, meta.previewable]);
+  }, [item.id, thumbKey, hasVisualThumb]);
 
   const isTrashed = !!(item.trashed || isTrashView);
   const isVideo = meta.category === "video" || item.mime.startsWith("video/");
-  const previewLabel = isVideo ? "Play preview" : "Preview";
-  const previewIcon = isVideo ? ("play_arrow" as const) : ("image" as const);
+  const isAudio = meta.category === "audio" || item.mime.startsWith("audio/");
+  const previewLabel = isVideo
+    ? "Play preview"
+    : isAudio
+      ? "Play audio"
+      : "Preview";
+  const previewIcon = isVideo
+    ? ("play_arrow" as const)
+    : isAudio
+      ? ("audio" as const)
+      : ("visibility" as const);
   const downloadLabel =
     item.preview || isVideo ? "Download original" : "Download";
 
@@ -234,7 +244,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             aria-hidden="true"
             className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80"
           />
-        ) : meta.previewable ? (
+        ) : hasVisualThumb ? (
           <div className="flex flex-col items-center justify-center p-3 w-full h-full bg-surface/50 animate-pulse">
             <Icon
               name={meta.icon}

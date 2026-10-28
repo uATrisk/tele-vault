@@ -18,6 +18,23 @@ export interface FileTypeMeta {
   previewable: boolean;
 }
 
+export function isTextFile(mime?: string, name?: string): boolean {
+  const lowerMime = (mime || "").toLowerCase();
+  const lowerName = (name || "").toLowerCase();
+  if (lowerMime.startsWith("text/")) return true;
+  if (
+    lowerMime === "application/json" ||
+    lowerMime === "application/javascript" ||
+    lowerMime === "application/typescript" ||
+    lowerMime === "application/xml"
+  ) {
+    return true;
+  }
+  return /\.(txt|md|markdown|json|csv|tsv|log|js|jsx|ts|tsx|html|css|scss|py|rs|go|c|cpp|h|java|sh|bash|zsh|yaml|yml|xml|sql|env|ini|conf|toml)$/i.test(
+    lowerName,
+  );
+}
+
 export function getFileTypeMeta(
   mime: string,
   kind?: string,
@@ -67,18 +84,18 @@ export function getFileTypeMeta(
       icon: "pdf",
       color: "text-[#EA4335] dark:text-[#F28B82]",
       label: "PDF",
-      previewable: false,
+      previewable: true,
     };
   }
 
-  const isAudioExt = /\.(mp3|wav|ogg|m4a|flac|aac|wma)$/i.test(lowerName);
+  const isAudioExt = /\.(mp3|wav|ogg|m4a|flac|aac|wma|opus)$/i.test(lowerName);
   if (lowerMime.startsWith("audio/") || isAudioExt) {
     return {
       category: "audio",
       icon: "audio",
       color: "text-[#9334E6] dark:text-[#D7AEFB]",
       label: "Audio",
-      previewable: false,
+      previewable: true,
     };
   }
 
@@ -119,12 +136,13 @@ export function getFileTypeMeta(
     lowerMime.includes("powerpoint") ||
     /\.(txt|md|doc|docx|ppt|pptx|rtf|json|xml|html)$/i.test(lowerName)
   ) {
+    const isText = isTextFile(lowerMime, lowerName);
     return {
       category: "doc",
       icon: "doc",
       color: "text-[#1A73E8] dark:text-[#8AB4F8]",
-      label: "Document",
-      previewable: false,
+      label: isText ? "Document" : "Office Document",
+      previewable: isText,
     };
   }
 

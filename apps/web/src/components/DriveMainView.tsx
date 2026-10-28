@@ -20,6 +20,7 @@ import { getFileTypeMeta } from "../utils/fileType";
 import { api } from "../api";
 import { formatBytes } from "../utils/folderTree";
 import { Pagination } from "./Pagination";
+import { Menu, MenuItemProps } from "./ui/Menu";
 
 interface DriveMainViewProps {
   currentRoute: NavRoute;
@@ -388,6 +389,81 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     return "drive";
   };
 
+  const [contextMenuAnchor, setContextMenuAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const handleCanvasContextMenu = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (
+      target.closest(
+        '[data-testid="drive-file-card"], [data-testid="drive-folder-card"], tr, button, [role="menu"], input, a',
+      )
+    ) {
+      return;
+    }
+    e.preventDefault();
+    setContextMenuAnchor({ x: e.clientX, y: e.clientY });
+  };
+
+  const canvasMenuItems: MenuItemProps[] = useMemo(() => {
+    if (currentRoute === "trash") {
+      return totalItemsCount > 0
+        ? [
+            {
+              label: "Empty trash",
+              icon: "delete_forever",
+              danger: true,
+              onClick: onEmptyTrash,
+            },
+          ]
+        : [];
+    }
+
+    return [
+      {
+        label: "New folder",
+        icon: "folder",
+        shortcut: "Alt+N",
+        onClick: onOpenNewFolderDialog,
+      },
+      {
+        label: "Upload files",
+        icon: "upload",
+        shortcut: "Ctrl+U",
+        onClick: onTriggerFileUpload,
+      },
+      {
+        label: "Upload folder",
+        icon: "folder_open",
+        onClick: onTriggerFolderUpload,
+      },
+      {
+        label: "Select all",
+        icon: "checklist",
+        shortcut: "Ctrl+A",
+        onClick: onSelectAll,
+        dividerAbove: true,
+      },
+      {
+        label: isGridView ? "Switch to list view" : "Switch to grid view",
+        icon: isGridView ? "list_view" : "grid_view",
+        onClick: () => handleToggleViewMode(!isGridView),
+        dividerAbove: true,
+      },
+    ];
+  }, [
+    currentRoute,
+    totalItemsCount,
+    onEmptyTrash,
+    onOpenNewFolderDialog,
+    onTriggerFileUpload,
+    onTriggerFolderUpload,
+    onSelectAll,
+    isGridView,
+  ]);
+
   return (
     <div
       className="relative flex-1 flex flex-col h-full bg-white dark:bg-[#131314] rounded-panel overflow-hidden border border-divider/30 shadow-[0_1px_3px_0_rgba(60,64,67,0.08),0_4px_12px_2px_rgba(60,64,67,0.05)]"
@@ -548,7 +624,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       )}
 
       {/* 4. Main Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-4 pb-28 sm:p-6 lg:p-7 space-y-7">
+      <div
+        onContextMenu={handleCanvasContextMenu}
+        className="flex-1 overflow-y-auto p-4 pb-28 sm:p-6 lg:p-7 space-y-7"
+      >
         {!hasContent ? (
           <DriveEmptyState
             type={getEmptyType()}
@@ -710,6 +789,13 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           </p>
         </div>
       )}
+      {/* 6. Canvas Background Context Menu */}
+      <Menu
+        isOpen={Boolean(contextMenuAnchor)}
+        onClose={() => setContextMenuAnchor(null)}
+        anchorPoint={contextMenuAnchor}
+        items={canvasMenuItems}
+      />
     </div>
   );
 };

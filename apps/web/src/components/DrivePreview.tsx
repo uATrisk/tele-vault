@@ -19,8 +19,11 @@ import { IconButton } from "./ui/IconButton";
 import { Button } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
 import { VideoPlayer } from "./VideoPlayer";
+import { AudioPlayer } from "./AudioPlayer";
+import { PdfViewer } from "./PdfViewer";
+import { TextViewer } from "./TextViewer";
 import { StarRatingButton } from "./StarRatingButton";
-import { getFileTypeMeta } from "../utils/fileType";
+import { getFileTypeMeta, isTextFile } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
 import { api } from "../api";
@@ -93,6 +96,25 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", handleFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      previewContainerRef.current?.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
 
   // Cleanup all preloaded blob URLs when DrivePreview unmounts
   useEffect(() => {
@@ -384,6 +406,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           else if (ext === "mov") targetMime = "video/quicktime";
           else if (ext === "mkv") targetMime = "video/x-matroska";
           else if (meta.category === "video") targetMime = "video/mp4";
+          else if (ext === "mp3") targetMime = "audio/mpeg";
+          else if (ext === "wav") targetMime = "audio/wav";
+          else if (ext === "ogg") targetMime = "audio/ogg";
+          else if (ext === "m4a" || ext === "aac") targetMime = "audio/mp4";
+          else if (ext === "flac") targetMime = "audio/flac";
+          else if (ext === "pdf") targetMime = "application/pdf";
+          else if (isTextFile(item.mime, item.name)) targetMime = "text/plain";
         }
 
         const fileKey = await deriveSubkey(masterKey, subkeyLabel);
@@ -553,6 +582,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       } else if (e.key === "d" || e.key === "D") {
         e.preventDefault();
         handleDownload();
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        toggleFullscreen();
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
         setZoom((z) => Math.min(5, parseFloat((z + 0.25).toFixed(2))));
@@ -662,6 +694,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   return (
     <motion.div
+      ref={previewContainerRef}
       role="dialog"
       aria-modal="true"
       initial={{ opacity: 0 }}
@@ -794,6 +827,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </Button>
           )}
 
+          <Tooltip text={isFullscreen ? "Exit full screen (f)" : "Full screen (f)"}>
+            <IconButton
+              variant="dark"
+              size="md"
+              aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
+              onClick={toggleFullscreen}
+              className="text-white hover:text-white hover:bg-white/15"
+            >
+              <Icon name={isFullscreen ? "fullscreen_exit" : "fullscreen"} size={20} />
+            </IconButton>
+          </Tooltip>
+
           <Tooltip text={showInfo ? "Hide details" : "File details"}>
             <IconButton
               variant="dark"
@@ -873,7 +918,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       <div
         {...(bind() as any)}
         className={`relative flex-1 flex items-center justify-center overflow-hidden p-4 ${
-          meta.category === "video" || item.preview?.kind === "video"
+          meta.category === "video" ||
+          item.preview?.kind === "video" ||
+          meta.category === "audio" ||
+          meta.category === "pdf" ||
+          isTextFile(item.mime, item.name)
             ? ""
             : "touch-none"
         }`}
@@ -949,6 +998,25 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               src={mediaUrl}
               autoPlay
               loop
+            />
+          ) : meta.category === "audio" ? (
+            <AudioPlayer
+              src={mediaUrl}
+              name={item.name}
+              size={item.size}
+              autoPlay
+            />
+          ) : meta.category === "pdf" ? (
+            <PdfViewer
+              blobUrl={mediaUrl}
+              name={item.name}
+              size={item.size}
+            />
+          ) : isTextFile(item.mime, item.name) ? (
+            <TextViewer
+              blobUrl={mediaUrl}
+              name={item.name}
+              size={item.size}
             />
           ) : (
             <div

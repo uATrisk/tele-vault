@@ -209,12 +209,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const effectiveThumbKey =
         thumbKey || (await deriveSubkey(masterKey, "thumb"));
       const items = allItems || [];
-      const previewable = items.filter(
-        (i) =>
-          getFileTypeMeta(i.mime, i.kind, i.name).previewable &&
+      const previewable = items.filter((i) => {
+        const meta = getFileTypeMeta(i.mime, i.kind, i.name);
+        return (
+          (meta.category === "image" || meta.category === "video") &&
           i.chunks &&
-          i.chunks.length > 0,
-      );
+          i.chunks.length > 0
+        );
+      });
 
       if (previewable.length === 0) {
         setRebuildResult("No previewable media files found.");
