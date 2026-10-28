@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   ItemManifest,
   deriveSubkey,
@@ -26,6 +27,12 @@ import { StarRatingButton } from "./StarRatingButton";
 import { getFileTypeMeta, isTextFile } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
+import {
+  calculateZoomFactor,
+  clampZoom,
+  calculatePointerCenteredPan,
+  clampPanToViewport,
+} from "../utils/imageZoom";
 import { api } from "../api";
 import { motion } from "motion/react";
 import { useDrag, usePinch } from "@use-gesture/react";
@@ -68,8 +75,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   );
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0 });
+  const imageContainerRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const isPointerDownRef = useRef(false);
+  const pointerStartRef = useRef({ x: 0, y: 0 });
+  const panStartRef = useRef({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
   const mediaBlobRef = useRef<Blob | null>(null);
   const [showCreatePreviewConfirm, setShowCreatePreviewConfirm] = useState(false);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
@@ -540,96 +551,24 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     }
   }, [item, masterKey, mediaUrl, viewOriginalImage, isDownloading]);
 
-  // Full keyboard navigation & power shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+  // Clamp pan offset so image cannot be dragged completely off-screen
+  const clampPan = useCallback((newPan: { x: number; y: number }, currentZoom: number) => {
+    if (currentZoom <= 1.01) return { x: 0, y: 0 };
+    const container = imageContainerRef.current;
+    const img = imgRef.current;
+    if (!container || !img) return newPan;
 
-      const isVideoActive =
-        meta.category === "video" || item.preview?.kind === "video";
+    const containerRect = container.getBoundingClientRect();
+    const naturalW = img.naturalWidth || containerRect.width;
+    const naturalH = img.naturalHeight || containerRect.height;
 
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (showInfo) {
-          setShowInfo(false);
-        } else {
-          onClose();
-        }
-      } else if (e.key === "ArrowRight" || e.key === "j" || e.key === "J") {
-        if (!isVideoActive || e.shiftKey) {
-          e.preventDefault();
-          onNext();
-        }
-      } else if (e.key === "ArrowLeft" || e.key === "k" || e.key === "K") {
-        if (!isVideoActive || e.shiftKey) {
-          e.preventDefault();
-          onPrev();
-        }
-      } else if (e.key === "i" || e.key === "I") {
-        e.preventDefault();
-        setShowInfo((prev) => !prev);
-      } else if (e.key === "s" || e.key === "S") {
-        e.preventDefault();
-        onToggleStar(item);
-      } else if (e.key === "d" || e.key === "D") {
-        e.preventDefault();
-        handleDownload();
-      } else if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        toggleFullscreen();
-      } else if (e.key === "+" || e.key === "=") {
-        e.preventDefault();
-        setZoom((z) => Math.min(5, parseFloat((z + 0.25).toFixed(2))));
-      } else if (e.key === "-" || e.key === "_") {
-        e.preventDefault();
-        setZoom((z) => {
-          const next = Math.max(0.5, parseFloat((z - 0.25).toFixed(2)));
-          if (next <= 1) setPan({ x: 0, y: 0 });
-          return next;
-        });
-      } else if (e.key === "z" || e.key === "Z") {
-        e.preventDefault();
-        setZoom((prev) => (prev > 1.05 ? 1 : 2));
-        setPan({ x: 0, y: 0 });
-      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
-        e.preventDefault();
-        const rating = parseInt(e.key, 10);
-        if (onRate) onRate(item, rating);
-        else onToggleStar(item);
-      } else if (e.key === "0") {
-        e.preventDefault();
-        if (onRate) onRate(item, 0);
-        else onToggleStar(item);
-      } else if (e.key === "Delete" || e.key === "Backspace") {
-        if (!isTrashView) {
-          e.preventDefault();
-          onTrash(item);
-        }
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [
-    onClose,
-    onNext,
-    onPrev,
-    onToggleStar,
-    onRate,
-    onTrash,
-    item,
-    meta.category,
-    showInfo,
-    handleDownload,
-    isTrashView,
-  ]);
+    return clampPanToViewport(
+      newPan,
+      currentZoom,
+      { width: containerRect.width, height: containerRect.height },
+      { width: naturalW, height: naturalH },
+    );
+  }, []);
 
   // Create preview for this video directly in the browser
   const handleConfirmAndStartPreview = useCallback(async () => {
@@ -664,18 +603,228 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     }
   }, [item, masterKey]);
 
-  // Drag down to dismiss, swipe left/right for next/prev
-  const bind = useDrag(
-    ({ down, movement: [mx, my], velocity: [vx, vy], direction: [dx, dy] }) => {
-      // If a video is active, disable swipe gestures so video controls and scrubbing work cleanly
-      const isVideoActive =
-        meta.category === "video" || item.preview?.kind === "video";
-      if (isVideoActive) return;
-
-      if (zoom > 1) {
-        setPan({ x: mx, y: my });
+  // Full keyboard navigation & power shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
         return;
       }
+
+      const isVideoActive =
+        meta.category === "video" || item.preview?.kind === "video";
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (showInfo) {
+          setShowInfo(false);
+        } else if (zoom > 1.05) {
+          // If zoomed in, first Escape resets zoom to 100%
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        } else {
+          onClose();
+        }
+      } else if (e.key === "0" && (e.metaKey || e.ctrlKey)) {
+        // Cmd+0 / Ctrl+0 resets zoom
+        e.preventDefault();
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      } else if (e.key === "ArrowRight" || e.key === "j" || e.key === "J") {
+        if (!isVideoActive || e.shiftKey) {
+          if (zoom > 1) {
+            e.preventDefault();
+            setPan((p) => clampPan({ x: p.x - 60, y: p.y }, zoom));
+          } else {
+            e.preventDefault();
+            onNext();
+          }
+        }
+      } else if (e.key === "ArrowLeft" || e.key === "k" || e.key === "K") {
+        if (!isVideoActive || e.shiftKey) {
+          if (zoom > 1) {
+            e.preventDefault();
+            setPan((p) => clampPan({ x: p.x + 60, y: p.y }, zoom));
+          } else {
+            e.preventDefault();
+            onPrev();
+          }
+        }
+      } else if (e.key === "i" || e.key === "I") {
+        e.preventDefault();
+        setShowInfo((prev) => !prev);
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        onToggleStar(item);
+      } else if (e.key === "d" || e.key === "D") {
+        e.preventDefault();
+        handleDownload();
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        setZoom((z) => Math.min(6, parseFloat((z + 0.25).toFixed(2))));
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        setZoom((z) => {
+          const next = Math.max(1, parseFloat((z - 0.25).toFixed(2)));
+          if (next <= 1.02) {
+            setPan({ x: 0, y: 0 });
+            return 1;
+          }
+          return next;
+        });
+      } else if (e.key === "z" || e.key === "Z") {
+        e.preventDefault();
+        setZoom((prev) => (prev > 1.05 ? 1 : 2.5));
+        setPan({ x: 0, y: 0 });
+      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
+        e.preventDefault();
+        const rating = parseInt(e.key, 10);
+        if (onRate) onRate(item, rating);
+        else onToggleStar(item);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        if (onRate) onRate(item, 0);
+        else onToggleStar(item);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (!isTrashView) {
+          e.preventDefault();
+          onTrash(item);
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [
+    onClose,
+    onNext,
+    onPrev,
+    onToggleStar,
+    onRate,
+    onTrash,
+    item,
+    meta.category,
+    showInfo,
+    handleDownload,
+    isTrashView,
+    zoom,
+    clampPan,
+  ]);
+
+  // Native non-passive wheel event listener to support macOS trackpad pinch-to-zoom
+  // and prevent browser viewport scaling
+  useEffect(() => {
+    const container = imageContainerRef.current;
+    if (!container || !isImg) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      // Must preventDefault to block browser pinch-to-zoom and browser page gestures
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = container.getBoundingClientRect();
+      const cursorOffset = {
+        x: e.clientX - rect.left - rect.width / 2,
+        y: e.clientY - rect.top - rect.height / 2,
+      };
+
+      const factor = calculateZoomFactor(e.deltaY, e.ctrlKey);
+
+      setZoom((prevZoom) => {
+        const nextZoom = clampZoom(prevZoom * factor);
+        if (nextZoom === 1) {
+          setPan({ x: 0, y: 0 });
+          return 1;
+        }
+
+        setPan((prevPan) => {
+          const newPan = calculatePointerCenteredPan(
+            prevPan,
+            cursorOffset,
+            prevZoom,
+            nextZoom,
+          );
+          return clampPan(newPan, nextZoom);
+        });
+
+        return nextZoom;
+      });
+    };
+
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      container.removeEventListener("wheel", handleWheel);
+    };
+  }, [isImg, clampPan]);
+
+  const handleImagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if (zoom > 1) {
+      isPointerDownRef.current = true;
+      pointerStartRef.current = { x: e.clientX, y: e.clientY };
+      panStartRef.current = { ...pan };
+      setIsPanning(true);
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    }
+  };
+
+  const handleImagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPointerDownRef.current || zoom <= 1) return;
+    const dx = e.clientX - pointerStartRef.current.x;
+    const dy = e.clientY - pointerStartRef.current.y;
+    const candidatePan = {
+      x: panStartRef.current.x + dx,
+      y: panStartRef.current.y + dy,
+    };
+    setPan(clampPan(candidatePan, zoom));
+  };
+
+  const handleImagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isPointerDownRef.current) {
+      isPointerDownRef.current = false;
+      setIsPanning(false);
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  const handleImageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (zoom > 1.05) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+    } else {
+      const container = imageContainerRef.current;
+      if (!container) {
+        setZoom(2.5);
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      const clickX = e.clientX - rect.left - rect.width / 2;
+      const clickY = e.clientY - rect.top - rect.height / 2;
+      const nextZoom = 2.5;
+      const newPanX = clickX - clickX * nextZoom;
+      const newPanY = clickY - clickY * nextZoom;
+      setZoom(nextZoom);
+      setPan(clampPan({ x: newPanX, y: newPanY }, nextZoom));
+    }
+  };
+
+  // Drag down to dismiss, swipe left/right for next/prev (only active when not zoomed in)
+  const bind = useDrag(
+    ({ down, movement: [mx, my], velocity: [vx, vy], direction: [dx] }) => {
+      // If a video is active or image is zoomed in, disable swipe gestures
+      const isVideoActive =
+        meta.category === "video" || item.preview?.kind === "video";
+      if (isVideoActive || zoom > 1) return;
 
       if (!down && my > 100 && (vy > 0.4 || my > 180)) {
         onClose();
@@ -690,9 +839,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
       }
     },
+    { enabled: zoom <= 1, filterTaps: true }
   );
 
-  return (
+  const content = (
     <motion.div
       ref={previewContainerRef}
       role="dialog"
@@ -701,7 +851,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-      className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white select-none"
+      className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white select-none w-screen h-screen overflow-hidden"
     >
       {/* Top Bar */}
       <div className="flex items-center justify-between h-16 px-4 bg-black/40 backdrop-blur-md border-b border-white/10 shrink-0">
@@ -1020,50 +1170,32 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             />
           ) : (
             <div
-              className="relative cursor-grab active:cursor-grabbing select-none"
-              onMouseDown={(e) => {
-                if (zoom > 1) {
-                  setIsDragging(true);
-                  dragStartRef.current = {
-                    x: e.clientX - pan.x,
-                    y: e.clientY - pan.y,
-                  };
-                }
-              }}
-              onMouseMove={(e) => {
-                if (isDragging && zoom > 1) {
-                  setPan({
-                    x: e.clientX - dragStartRef.current.x,
-                    y: e.clientY - dragStartRef.current.y,
-                  });
-                }
-              }}
-              onMouseUp={() => setIsDragging(false)}
-              onDoubleClick={() => {
-                setZoom((prev) => (prev > 1.05 ? 1 : 2));
-                setPan({ x: 0, y: 0 });
-              }}
-              onWheel={(e) => {
-                e.preventDefault();
-                const factor = e.deltaY < 0 ? 1.15 : 0.85;
-                setZoom((prev) => {
-                  const next = Math.min(Math.max(prev * factor, 0.5), 5);
-                  if (next <= 1.05) {
-                    setPan({ x: 0, y: 0 });
-                    return 1;
-                  }
-                  return parseFloat(next.toFixed(2));
-                });
-              }}
+              ref={imageContainerRef}
+              className={`relative flex items-center justify-center w-full h-full overflow-hidden select-none touch-none ${
+                zoom > 1
+                  ? isPanning
+                    ? "cursor-grabbing"
+                    : "cursor-grab"
+                  : "cursor-zoom-in"
+              }`}
+              onPointerDown={handleImagePointerDown}
+              onPointerMove={handleImagePointerMove}
+              onPointerUp={handleImagePointerUp}
+              onPointerCancel={handleImagePointerUp}
+              onDoubleClick={handleImageDoubleClick}
             >
               <img
+                ref={imgRef}
                 src={mediaUrl}
                 alt={item.name}
+                draggable={false}
                 style={{
                   transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                  transition: isDragging ? "none" : "transform 150ms ease-out",
+                  transformOrigin: "center center",
+                  transition: isPanning ? "none" : "transform 150ms cubic-bezier(0.2, 0, 0, 1)",
+                  willChange: "transform",
                 }}
-                className="max-h-[80vh] max-w-[90vw] object-contain rounded-lg shadow-2xl pointer-events-none"
+                className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl pointer-events-none select-none"
               />
             </div>
           )
@@ -1278,21 +1410,25 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         </div>
 
         {/* Zoom Controls for Images or Spacer */}
-        {meta.category === "image" ? (
-          <div className="flex items-center gap-2 bg-black/50 px-3 py-1 rounded-full border border-white/10">
+        {isImg ? (
+          <div className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10 shadow-lg">
             <IconButton
               size="sm"
-              aria-label="Zoom out"
+              aria-label="Zoom out (-)"
+              disabled={zoom <= 1}
               onClick={() => {
                 setZoom((z) => {
-                  const next = Math.max(0.5, parseFloat((z - 0.25).toFixed(2)));
-                  if (next <= 1) setPan({ x: 0, y: 0 });
+                  const next = Math.max(1, parseFloat((z - 0.25).toFixed(2)));
+                  if (next <= 1.02) {
+                    setPan({ x: 0, y: 0 });
+                    return 1;
+                  }
                   return next;
                 });
               }}
-              className="text-white hover:bg-white/10"
+              className="text-white disabled:opacity-30 hover:bg-white/10"
             >
-              <Icon name="zoom_out" size={18} />
+              <Icon name="zoom_out" size={17} />
             </IconButton>
             <button
               type="button"
@@ -1300,19 +1436,32 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
               }}
-              title="Reset to 100%"
-              className="text-xs font-mono min-w-[45px] text-center hover:text-white transition-colors cursor-pointer text-white/80"
+              title="Click to reset zoom to 100%"
+              className="text-xs font-mono min-w-[42px] text-center hover:text-accent transition-colors cursor-pointer text-white/90 font-medium px-1"
             >
               {Math.round(zoom * 100)}%
             </button>
             <IconButton
               size="sm"
-              aria-label="Zoom in"
-              onClick={() => setZoom((z) => Math.min(5, parseFloat((z + 0.25).toFixed(2))))}
-              className="text-white hover:bg-white/10"
+              aria-label="Zoom in (+)"
+              disabled={zoom >= 6}
+              onClick={() => setZoom((z) => Math.min(6, parseFloat((z + 0.25).toFixed(2))))}
+              className="text-white disabled:opacity-30 hover:bg-white/10"
             >
-              <Icon name="zoom_in" size={18} />
+              <Icon name="zoom_in" size={17} />
             </IconButton>
+            {zoom > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                className="text-[11px] font-medium text-white/70 hover:text-white px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 transition-colors ml-0.5 cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
           </div>
         ) : (
           <div className="w-16" />
@@ -1532,4 +1681,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       )}
     </motion.div>
   );
+
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 };
