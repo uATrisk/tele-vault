@@ -517,10 +517,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       <div className="flex items-center justify-between h-16 px-4 bg-black/40 backdrop-blur-md border-b border-white/10 shrink-0">
         <div className="flex items-center gap-3 overflow-hidden">
           <IconButton
+            variant="dark"
             size="md"
             aria-label="Back to drive"
             onClick={onClose}
-            className="text-white hover:bg-white/10"
+            className="text-white hover:text-white hover:bg-white/15"
           >
             <Icon name="arrow_back" size={20} />
           </IconButton>
@@ -627,10 +628,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           {onOpenDetails && (
             <Tooltip text="Details">
               <IconButton
+                variant="dark"
                 size="md"
                 aria-label="Details"
                 onClick={onOpenDetails}
-                className="text-white hover:bg-white/10"
+                className="text-white hover:text-white hover:bg-white/15"
               >
                 <Icon name="info" size={20} />
               </IconButton>
@@ -642,10 +644,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               {onRestore && (
                 <Tooltip text="Restore from trash">
                   <IconButton
+                    variant="dark"
                     size="md"
                     aria-label="Restore from trash"
                     onClick={() => onRestore(item)}
-                    className="text-white hover:bg-white/10"
+                    className="text-white hover:text-white hover:bg-white/15"
                   >
                     <Icon name="restore_from_trash" size={20} />
                   </IconButton>
@@ -655,10 +658,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               {onDeleteForever && (
                 <Tooltip text="Delete permanently">
                   <IconButton
+                    variant="dark"
                     size="md"
                     aria-label="Delete permanently"
                     onClick={() => onDeleteForever(item)}
-                    className="text-red-400 hover:text-red-300 hover:bg-white/10"
+                    className="text-red-400 hover:text-red-300 hover:bg-red-500/20"
                   >
                     <Icon name="delete_forever" size={20} />
                   </IconButton>
@@ -671,10 +675,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 text={isStarred ? "Remove from starred" : "Add to starred"}
               >
                 <IconButton
+                  variant="dark"
                   size="md"
                   aria-label="Star"
                   onClick={() => onToggleStar(item)}
-                  className="text-white hover:bg-white/10"
+                  className={`hover:bg-white/15 ${
+                    isStarred
+                      ? "text-amber-400 hover:text-amber-300"
+                      : "text-white hover:text-white"
+                  }`}
                 >
                   <Icon
                     name={isStarred ? "star_filled" : "star"}
@@ -686,10 +695,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
               <Tooltip text="Move to trash">
                 <IconButton
+                  variant="dark"
                   size="md"
                   aria-label="Move to trash"
                   onClick={() => onTrash(item)}
-                  className="text-white hover:bg-white/10"
+                  className="text-white hover:text-white hover:bg-white/15"
                 >
                   <Icon name="trash" size={20} />
                 </IconButton>
