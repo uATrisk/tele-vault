@@ -5,6 +5,7 @@ export type IconName =
   | "folder_open"
   | "file"
   | "image"
+  | "camera"
   | "video"
   | "audio"
   | "pdf"
@@ -105,6 +106,13 @@ export const Icon: React.FC<IconProps> = ({
         return (
           <path
             d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zm-5.04-6.71l-2.75 3.54-1.96-2.36L6.5 17h11l-3.54-4.71zM15.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z"
+            fill="currentColor"
+          />
+        );
+      case "camera":
+        return (
+          <path
+            d="M9 3L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2h-3.17L15 3H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"
             fill="currentColor"
           />
         );

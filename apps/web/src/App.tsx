@@ -62,7 +62,11 @@ import {
   ConfirmDeleteDialog,
 } from "./components/DriveDialogs";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
-import { FilterCategory, FilterModified } from "./components/DriveFilterChips";
+import {
+  FilterCategory,
+  FilterModified,
+  FilterRating,
+} from "./components/DriveFilterChips";
 import { Icon } from "./components/ui/Icon";
 import { BrandLogo } from "./components/ui/BrandLogo";
 import { Toaster, toast } from "./components/ui/Toaster";
@@ -120,6 +124,7 @@ export const App: React.FC = () => {
   // Filters
   const [categoryFilter, setCategoryFilter] = useState<FilterCategory>("all");
   const [modifiedFilter, setModifiedFilter] = useState<FilterModified>("all");
+  const [ratingFilter, setRatingFilter] = useState<FilterRating>("all");
 
   // Modals & Panels
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -584,7 +589,8 @@ export const App: React.FC = () => {
         const isFiltering = Boolean(
           searchQuery.trim() ||
           categoryFilter !== "all" ||
-          modifiedFilter !== "all",
+          modifiedFilter !== "all" ||
+          ratingFilter !== "all",
         );
         if (!isFiltering) {
           result = result.filter(
@@ -635,6 +641,24 @@ export const App: React.FC = () => {
       }
     }
 
+    // Filter by Rating Chip
+    if (ratingFilter !== "all") {
+      result = result.filter((item) => {
+        if (item.kind === "folder") return false;
+        const isStarred = Boolean(
+          item.starred || item.favorite || (item.rating && item.rating > 0),
+        );
+        const rating = item.rating || (isStarred ? 5 : 0);
+        if (ratingFilter === "5") return rating === 5;
+        if (ratingFilter === "4_plus") return rating >= 4;
+        if (ratingFilter === "3_plus") return rating >= 3;
+        if (ratingFilter === "starred") return isStarred;
+        if (ratingFilter === "unrated")
+          return !isStarred && (!item.rating || item.rating === 0);
+        return true;
+      });
+    }
+
     return result;
   }, [
     items,
@@ -643,6 +667,7 @@ export const App: React.FC = () => {
     searchQuery,
     categoryFilter,
     modifiedFilter,
+    ratingFilter,
   ]);
 
   // Partition into folders and files
@@ -1462,6 +1487,8 @@ export const App: React.FC = () => {
         onCategoryFilterChange={setCategoryFilter}
         modifiedFilter={modifiedFilter}
         onModifiedFilterChange={setModifiedFilter}
+        ratingFilter={ratingFilter}
+        onRatingFilterChange={setRatingFilter}
         onOpenSettings={(tab) => {
           if (tab) setSettingsInitialTab(tab);
           setIsSettingsOpen(true);
@@ -1573,6 +1600,8 @@ export const App: React.FC = () => {
               onCategoryFilterChange={setCategoryFilter}
               modifiedFilter={modifiedFilter}
               onModifiedFilterChange={setModifiedFilter}
+              ratingFilter={ratingFilter}
+              onRatingFilterChange={setRatingFilter}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
             />

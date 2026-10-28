@@ -13,12 +13,15 @@ export type FilterCategory =
   | "archives"
   | "folders";
 export type FilterModified = "all" | "today" | "7days" | "30days" | "this_year";
+export type FilterRating = "all" | "5" | "4_plus" | "3_plus" | "starred" | "unrated";
 
 interface DriveFilterChipsProps {
   categoryFilter: FilterCategory;
   onCategoryFilterChange: (cat: FilterCategory) => void;
   modifiedFilter: FilterModified;
   onModifiedFilterChange: (mod: FilterModified) => void;
+  ratingFilter?: FilterRating;
+  onRatingFilterChange?: (rating: FilterRating) => void;
 }
 
 export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
@@ -26,13 +29,19 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
   onCategoryFilterChange,
   modifiedFilter,
   onModifiedFilterChange,
+  ratingFilter = "all",
+  onRatingFilterChange,
 }) => {
   const [isTypeMenuOpen, setIsTypeMenuOpen] = useState(false);
   const [isModMenuOpen, setIsModMenuOpen] = useState(false);
+  const [isRatingMenuOpen, setIsRatingMenuOpen] = useState(false);
   const [typeAnchor, setTypeAnchor] = useState<{ x: number; y: number } | null>(
     null,
   );
   const [modAnchor, setModAnchor] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  const [ratingAnchor, setRatingAnchor] = useState<{ x: number; y: number } | null>(
     null,
   );
 
@@ -100,7 +109,47 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
     { label: "This year", onClick: () => onModifiedFilterChange("this_year") },
   ];
 
-  const hasActiveFilters = categoryFilter !== "all" || modifiedFilter !== "all";
+  const ratingLabels: Record<FilterRating, string> = {
+    all: "Rating",
+    "5": "5★ only",
+    "4_plus": "4★ & above",
+    "3_plus": "3★ & above",
+    starred: "All starred",
+    unrated: "Unrated",
+  };
+
+  const ratingMenuItems: MenuItemProps[] = [
+    {
+      label: "5 Stars only",
+      icon: "star_filled",
+      onClick: () => onRatingFilterChange?.("5"),
+    },
+    {
+      label: "4 Stars & above",
+      icon: "star_filled",
+      onClick: () => onRatingFilterChange?.("4_plus"),
+    },
+    {
+      label: "3 Stars & above",
+      icon: "star_filled",
+      onClick: () => onRatingFilterChange?.("3_plus"),
+    },
+    {
+      label: "All starred items",
+      icon: "star",
+      onClick: () => onRatingFilterChange?.("starred"),
+    },
+    {
+      label: "Unrated items",
+      icon: "close",
+      onClick: () => onRatingFilterChange?.("unrated"),
+    },
+  ];
+
+  const hasActiveFilters =
+    categoryFilter !== "all" ||
+    modifiedFilter !== "all" ||
+    (ratingFilter && ratingFilter !== "all");
 
   return (
     <div className="flex items-center gap-2 px-4 py-2 select-none shrink-0 border-b border-divider/20 overflow-x-auto">
@@ -138,6 +187,25 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
         />
       </div>
 
+      {/* Rating Chip */}
+      {onRatingFilterChange && (
+        <div>
+          <Chip
+            label={ratingLabels[ratingFilter || "all"]}
+            active={Boolean(ratingFilter && ratingFilter !== "all")}
+            onClick={(e: any) => {
+              const target = e?.currentTarget as HTMLElement | undefined;
+              if (target) {
+                const rect = target.getBoundingClientRect();
+                setRatingAnchor({ x: rect.left, y: rect.bottom + 4 });
+              }
+              setIsRatingMenuOpen(true);
+            }}
+            onClear={() => onRatingFilterChange("all")}
+          />
+        </div>
+      )}
+
       {/* Quick Reset All Filters Button */}
       {hasActiveFilters && (
         <button
@@ -145,6 +213,7 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
           onClick={() => {
             onCategoryFilterChange("all");
             onModifiedFilterChange("all");
+            onRatingFilterChange?.("all");
           }}
           className="h-8 px-2.5 rounded-lg text-xs font-medium text-accent hover:bg-accent/10 transition-colors flex items-center gap-1 shrink-0 focus:outline-none"
           title="Reset all filters"
@@ -171,6 +240,16 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
           isOpen={isModMenuOpen}
           onClose={() => setIsModMenuOpen(false)}
           anchorPoint={modAnchor}
+        />
+      )}
+
+      {/* Rating Dropdown */}
+      {isRatingMenuOpen && onRatingFilterChange && (
+        <Menu
+          items={ratingMenuItems}
+          isOpen={isRatingMenuOpen}
+          onClose={() => setIsRatingMenuOpen(false)}
+          anchorPoint={ratingAnchor}
         />
       )}
     </div>

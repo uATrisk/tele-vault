@@ -4,7 +4,11 @@ import { IconButton } from "./ui/IconButton";
 import { Tooltip } from "./ui/Tooltip";
 import { BrandLogo } from "./ui/BrandLogo";
 import { ThemeSwitch } from "./ui/ThemeSwitch";
-import { FilterCategory, FilterModified } from "./DriveFilterChips";
+import {
+  FilterCategory,
+  FilterModified,
+  FilterRating,
+} from "./DriveFilterChips";
 import { uploadManager, UploadQueueItem } from "../upload/uploader";
 
 export type SettingsTabName = "general" | "doctor" | "storage" | "passphrase";
@@ -16,6 +20,8 @@ interface DriveHeaderProps {
   onCategoryFilterChange?: (cat: FilterCategory) => void;
   modifiedFilter?: FilterModified;
   onModifiedFilterChange?: (mod: FilterModified) => void;
+  ratingFilter?: FilterRating;
+  onRatingFilterChange?: (rating: FilterRating) => void;
   onOpenSettings: (tab?: SettingsTabName) => void;
   onLock: () => void;
   onLogout: () => void;
@@ -33,6 +39,8 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   onCategoryFilterChange,
   modifiedFilter = "all",
   onModifiedFilterChange,
+  ratingFilter = "all",
+  onRatingFilterChange,
   onOpenSettings,
   onLock,
   onLogout,
@@ -292,7 +300,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
               aria-label="Search filters"
               onClick={() => setIsSearchOptionsOpen((prev) => !prev)}
               className={`shrink-0 ml-1 transition-colors ${
-                categoryFilter !== "all" || modifiedFilter !== "all"
+                categoryFilter !== "all" ||
+                modifiedFilter !== "all" ||
+                ratingFilter !== "all"
                   ? "text-accent bg-accent/15 hover:bg-accent/25"
                   : "text-text-secondary hover:text-text-primary"
               }`}
@@ -380,6 +390,38 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Star Rating Filter */}
+            {onRatingFilterChange && (
+              <div className="space-y-2 mb-4">
+                <label className="block text-xs font-medium text-text-secondary">
+                  Star rating
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: "all" as FilterRating, label: "Any rating" },
+                    { id: "5" as FilterRating, label: "5★ only" },
+                    { id: "4_plus" as FilterRating, label: "4★ & above" },
+                    { id: "3_plus" as FilterRating, label: "3★ & above" },
+                    { id: "starred" as FilterRating, label: "All starred" },
+                    { id: "unrated" as FilterRating, label: "Unrated" },
+                  ].map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onRatingFilterChange(r.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                        ratingFilter === r.id
+                          ? "bg-selected text-text-on-selected font-semibold shadow-xs"
+                          : "bg-card text-text-secondary hover:bg-hover hover:text-text-primary"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Words / Item name */}
             <div className="space-y-1.5 mb-5">

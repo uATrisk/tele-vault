@@ -6,6 +6,7 @@ import {
   DriveFilterChips,
   FilterCategory,
   FilterModified,
+  FilterRating,
 } from "./DriveFilterChips";
 import { DriveFolderCard } from "./DriveFolderCard";
 import { DriveFileCard } from "./DriveFileCard";
@@ -61,6 +62,8 @@ interface DriveMainViewProps {
   onCategoryFilterChange: (cat: FilterCategory) => void;
   modifiedFilter: FilterModified;
   onModifiedFilterChange: (mod: FilterModified) => void;
+  ratingFilter?: FilterRating;
+  onRatingFilterChange?: (rating: FilterRating) => void;
   searchQuery: string;
   onSearchChange?: (q: string) => void;
 }
@@ -225,6 +228,8 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   onCategoryFilterChange,
   modifiedFilter,
   onModifiedFilterChange,
+  ratingFilter = "all",
+  onRatingFilterChange,
   searchQuery,
   onSearchChange,
 }) => {
@@ -325,7 +330,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [currentRoute, currentFolder?.id, searchQuery, categoryFilter, modifiedFilter]);
+  }, [currentRoute, currentFolder?.id, searchQuery, categoryFilter, modifiedFilter, ratingFilter]);
 
   const isAll = pageSize >= 10000;
 
@@ -367,7 +372,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   const selectedItems = allItems.filter((i) => selectedIds.has(i.id));
 
   const isFiltering = Boolean(
-    searchQuery.trim() || categoryFilter !== "all" || modifiedFilter !== "all",
+    searchQuery.trim() ||
+      categoryFilter !== "all" ||
+      modifiedFilter !== "all" ||
+      (ratingFilter && ratingFilter !== "all"),
   );
 
   // Determine empty state type
@@ -465,6 +473,8 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         onCategoryFilterChange={onCategoryFilterChange}
         modifiedFilter={modifiedFilter}
         onModifiedFilterChange={onModifiedFilterChange}
+        ratingFilter={ratingFilter}
+        onRatingFilterChange={onRatingFilterChange}
       />
 
       {/* 2b. Daily Leftover Cleanup Notice (Part D.3) */}

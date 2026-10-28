@@ -22,6 +22,7 @@ import { VideoPlayer } from "./VideoPlayer";
 import { StarRatingButton } from "./StarRatingButton";
 import { getFileTypeMeta } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
+import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
 import { api } from "../api";
 import { motion } from "motion/react";
 import { useDrag, usePinch } from "@use-gesture/react";
@@ -87,6 +88,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const isStarred = Boolean(item.starred || item.favorite || (item.rating && item.rating > 0));
   const itemRating = item.rating || (isStarred ? 5 : 0);
   const [showInfo, setShowInfo] = useState(false);
+  const [exifData, setExifData] = useState<ExifData | null>(null);
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
 
@@ -146,24 +148,43 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setZoom(1);
     setPan({ x: 0, y: 0 });
 
-    const triggerPreloadNext = () => {
+    const triggerPreloadNearby = () => {
+      // Preload next and previous items for instant 0ms browsing
+      const targetsToPreload: ItemManifest[] = [];
       if (currentIndex !== -1 && currentIndex < allItems.length - 1) {
-        const nextItem = allItems[currentIndex + 1];
-        if (
-          nextItem &&
-          nextItem.preview &&
-          nextItem.preview.chunks &&
-          nextItem.preview.chunks.length > 0 &&
-          !preloadedBlobsRef.current.has(nextItem.id)
-        ) {
-          (async () => {
-            try {
+        targetsToPreload.push(allItems[currentIndex + 1]);
+      }
+      if (currentIndex > 0) {
+        targetsToPreload.push(allItems[currentIndex - 1]);
+      }
+
+      for (const targetItem of targetsToPreload) {
+        if (!targetItem || preloadedBlobsRef.current.has(targetItem.id)) continue;
+
+        (async () => {
+          try {
+            // Keep preloaded cache size under 10 items to prevent memory bloat
+            if (preloadedBlobsRef.current.size > 10) {
+              const firstKey = preloadedBlobsRef.current.keys().next().value;
+              if (firstKey) {
+                const oldUrl = preloadedBlobsRef.current.get(firstKey);
+                if (oldUrl) URL.revokeObjectURL(oldUrl);
+                preloadedBlobsRef.current.delete(firstKey);
+              }
+            }
+
+            // 1. If target item has a video/RAW preview, preload the preview chunk
+            if (
+              targetItem.preview &&
+              targetItem.preview.chunks &&
+              targetItem.preview.chunks.length > 0
+            ) {
               const fileKey = await deriveSubkey(
                 masterKey,
-                `file/${nextItem.id}/preview`,
+                `file/${targetItem.id}/preview`,
               );
-              const fileIdBytes = hexToBytes(nextItem.id);
-              const chunks = nextItem.preview!.chunks;
+              const fileIdBytes = hexToBytes(targetItem.id);
+              const chunks = targetItem.preview.chunks;
               const decryptedChunks: Uint8Array[] = [];
               let totalBytes = 0;
 
@@ -189,20 +210,56 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               }
 
               if (
-                nextItem.preview!.sha256 &&
-                sha256Sync(fullBuffer) !== nextItem.preview!.sha256
+                targetItem.preview.sha256 &&
+                sha256Sync(fullBuffer) !== targetItem.preview.sha256
               ) {
                 return;
               }
 
               const blob = new Blob([fullBuffer], {
-                type: nextItem.preview!.mime,
+                type: targetItem.preview.mime,
               });
               const u = URL.createObjectURL(blob);
-              preloadedBlobsRef.current.set(nextItem.id, u);
-            } catch {}
-          })();
-        }
+              preloadedBlobsRef.current.set(targetItem.id, u);
+              return;
+            }
+
+            // 2. If target item is a photo, preload its decrypted thumbnail/preview
+            const targetMeta = getFileTypeMeta(targetItem.mime, targetItem.kind, targetItem.name);
+            if (targetMeta.category === "image" || targetItem.mime.startsWith("image/")) {
+              const cached = await idb.getCachedThumb(targetItem.id);
+              if (cached) {
+                const u8 = new Uint8Array(cached as any);
+                const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+                const blob = new Blob([cached as BlobPart], {
+                  type: isJpeg ? "image/jpeg" : "image/webp",
+                });
+                preloadedBlobsRef.current.set(targetItem.id, URL.createObjectURL(blob));
+                return;
+              }
+
+              const thumbKey = await deriveSubkey(masterKey, "thumb");
+              const thumbs = await api.getThumbs([targetItem.id]);
+              if (thumbs[targetItem.id]) {
+                const cipherBytes = hexToBytes(thumbs[targetItem.id]);
+                const decrypted = await decryptThumbnail(
+                  thumbKey,
+                  hexToBytes(targetItem.id),
+                  cipherBytes,
+                );
+                const isJpeg =
+                  decrypted.length >= 2 &&
+                  decrypted[0] === 0xff &&
+                  decrypted[1] === 0xd8;
+                const blob = new Blob([new Uint8Array(decrypted)], {
+                  type: isJpeg ? "image/jpeg" : "image/webp",
+                });
+                preloadedBlobsRef.current.set(targetItem.id, URL.createObjectURL(blob));
+                idb.setCachedThumb(targetItem.id, new Uint8Array(decrypted)).catch(() => {});
+              }
+            }
+          } catch {}
+        })();
       }
     };
 
@@ -228,7 +285,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         objectUrl = preloadedBlobsRef.current.get(item.id)!;
         setMediaUrl(objectUrl);
         setIsLoading(false);
-        triggerPreloadNext();
+        triggerPreloadNearby();
         return;
       }
 
@@ -241,6 +298,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           if (cachedThumb && active) {
             const u8 = new Uint8Array(cachedThumb as any);
             const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+            const parsed = parseExifFromBuffer(u8);
+            if (parsed) setExifData(parsed);
             const thumbBlob = new Blob([cachedThumb as BlobPart], {
               type: isJpeg ? "image/jpeg" : "image/webp",
             });
@@ -266,6 +325,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 decrypted.length >= 2 &&
                 decrypted[0] === 0xff &&
                 decrypted[1] === 0xd8;
+              const parsed = parseExifFromBuffer(new Uint8Array(decrypted));
+              if (parsed) setExifData(parsed);
               const thumbBlob = new Blob([new Uint8Array(decrypted)], {
                 type: isJpeg ? "image/jpeg" : "image/webp",
               });
@@ -281,7 +342,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         // If not viewing original image, display the instant high-quality preview immediately (same preview shown in grid!)
         if (!viewOriginalImage && thumbLoaded) {
           setIsLoading(false);
-          triggerPreloadNext();
+          triggerPreloadNearby();
           return;
         }
 
@@ -290,7 +351,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         // and clicking "Download original" will stream the bit-exact DNG file.
         if (isRawImage && thumbLoaded && (!item.preview?.chunks || item.preview.chunks.length === 0)) {
           setIsLoading(false);
-          triggerPreloadNext();
+          triggerPreloadNearby();
           return;
         }
       }
@@ -364,6 +425,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           }
         }
 
+        const parsed = parseExifFromBuffer(fullBuffer);
+        if (parsed) setExifData(parsed);
+
         const blob = new Blob([fullBuffer], { type: targetMime });
         // Only set mediaBlobRef if this is the original file, so Download original never downloads the preview
         mediaBlobRef.current = shouldLoadPreview ? null : blob;
@@ -372,7 +436,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         if (active) {
           setMediaUrl(objectUrl);
           setIsLoading(false);
-          triggerPreloadNext();
+          triggerPreloadNearby();
         }
       } catch (err: any) {
         console.error("Failed to load media:", err);
@@ -399,24 +463,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   useEffect(() => {
     setForcePlayOriginal(false);
     setViewOriginalImage(false);
+    setExifData(null);
   }, [item.id]);
-
-  // Keyboard navigation: Esc to close, Arrow keys for prev/next (only for non-video items)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const isVideoActive =
-        meta.category === "video" || item.preview?.kind === "video";
-      if (e.key === "Escape") {
-        onClose();
-      } else if (e.key === "ArrowRight" && !isVideoActive) {
-        onNext();
-      } else if (e.key === "ArrowLeft" && !isVideoActive) {
-        onPrev();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, onNext, onPrev, meta.category, item.preview?.kind]);
 
   // Download media file
   const handleDownload = useCallback(async () => {
@@ -446,6 +494,80 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       alert("Download failed");
     }
   }, [item, masterKey, mediaUrl, viewOriginalImage]);
+
+  // Full keyboard navigation & power shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const isVideoActive =
+        meta.category === "video" || item.preview?.kind === "video";
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (showInfo) {
+          setShowInfo(false);
+        } else {
+          onClose();
+        }
+      } else if (e.key === "ArrowRight" || e.key === "j" || e.key === "J") {
+        if (!isVideoActive || e.shiftKey) {
+          e.preventDefault();
+          onNext();
+        }
+      } else if (e.key === "ArrowLeft" || e.key === "k" || e.key === "K") {
+        if (!isVideoActive || e.shiftKey) {
+          e.preventDefault();
+          onPrev();
+        }
+      } else if (e.key === "i" || e.key === "I") {
+        e.preventDefault();
+        setShowInfo((prev) => !prev);
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        onToggleStar(item);
+      } else if (e.key === "d" || e.key === "D") {
+        e.preventDefault();
+        handleDownload();
+      } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
+        e.preventDefault();
+        const rating = parseInt(e.key, 10);
+        if (onRate) onRate(item, rating);
+        else onToggleStar(item);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        if (onRate) onRate(item, 0);
+        else onToggleStar(item);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (!isTrashView) {
+          e.preventDefault();
+          onTrash(item);
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [
+    onClose,
+    onNext,
+    onPrev,
+    onToggleStar,
+    onRate,
+    onTrash,
+    item,
+    meta.category,
+    showInfo,
+    handleDownload,
+    isTrashView,
+  ]);
 
   // Create preview for this video directly in the browser
   const handleConfirmAndStartPreview = useCallback(async () => {
@@ -1133,6 +1255,43 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   : "Unrated · Click any star to rate and star"}
               </p>
             </div>
+
+            {/* Camera & Lens Details (EXIF) */}
+            {exifData && (exifData.model || exifData.iso || exifData.fNumber) && (
+              <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/60">
+                  <Icon name="camera" size={14} className="text-amber-400" />
+                  <span>Camera & Settings</span>
+                </div>
+                {exifData.model && (
+                  <p className="text-sm font-medium text-white/95">
+                    {exifData.make &&
+                    !exifData.model.toLowerCase().includes(exifData.make.toLowerCase())
+                      ? `${exifData.make} ${exifData.model}`
+                      : exifData.model}
+                  </p>
+                )}
+                {exifData.lensModel && (
+                  <p className="text-xs text-white/60 font-mono">
+                    {exifData.lensModel}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-mono text-white/80">
+                  {exifData.fNumber && (
+                    <span className="bg-white/10 px-2 py-0.5 rounded">f/{exifData.fNumber}</span>
+                  )}
+                  {exifData.exposureTime && (
+                    <span className="bg-white/10 px-2 py-0.5 rounded">{exifData.exposureTime}</span>
+                  )}
+                  {exifData.iso && (
+                    <span className="bg-white/10 px-2 py-0.5 rounded">ISO {exifData.iso}</span>
+                  )}
+                  {exifData.focalLength && (
+                    <span className="bg-white/10 px-2 py-0.5 rounded">{exifData.focalLength}mm</span>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Information List */}
             <div className="space-y-3.5 text-xs">
