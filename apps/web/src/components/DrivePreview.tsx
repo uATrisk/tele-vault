@@ -718,33 +718,100 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     clampPan,
   ]);
 
-  // Prevent Safari trackpad pinch gesture from zooming the browser page
-  // and lock background scrolling while preview is open
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
   useEffect(() => {
-    const preventGesture = (e: Event) => {
-      e.preventDefault();
-    };
+    zoomRef.current = zoom;
+    panRef.current = pan;
+  }, [zoom, pan]);
 
-    window.addEventListener("gesturestart", preventGesture, { passive: false });
-    window.addEventListener("gesturechange", preventGesture, { passive: false });
-    window.addEventListener("gestureend", preventGesture, { passive: false });
-
+  // Lock background scrolling while preview is open
+  useEffect(() => {
     const originalOverflow = document.body.style.overflow;
     const originalTouchAction = document.body.style.touchAction;
     document.body.style.overflow = "hidden";
     document.body.style.touchAction = "none";
 
     return () => {
-      window.removeEventListener("gesturestart", preventGesture);
-      window.removeEventListener("gesturechange", preventGesture);
-      window.removeEventListener("gestureend", preventGesture);
       document.body.style.overflow = originalOverflow;
       document.body.style.touchAction = originalTouchAction;
     };
   }, []);
 
-  // Native non-passive wheel event listener to support macOS trackpad pinch-to-zoom
-  // and prevent browser viewport scaling across the entire preview dialog
+  // Safari WebKit trackpad pinch gesture handling (gesturestart, gesturechange, gestureend)
+  // Prevents Safari browser page zoom while enabling smooth two-finger pinch-to-zoom
+  const gestureStartZoomRef = useRef(1);
+  const gestureStartPanRef = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    const root = previewContainerRef.current;
+    if (!root || !isImg) return;
+
+    const handleGestureStart = (e: any) => {
+      e.preventDefault();
+      e.stopPropagation();
+      gestureStartZoomRef.current = zoomRef.current;
+      gestureStartPanRef.current = { ...panRef.current };
+    };
+
+    const handleGestureChange = (e: any) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const container = imageContainerRef.current;
+      const rect = container
+        ? container.getBoundingClientRect()
+        : root.getBoundingClientRect();
+      if (!rect) return;
+
+      const clientX =
+        typeof e.clientX === "number" ? e.clientX : rect.left + rect.width / 2;
+      const clientY =
+        typeof e.clientY === "number" ? e.clientY : rect.top + rect.height / 2;
+
+      const cursorOffset = {
+        x: clientX - rect.left - rect.width / 2,
+        y: clientY - rect.top - rect.height / 2,
+      };
+
+      const scale = typeof e.scale === "number" ? e.scale : 1;
+      const baseZoom = gestureStartZoomRef.current;
+      const nextZoom = clampZoom(baseZoom * scale, 0.5, 6);
+
+      setZoom(nextZoom);
+
+      if (nextZoom <= 1) {
+        setPan({ x: 0, y: 0 });
+      } else {
+        const basePan = gestureStartPanRef.current;
+        const newPan = calculatePointerCenteredPan(
+          basePan,
+          cursorOffset,
+          baseZoom,
+          nextZoom,
+        );
+        setPan(clampPan(newPan, nextZoom));
+      }
+    };
+
+    const handleGestureEnd = (e: any) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    window.addEventListener("gesturestart", handleGestureStart, { passive: false });
+    window.addEventListener("gesturechange", handleGestureChange, { passive: false });
+    window.addEventListener("gestureend", handleGestureEnd, { passive: false });
+
+    return () => {
+      window.removeEventListener("gesturestart", handleGestureStart);
+      window.removeEventListener("gesturechange", handleGestureChange);
+      window.removeEventListener("gestureend", handleGestureEnd);
+    };
+  }, [isImg, clampPan]);
+
+  // Native non-passive wheel event listener to support macOS trackpad pinch-to-zoom,
+  // two-finger scroll, Magic Mouse, and physical mouse wheel
   useEffect(() => {
     const root = previewContainerRef.current;
     if (!root || !isImg) return;
@@ -763,7 +830,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         y: e.clientY - rect.top - rect.height / 2,
       };
 
-      const factor = calculateZoomFactor(e.deltaY, e.ctrlKey);
+      const isPinch =
+        e.ctrlKey ||
+        e.metaKey ||
+        Boolean((e as any).webkitDirectionInvertedFromDevice);
+
+      const factor = calculateZoomFactor(e.deltaY, isPinch);
 
       setZoom((prevZoom) => {
         const nextZoom = clampZoom(prevZoom * factor, 0.5, 6);
@@ -787,8 +859,86 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     };
 
     root.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
       root.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("wheel", handleWheel);
+    };
+  }, [isImg, clampPan]);
+
+  // Multi-touch pinch-to-zoom support for touchscreens
+  useEffect(() => {
+    const root = previewContainerRef.current;
+    if (!root || !isImg) return;
+
+    let initialTouchDist = 0;
+    let initialTouchZoom = 1;
+    let initialTouchPan = { x: 0, y: 0 };
+    let touchMidpoint = { x: 0, y: 0 };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        initialTouchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        initialTouchZoom = zoomRef.current;
+        initialTouchPan = { ...panRef.current };
+        touchMidpoint = {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2,
+        };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && initialTouchDist > 0) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        const scale = dist / initialTouchDist;
+
+        const container = imageContainerRef.current;
+        const rect = container
+          ? container.getBoundingClientRect()
+          : root.getBoundingClientRect();
+
+        const cursorOffset = {
+          x: touchMidpoint.x - rect.left - rect.width / 2,
+          y: touchMidpoint.y - rect.top - rect.height / 2,
+        };
+
+        const nextZoom = clampZoom(initialTouchZoom * scale, 0.5, 6);
+        setZoom(nextZoom);
+
+        if (nextZoom <= 1) {
+          setPan({ x: 0, y: 0 });
+        } else {
+          const newPan = calculatePointerCenteredPan(
+            initialTouchPan,
+            cursorOffset,
+            initialTouchZoom,
+            nextZoom,
+          );
+          setPan(clampPan(newPan, nextZoom));
+        }
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        initialTouchDist = 0;
+      }
+    };
+
+    root.addEventListener("touchstart", handleTouchStart, { passive: false });
+    root.addEventListener("touchmove", handleTouchMove, { passive: false });
+    root.addEventListener("touchend", handleTouchEnd, { passive: false });
+    return () => {
+      root.removeEventListener("touchstart", handleTouchStart);
+      root.removeEventListener("touchmove", handleTouchMove);
+      root.removeEventListener("touchend", handleTouchEnd);
     };
   }, [isImg, clampPan]);
 

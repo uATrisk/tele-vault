@@ -25,6 +25,17 @@ describe("Image Zoom & Pan Utilities", () => {
     expect(calculateZoomFactor(100, false)).toBe(0.87);
   });
 
+  it("calculates smooth continuous two-finger scroll zoom factors", () => {
+    // Micro tick from trackpad two-finger scroll
+    const factorIn = calculateZoomFactor(-8, false);
+    expect(factorIn).toBeGreaterThan(1);
+    expect(factorIn).toBeCloseTo(Math.exp(8 * 0.005), 4);
+
+    const factorOut = calculateZoomFactor(8, false);
+    expect(factorOut).toBeLessThan(1);
+    expect(factorOut).toBeCloseTo(Math.exp(-8 * 0.005), 4);
+  });
+
   it("clamps zoom within bounds and cleanly snaps near 1.0", () => {
     expect(clampZoom(0.3)).toBe(0.5);
     expect(clampZoom(0.5)).toBe(0.5);

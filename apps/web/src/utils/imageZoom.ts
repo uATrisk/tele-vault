@@ -20,7 +20,10 @@ export const OVERSCROLL_MARGIN = 120;
 
 /**
  * Calculates zoom multiplier based on wheel or trackpad pinch event.
- * Trackpad pinches in Chrome emit ctrlKey=true with continuous deltaY.
+ * Handles:
+ * 1. Trackpad pinch gestures in Chrome/Edge/Firefox (ctrlKey=true, continuous deltaY).
+ * 2. Continuous two-finger scroll on trackpads / Magic Mouse (small deltaY without modifier).
+ * 3. Stepped physical mouse wheel notches (discrete deltaY >= 50).
  */
 export function calculateZoomFactor(
   deltaY: number,
@@ -29,6 +32,13 @@ export function calculateZoomFactor(
   if (isTrackpadPinch) {
     return Math.exp(-deltaY * 0.015);
   }
+
+  // Continuous two-finger swipe or smooth touch-surface mouse scroll
+  if (Math.abs(deltaY) < 50) {
+    return Math.exp(-deltaY * 0.005);
+  }
+
+  // Stepped physical mouse wheel notch (standard clicky mouse wheel sends ~100 deltaY)
   return deltaY < 0 ? 1.15 : 0.87;
 }
 
