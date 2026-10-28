@@ -26,7 +26,9 @@ describe("Image Zoom & Pan Utilities", () => {
   });
 
   it("clamps zoom within bounds and cleanly snaps near 1.0", () => {
-    expect(clampZoom(0.5)).toBe(1);
+    expect(clampZoom(0.3)).toBe(0.5);
+    expect(clampZoom(0.5)).toBe(0.5);
+    expect(clampZoom(0.75)).toBe(0.75);
     expect(clampZoom(1.02)).toBe(1);
     expect(clampZoom(0.98)).toBe(1);
     expect(clampZoom(2.555)).toBe(2.56);

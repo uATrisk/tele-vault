@@ -718,18 +718,46 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     clampPan,
   ]);
 
-  // Native non-passive wheel event listener to support macOS trackpad pinch-to-zoom
-  // and prevent browser viewport scaling
+  // Prevent Safari trackpad pinch gesture from zooming the browser page
+  // and lock background scrolling while preview is open
   useEffect(() => {
-    const container = imageContainerRef.current;
-    if (!container || !isImg) return;
+    const preventGesture = (e: Event) => {
+      e.preventDefault();
+    };
+
+    window.addEventListener("gesturestart", preventGesture, { passive: false });
+    window.addEventListener("gesturechange", preventGesture, { passive: false });
+    window.addEventListener("gestureend", preventGesture, { passive: false });
+
+    const originalOverflow = document.body.style.overflow;
+    const originalTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "none";
+
+    return () => {
+      window.removeEventListener("gesturestart", preventGesture);
+      window.removeEventListener("gesturechange", preventGesture);
+      window.removeEventListener("gestureend", preventGesture);
+      document.body.style.overflow = originalOverflow;
+      document.body.style.touchAction = originalTouchAction;
+    };
+  }, []);
+
+  // Native non-passive wheel event listener to support macOS trackpad pinch-to-zoom
+  // and prevent browser viewport scaling across the entire preview dialog
+  useEffect(() => {
+    const root = previewContainerRef.current;
+    if (!root || !isImg) return;
 
     const handleWheel = (e: WheelEvent) => {
       // Must preventDefault to block browser pinch-to-zoom and browser page gestures
       e.preventDefault();
       e.stopPropagation();
 
-      const rect = container.getBoundingClientRect();
+      const container = imageContainerRef.current;
+      const rect = container
+        ? container.getBoundingClientRect()
+        : root.getBoundingClientRect();
       const cursorOffset = {
         x: e.clientX - rect.left - rect.width / 2,
         y: e.clientY - rect.top - rect.height / 2,
@@ -738,10 +766,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       const factor = calculateZoomFactor(e.deltaY, e.ctrlKey);
 
       setZoom((prevZoom) => {
-        const nextZoom = clampZoom(prevZoom * factor);
-        if (nextZoom === 1) {
+        const nextZoom = clampZoom(prevZoom * factor, 0.5, 6);
+        if (nextZoom <= 1) {
           setPan({ x: 0, y: 0 });
-          return 1;
+          return nextZoom;
         }
 
         setPan((prevPan) => {
@@ -758,9 +786,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       });
     };
 
-    container.addEventListener("wheel", handleWheel, { passive: false });
+    root.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
-      container.removeEventListener("wheel", handleWheel);
+      root.removeEventListener("wheel", handleWheel);
     };
   }, [isImg, clampPan]);
 
@@ -798,7 +826,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const handleImageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
-    if (zoom > 1.05) {
+    if (Math.abs(zoom - 1) > 0.05) {
       setZoom(1);
       setPan({ x: 0, y: 0 });
     } else {
@@ -843,18 +871,27 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   );
 
   const content = (
-    <motion.div
+    <div
       ref={previewContainerRef}
       role="dialog"
       aria-modal="true"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-      className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-white select-none w-screen h-screen overflow-hidden"
+      aria-label={`Preview: ${item.name}`}
+      tabIndex={0}
+      className="fixed inset-0 z-[99999] flex flex-col bg-[#0a0a0a] text-white select-none w-screen h-screen overflow-hidden"
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: "100vw",
+        height: "100vh",
+        backgroundColor: "#0a0a0a",
+        zIndex: 99999,
+      }}
     >
       {/* Top Bar */}
-      <div className="flex items-center justify-between h-16 px-4 bg-black/40 backdrop-blur-md border-b border-white/10 shrink-0">
+      <div className="flex items-center justify-between h-16 px-4 bg-neutral-950 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-3 overflow-hidden">
           <IconButton
             variant="dark"
@@ -1415,13 +1452,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             <IconButton
               size="sm"
               aria-label="Zoom out (-)"
-              disabled={zoom <= 1}
+              disabled={zoom <= 0.5}
               onClick={() => {
                 setZoom((z) => {
-                  const next = Math.max(1, parseFloat((z - 0.25).toFixed(2)));
-                  if (next <= 1.02) {
+                  const next = Math.max(0.5, parseFloat((z - 0.25).toFixed(2)));
+                  if (Math.abs(next - 1) < 0.03) {
                     setPan({ x: 0, y: 0 });
                     return 1;
+                  }
+                  if (next < 1) {
+                    setPan({ x: 0, y: 0 });
                   }
                   return next;
                 });
@@ -1445,12 +1485,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               size="sm"
               aria-label="Zoom in (+)"
               disabled={zoom >= 6}
-              onClick={() => setZoom((z) => Math.min(6, parseFloat((z + 0.25).toFixed(2))))}
+              onClick={() =>
+                setZoom((z) => {
+                  const next = Math.min(6, parseFloat((z + 0.25).toFixed(2)));
+                  if (Math.abs(next - 1) < 0.03) {
+                    setPan({ x: 0, y: 0 });
+                    return 1;
+                  }
+                  return next;
+                })
+              }
               className="text-white disabled:opacity-30 hover:bg-white/10"
             >
               <Icon name="zoom_in" size={17} />
             </IconButton>
-            {zoom > 1 && (
+            {zoom !== 1 && (
               <button
                 type="button"
                 onClick={() => {
@@ -1679,7 +1728,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           </div>
         </aside>
       )}
-    </motion.div>
+    </div>
   );
 
   return typeof document !== "undefined" ? createPortal(content, document.body) : content;

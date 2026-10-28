@@ -14,7 +14,7 @@ export interface Coordinates {
   y: number;
 }
 
-export const MIN_ZOOM = 1;
+export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 6;
 export const OVERSCROLL_MARGIN = 120;
 

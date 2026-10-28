@@ -170,17 +170,25 @@ test.describe("TeleVault End-to-End User Journey", () => {
     await expect(page.locator('[role="dialog"]')).toBeVisible({
       timeout: 15000,
     });
+    // Wait for media decryption to settle
+    await expect(page.locator("text=/decrypting/i")).not.toBeVisible({ timeout: 15000 }).catch(() => {});
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "07_lightbox_verified.png"),
     });
 
     // Toggle favorite
-    const favBtn = page.locator('button[aria-label="Star"]').first();
+    const favBtn = page
+      .locator(
+        '[role="dialog"] button[aria-label*="starred" i], [role="dialog"] button[aria-label*="star" i]',
+      )
+      .first();
     await favBtn.click();
 
     // Trigger download & verify payload bytes
     const downloadPromise = page.waitForEvent("download");
-    const downloadBtn = page.locator('button[aria-label="Download"]').first();
+    const downloadBtn = page
+      .locator('[role="dialog"] [data-testid="download-original-btn"]')
+      .first();
     await downloadBtn.click();
     const download = await downloadPromise;
 
@@ -225,7 +233,7 @@ test.describe("TeleVault End-to-End User Journey", () => {
 
     // 3. Attempt incorrect passphrase
     await page.fill(
-      'input[placeholder="Enter your passphrase"]',
+      'input[placeholder*="passphrase" i]',
       "wrong-passphrase-attempt",
     );
     await page.click('button[type="submit"]');
@@ -234,7 +242,7 @@ test.describe("TeleVault End-to-End User Journey", () => {
     });
 
     // 4. Unlock with correct passphrase
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder*="passphrase" i]', PASSPHRASE);
     await page.click('button[type="submit"]');
     await expect(page.locator("text=vacation-photo.jpg").first()).toBeVisible({
       timeout: 15000,
