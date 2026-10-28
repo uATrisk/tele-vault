@@ -30,6 +30,7 @@ import {
   computeDeleteTargetStats,
 } from "./utils/folderTree";
 import { getFileTypeMeta } from "./utils/fileType";
+import { matchItemSearch } from "./utils/searchFilter";
 
 const LoginScreen = React.lazy(() =>
   import("./components/LoginScreen").then((m) => ({ default: m.LoginScreen })),
@@ -547,10 +548,9 @@ export const App: React.FC = () => {
       }
     }
 
-    // Filter by Search Query
+    // Filter by Search Query (with power search token support: is:starred, ext:pdf, rating:5, size:>10mb)
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter((i) => i.name.toLowerCase().includes(q));
+      result = result.filter((i) => matchItemSearch(i, searchQuery));
     }
 
     // Filter by Category Chip
@@ -1176,9 +1176,12 @@ export const App: React.FC = () => {
     }
 
     const previousItems = items;
+    const nowIso = new Date().toISOString();
     // Optimistic UI update: mark as trashed immediately
     setItems((prev) =>
-      prev.map((i) => (idsToTrash.has(i.id) ? { ...i, trashed: true } : i)),
+      prev.map((i) =>
+        idsToTrash.has(i.id) ? { ...i, trashed: true, trashedAt: nowIso } : i,
+      ),
     );
     setSelectedIds(new Set());
     uploadManager.setExistingHashes(
@@ -1210,7 +1213,7 @@ export const App: React.FC = () => {
       for (const item of itemsToUpdate) {
         const currentRev = itemRevs[item.id] || 1;
         const nextRev = currentRev + 1;
-        const updated: ItemManifest = { ...item, trashed: true };
+        const updated: ItemManifest = { ...item, trashed: true, trashedAt: nowIso };
 
         const cipher = await encryptManifest(
           manifestKey,
@@ -1254,13 +1257,17 @@ export const App: React.FC = () => {
     const previousItems = items;
     // Optimistic restore
     setItems((prev) =>
-      prev.map((i) => (idsToRestore.has(i.id) ? { ...i, trashed: false } : i)),
+      prev.map((i) =>
+        idsToRestore.has(i.id) ? { ...i, trashed: false, trashedAt: null } : i,
+      ),
     );
     setSelectedIds(new Set());
     uploadManager.setExistingHashes(
       new Set(
         items
-          .map((i) => (idsToRestore.has(i.id) ? { ...i, trashed: false } : i))
+          .map((i) =>
+            idsToRestore.has(i.id) ? { ...i, trashed: false, trashedAt: null } : i,
+          )
           .filter((i) => !i.trashed)
           .map((i) => i.sha256)
           .filter(Boolean),
@@ -1283,7 +1290,11 @@ export const App: React.FC = () => {
       for (const item of itemsToUpdate) {
         const currentRev = itemRevs[item.id] || 1;
         const nextRev = currentRev + 1;
-        const updated: ItemManifest = { ...item, trashed: false };
+        const updated: ItemManifest = {
+          ...item,
+          trashed: false,
+          trashedAt: null,
+        };
 
         const cipher = await encryptManifest(
           manifestKey,

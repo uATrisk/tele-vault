@@ -613,6 +613,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       item={file}
                       thumbKey={thumbKey}
                       isSelected={selectedIds.has(file.id)}
+                      selectedItemIds={Array.from(selectedIds)}
                       onSelect={(e) => onToggleSelect(file.id, e)}
                       onOpen={() => onOpenFile(file)}
                       onDownload={() => onDownloadItem(file)}
@@ -669,6 +670,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               isTrashView={currentRoute === "trash"}
               onRestoreItem={(item) => onRestoreItems([item])}
               onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
+              onDropMove={onDropMoveToFolder}
               sortField={sortField}
               sortOrder={sortOrder}
               onSortChange={handleSortChange}

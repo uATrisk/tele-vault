@@ -201,6 +201,17 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                 </span>
               </div>
 
+              {activeItem.trashed && (
+                <div className="flex justify-between py-1.5 border-b border-divider/30 text-amber-600 dark:text-amber-400">
+                  <span>Status</span>
+                  <span className="font-medium">
+                    {activeItem.trashedAt
+                      ? `In Trash (since ${formatDriveDate(activeItem.trashedAt)})`
+                      : "In Trash"}
+                  </span>
+                </div>
+              )}
+
               {activeItem.width && activeItem.height && (
                 <div className="flex justify-between py-1.5 border-b border-divider/30">
                   <span className="text-text-secondary">Dimensions</span>

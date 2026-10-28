@@ -66,6 +66,7 @@ export interface ItemManifest {
   starred?: boolean;
   rating?: number; // 1-5 star rating
   trashed: boolean;
+  trashedAt?: string | null; // ISO 8601
   albumIds: string[];
   thumbHash?: string | null;
   preview?: PreviewInfo | null;

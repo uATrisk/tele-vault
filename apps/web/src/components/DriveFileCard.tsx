@@ -24,6 +24,7 @@ interface DriveFileCardProps {
   onRate?: (rating: number) => void;
   onOpenDetails: () => void;
   isTrashView?: boolean;
+  selectedItemIds?: string[];
   onRestore?: () => void;
   onDeleteForever?: () => void;
 }
@@ -32,6 +33,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   item,
   thumbKey,
   isSelected,
+  selectedItemIds,
   onSelect,
   onOpen,
   onDownload,
@@ -152,10 +154,15 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       data-filename={item.name}
       draggable
       onDragStart={(e) => {
+        const ids =
+          isSelected && selectedItemIds && selectedItemIds.length > 0
+            ? selectedItemIds
+            : [item.id];
         e.dataTransfer.setData(
           "application/json",
-          JSON.stringify({ itemIds: [item.id] }),
+          JSON.stringify({ itemIds: ids }),
         );
+        e.dataTransfer.effectAllowed = "move";
       }}
       onClick={handleClick}
       onDoubleClick={onOpen}

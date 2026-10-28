@@ -16,11 +16,11 @@ class ThumbnailQueue {
   private cache = new Map<string, string>(); // id -> objectURL
   private blurCache = new Map<string, string>(); // id -> dataURL (ThumbHash)
   private cacheKeys: string[] = []; // LRU tracking
-  private maxCacheSize = 300;
+  private maxCacheSize = 500;
 
   private queue: QueueItem[] = [];
   private activeCount = 0;
-  private maxConcurrent = 4;
+  private maxConcurrent = 6;
   private inProgress = new Set<string>();
   private listeners = new Map<string, Set<ThumbnailListener>>();
 
@@ -62,6 +62,12 @@ class ThumbnailQueue {
     priority = 0,
   ): () => void {
     if (this.cache.has(id)) {
+      // Touch LRU entry: move to end
+      const idx = this.cacheKeys.indexOf(id);
+      if (idx !== -1) {
+        this.cacheKeys.splice(idx, 1);
+        this.cacheKeys.push(id);
+      }
       onReady(this.cache.get(id)!);
       return () => {};
     }
@@ -159,7 +165,14 @@ class ThumbnailQueue {
   }
 
   private setCache(id: string, url: string) {
-    if (this.cache.has(id)) return;
+    if (this.cache.has(id)) {
+      const idx = this.cacheKeys.indexOf(id);
+      if (idx !== -1) {
+        this.cacheKeys.splice(idx, 1);
+        this.cacheKeys.push(id);
+      }
+      return;
+    }
 
     if (this.cacheKeys.length >= this.maxCacheSize) {
       const oldestId = this.cacheKeys.shift();
@@ -173,6 +186,36 @@ class ThumbnailQueue {
 
     this.cacheKeys.push(id);
     this.cache.set(id, url);
+  }
+
+  /**
+   * Check if thumbnail is cached
+   */
+  public hasCache(id: string): boolean {
+    return this.cache.has(id);
+  }
+
+  /**
+   * Return number of cached items
+   */
+  public getCacheSize(): number {
+    return this.cache.size;
+  }
+
+  /**
+   * Update max cache size
+   */
+  public setMaxCacheSize(size: number) {
+    this.maxCacheSize = Math.max(1, size);
+    while (this.cacheKeys.length > this.maxCacheSize) {
+      const oldestId = this.cacheKeys.shift();
+      if (oldestId && this.cache.has(oldestId)) {
+        const oldUrl = this.cache.get(oldestId)!;
+        URL.revokeObjectURL(oldUrl);
+        this.cache.delete(oldestId);
+        this.blurCache.delete(oldestId);
+      }
+    }
   }
 
   /**

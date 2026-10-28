@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ItemManifest } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { Checkbox } from "./ui/Checkbox";
@@ -27,6 +27,7 @@ interface DriveListViewProps {
   isTrashView?: boolean;
   onRestoreItem?: (item: ItemManifest) => void;
   onDeleteForeverItem?: (item: ItemManifest) => void;
+  onDropMove?: (targetFolderId: string, droppedItemIds: string[]) => void;
   sortField: SortField;
   sortOrder: SortOrder;
   onSortChange: (field: SortField) => void;
@@ -49,10 +50,12 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
   isTrashView,
   onRestoreItem,
   onDeleteForeverItem,
+  onDropMove,
   sortField,
   sortOrder,
   onSortChange,
 }) => {
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const allSelected =
     items.length > 0 && items.every((i) => selectedIds.has(i.id));
 
@@ -96,7 +99,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
               onClick={() => onSortChange("modified")}
             >
               <div className="flex items-center gap-1">
-                <span>Last modified</span>
+                <span>{isTrashView ? "Trashed date" : "Last modified"}</span>
                 {renderSortIndicator("modified")}
               </div>
             </th>
@@ -212,10 +215,47 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                   }
                 }}
                 onDoubleClick={() => onOpenItem(item)}
+                draggable={!isTrashView && item.kind !== "folder"}
+                onDragStart={(e) => {
+                  const ids = isSelected ? Array.from(selectedIds) : [item.id];
+                  e.dataTransfer.setData(
+                    "application/json",
+                    JSON.stringify({ itemIds: ids }),
+                  );
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDragOver={(e) => {
+                  if (item.kind === "folder" && !isTrashView) {
+                    e.preventDefault();
+                    setDragOverFolderId(item.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverFolderId === item.id) {
+                    setDragOverFolderId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (item.kind === "folder" && !isTrashView) {
+                    e.preventDefault();
+                    setDragOverFolderId(null);
+                    const data = e.dataTransfer.getData("application/json");
+                    if (data) {
+                      try {
+                        const parsed = JSON.parse(data);
+                        if (Array.isArray(parsed.itemIds)) {
+                          onDropMove?.(item.id, parsed.itemIds);
+                        }
+                      } catch {}
+                    }
+                  }
+                }}
                 className={`group h-12 cursor-pointer transition-colors ${
-                  isSelected
-                    ? "bg-selected text-text-on-selected"
-                    : "hover:bg-hover text-text-primary"
+                  dragOverFolderId === item.id
+                    ? "bg-accent/15 ring-2 ring-inset ring-accent"
+                    : isSelected
+                      ? "bg-selected text-text-on-selected"
+                      : "hover:bg-hover text-text-primary"
                 }`}
               >
                 {/* Checkbox column */}
@@ -273,9 +313,14 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                   </div>
                 </td>
 
-                {/* Last modified column */}
+                {/* Last modified / Trashed column */}
                 <td className="px-4 py-2 text-text-secondary text-xs hidden sm:table-cell">
-                  {formatRecordedAndUploadedDates(item) || (item.uploadedAt ? formatDriveDate(item.uploadedAt) : "—")}
+                  {isTrashView
+                    ? item.trashedAt
+                      ? `Trashed ${formatDriveDate(item.trashedAt)}`
+                      : "In Trash"
+                    : formatRecordedAndUploadedDates(item) ||
+                      (item.uploadedAt ? formatDriveDate(item.uploadedAt) : "—")}
                 </td>
 
                 {/* File size column */}
