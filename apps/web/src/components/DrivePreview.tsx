@@ -382,9 +382,47 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
 
         // For RAW camera images (.dng, .raw, etc.), browsers cannot decode raw sensor streams in <img>.
-        // If user requested "Original" on a RAW file, keep the high-quality preview JPEG displayed in <img>,
-        // and clicking "Download original" will stream the bit-exact DNG file.
-        if (isRawImage && thumbLoaded && (!item.preview?.chunks || item.preview.chunks.length === 0)) {
+        // We ALWAYS keep the rendered preview JPEG visible on screen in <img>.
+        // NEVER attempt to pass raw sensor data (DNG/CR2/NEF/ARW) to an <img> element!
+        if (isRawImage) {
+          if (item.preview?.chunks && item.preview.chunks.length > 0) {
+            try {
+              const fileKey = await deriveSubkey(
+                masterKey,
+                `file/${item.id}/preview`,
+              );
+              const fileIdBytes = hexToBytes(item.id);
+              const decryptedChunks: Uint8Array[] = [];
+              let totalBytes = 0;
+              for (let idx = 0; idx < item.preview.chunks.length; idx++) {
+                if (!active) return;
+                const c = item.preview.chunks[idx];
+                const cipherBytes = await api.downloadChunk(c.fileId);
+                const plainBytes = await decryptChunk(
+                  fileKey,
+                  fileIdBytes,
+                  idx,
+                  item.preview.chunks.length,
+                  cipherBytes,
+                );
+                decryptedChunks.push(plainBytes);
+                totalBytes += plainBytes.byteLength;
+              }
+              if (!active) return;
+              const fullBuffer = new Uint8Array(totalBytes);
+              let offset = 0;
+              for (const chunk of decryptedChunks) {
+                fullBuffer.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+              const blob = new Blob([fullBuffer], {
+                type: item.preview.mime || "image/jpeg",
+              });
+              mediaBlobRef.current = blob;
+              objectUrl = URL.createObjectURL(blob);
+              setMediaUrl(objectUrl);
+            } catch {}
+          }
           setIsLoading(false);
           triggerPreloadNearby();
           return;
@@ -512,6 +550,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setPan({ x: 0, y: 0 });
   }, [item.id]);
 
+  useEffect(() => {
+    if (zoom > 1.2 && !viewOriginalImage && isImg && !isRawImage && item.size <= 30 * 1024 * 1024) {
+      setViewOriginalImage(true);
+    }
+  }, [zoom, viewOriginalImage, isImg, isRawImage, item.size]);
+
   // Download media file
   const handleDownload = useCallback(async () => {
     if (isDownloading) return;
@@ -526,7 +570,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         item.name,
       );
       // For RAW images, ensure we download the original DNG file, not a preview JPEG
-      if (isRawImage && !viewOriginalImage) {
+      if (isRawImage) {
         existingBlob = null;
       } else if (!existingBlob && mediaUrl && (!item.preview || viewOriginalImage)) {
         try {
