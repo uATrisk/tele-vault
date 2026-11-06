@@ -25,6 +25,8 @@ interface DriveBreadcrumbRowProps {
   onDownloadFolder?: () => void;
   onRenameFolder?: () => void;
   onTrashFolder?: () => void;
+  onCleanDuplicatesFolder?: () => void;
+  viewDuplicatesCount?: number;
 }
 
 export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
@@ -45,6 +47,8 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
   onDownloadFolder,
   onRenameFolder,
   onTrashFolder,
+  onCleanDuplicatesFolder,
+  viewDuplicatesCount = 0,
 }) => {
   const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLButtonElement>(null);
@@ -70,6 +74,15 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
             dividerAbove: true,
             onClick: onDownloadFolder,
           },
+          ...(onCleanDuplicatesFolder && viewDuplicatesCount > 0
+            ? [
+                {
+                  label: `Clean duplicates (${viewDuplicatesCount})`,
+                  icon: "copy" as const,
+                  onClick: onCleanDuplicatesFolder,
+                },
+              ]
+            : []),
           {
             label: "Rename",
             icon: "edit" as const,

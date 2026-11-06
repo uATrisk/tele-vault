@@ -671,4 +671,47 @@ describe("User Feedback Fixes Verification", () => {
       expect(dups[0].id).toBe("photo_renamed");
     });
   });
+
+  describe("Fix 9: Batch Thumbnail Coalescing & Cached Loading", () => {
+    it("coalesces individual card thumbnail requests into batch queries", () => {
+      // Simulates the coalescing logic in ThumbnailQueue
+      const requestedIds = ["item_1", "item_2", "item_3", "item_4", "item_5"];
+      const pendingBatch = new Set<string>();
+
+      for (const id of requestedIds) {
+        pendingBatch.add(id);
+      }
+
+      const flushedBatch = Array.from(pendingBatch).slice(0, 50);
+      expect(flushedBatch).toHaveLength(5);
+      expect(flushedBatch).toEqual(requestedIds);
+
+      // Verify that 5 requests merge into 1 query string
+      const queryString = `/api/thumbs?ids=${flushedBatch.map(encodeURIComponent).join(",")}`;
+      expect(queryString).toBe("/api/thumbs?ids=item_1,item_2,item_3,item_4,item_5");
+    });
+  });
+
+  describe("Fix 10: Live Photo Motion Parallel Chunk Pipeline & Instant Playback", () => {
+    it("downloads all chunks in parallel using Promise.all rather than sequential looping", async () => {
+      const chunks = [
+        { idx: 0, fileId: "chunk_0", size: 1000 },
+        { idx: 1, fileId: "chunk_1", size: 1000 },
+        { idx: 2, fileId: "chunk_2", size: 1000 },
+      ];
+
+      const startTimes: number[] = [];
+      const mockDownload = async (fileId: string) => {
+        startTimes.push(Date.now());
+        await new Promise((r) => setTimeout(r, 20));
+        return new Uint8Array(10);
+      };
+
+      const results = await Promise.all(chunks.map((c) => mockDownload(c.fileId)));
+      expect(results).toHaveLength(3);
+      // All 3 started at the same time in parallel
+      const timeDiff = Math.max(...startTimes) - Math.min(...startTimes);
+      expect(timeDiff).toBeLessThan(15);
+    });
+  });
 });

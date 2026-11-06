@@ -605,23 +605,22 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         : `file/${companionItem.id}`;
       const fileKey = await deriveSubkey(masterKey, subkeyLabel);
       const fileIdBytes = hexToBytes(companionItem.id);
-      const decryptedChunks: Uint8Array[] = [];
-      let totalBytes = 0;
 
-      for (let idx = 0; idx < totalChunks; idx++) {
-        const c = chunksToLoad[idx];
-        const cipherBytes = await api.downloadChunk(c.fileId);
-        const plainBytes = await decryptChunk(
-          fileKey,
-          fileIdBytes,
-          idx,
-          totalChunks,
-          cipherBytes,
-        );
-        decryptedChunks.push(plainBytes);
-        totalBytes += plainBytes.byteLength;
-      }
+      // Fast parallel download across all companion chunks
+      const decryptedChunks = await Promise.all(
+        chunksToLoad.map(async (c, idx) => {
+          const cipherBytes = await api.downloadChunk(c.fileId);
+          return await decryptChunk(
+            fileKey,
+            fileIdBytes,
+            idx,
+            totalChunks,
+            cipherBytes,
+          );
+        }),
+      );
 
+      const totalBytes = decryptedChunks.reduce((acc, c) => acc + c.byteLength, 0);
       const fullBuffer = new Uint8Array(totalBytes);
       let offset = 0;
       for (const chunk of decryptedChunks) {
@@ -644,6 +643,115 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       setIsLoadingLiveMotion(false);
     }
   }, [companionItem, masterKey]);
+
+  // Silent background pre-fetch for companion Live Photo video for instant 0ms playback
+  useEffect(() => {
+    if (!companionItem || !isVideoItem(companionItem) || !masterKey) return;
+    if (preloadedBlobsRef.current.has(companionItem.id)) {
+      setLiveMotionUrl(preloadedBlobsRef.current.get(companionItem.id)!);
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const shouldLoadPreview = Boolean(
+          companionItem.preview &&
+            companionItem.preview.chunks &&
+            companionItem.preview.chunks.length > 0,
+        );
+        const chunksToLoad = shouldLoadPreview
+          ? companionItem.preview!.chunks
+          : companionItem.chunks;
+        const totalChunks = chunksToLoad.length;
+        const subkeyLabel = shouldLoadPreview
+          ? `file/${companionItem.id}/preview`
+          : `file/${companionItem.id}`;
+        const fileKey = await deriveSubkey(masterKey, subkeyLabel);
+        const fileIdBytes = hexToBytes(companionItem.id);
+
+        const decryptedChunks = await Promise.all(
+          chunksToLoad.map(async (c, idx) => {
+            const cipherBytes = await api.downloadChunk(c.fileId);
+            return await decryptChunk(
+              fileKey,
+              fileIdBytes,
+              idx,
+              totalChunks,
+              cipherBytes,
+            );
+          }),
+        );
+
+        if (!active) return;
+        const totalBytes = decryptedChunks.reduce((acc, c) => acc + c.byteLength, 0);
+        const fullBuffer = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of decryptedChunks) {
+          fullBuffer.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+
+        const isChromium =
+          typeof navigator !== "undefined" &&
+          /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
+        const mime = isChromium ? "video/mp4" : "video/quicktime";
+        const blob = new Blob([fullBuffer], { type: mime });
+        const objUrl = URL.createObjectURL(blob);
+        preloadedBlobsRef.current.set(companionItem.id, objUrl);
+        if (active) {
+          setLiveMotionUrl(objUrl);
+        }
+      } catch {
+        // Silently handled, will retry on click
+      }
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [companionItem, masterKey]);
+
+  // Download Live Photo pair (photo + companion MOV) bundled in a zip
+  const handleDownloadLiveBundle = useCallback(async () => {
+    if (!companionItem || isDownloading) return;
+    try {
+      if (!masterKey) return;
+      setIsDownloading(true);
+      setDownloadProgress("Bundling Live Photo...");
+
+      const { exportItemsAsZip } = await import("../utils/zipExport");
+      const dot = item.name.lastIndexOf(".");
+      const baseName = dot > 0 ? item.name.slice(0, dot) : item.name;
+      const cleanBase = baseName.replace(/\s*\(\d+\)$/, "").replace(/\s*-\s*copy$/i, "").trim();
+      const suggestedFilename = `${cleanBase}_LivePhoto.zip`;
+
+      const res = await exportItemsAsZip({
+        targets: [item, companionItem],
+        allItems: allItems || [item, companionItem],
+        masterKey,
+        suggestedFilename,
+        onProgress: (p) => {
+          setDownloadProgress(`Zipping ${p.current}/${p.total}`);
+        },
+      });
+
+      if (res instanceof Blob) {
+        const url = URL.createObjectURL(res);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = suggestedFilename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (err: any) {
+      alert("Live Photo bundle download failed: " + (err?.message || "Unknown error"));
+    } finally {
+      setIsDownloading(false);
+      setDownloadProgress(null);
+    }
+  }, [item, companionItem, allItems, masterKey, isDownloading]);
 
   useEffect(() => {
     if (zoom > 1.2 && !viewOriginalImage && isImg && !isRawImage && item.size <= 30 * 1024 * 1024) {
@@ -823,6 +931,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         e.preventDefault();
         setZoom((prev) => (prev > 1.05 ? 1 : 2.5));
         setPan({ x: 0, y: 0 });
+      } else if (
+        e.key === "l" ||
+        e.key === "L" ||
+        (e.key === " " && companionItem && isVideoItem(companionItem) && !isVideoActive)
+      ) {
+        e.preventDefault();
+        if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
+        else playLiveMotion();
       } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
         e.preventDefault();
         const rating = parseInt(e.key, 10);
@@ -1362,6 +1478,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     ({formatBytes(item.size)})
                   </span>
                 )}
+            </Button>
+          )}
+
+          {companionItem && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label="Download Live Photo Bundle"
+              onClick={handleDownloadLiveBundle}
+              disabled={isDownloading}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white/10 hover:bg-white/20 text-white border-white/20 shadow-md shrink-0 font-medium cursor-pointer"
+              title="Download photo and motion video together as ZIP"
+            >
+              <Icon name="archive" size={14} />
+              <span>Download Live Pair (ZIP)</span>
             </Button>
           )}
 

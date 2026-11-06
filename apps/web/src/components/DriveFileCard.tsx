@@ -78,10 +78,6 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
 
     const cancel = thumbnailQueue.request(
       item.id,
-      async () => {
-        const thumbs = await api.getThumbs([item.id]);
-        return thumbs[item.id] ? hexToBytes(thumbs[item.id]) : null;
-      },
       thumbKey,
       (url) => setThumbUrl(url),
     );

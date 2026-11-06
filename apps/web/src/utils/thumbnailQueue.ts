@@ -1,5 +1,7 @@
 import { decryptThumbnail, hexToBytes } from "@televault/crypto";
 import { thumbHashToDataURL } from "thumbhash";
+import { api } from "../api";
+import { idb } from "../db";
 
 type ThumbnailListener = (url: string) => void;
 
@@ -23,6 +25,11 @@ class ThumbnailQueue {
   private maxConcurrent = 6;
   private inProgress = new Set<string>();
   private listeners = new Map<string, Set<ThumbnailListener>>();
+
+  // Coalescing batch queue for high-performance multi-thumbnail loading
+  private pendingBatchIds = new Set<string>();
+  private batchKeys = new Map<string, CryptoKey>();
+  private batchTimer: any = null;
 
   /**
    * Get instant blur placeholder from ThumbHash if available (synchronous)
@@ -52,15 +59,19 @@ class ThumbnailQueue {
 
   /**
    * Request full thumbnail decryption. Returns unsubscribe function.
-   * If already cached, listener is called immediately.
+   * Supports both batched network fetching and direct byte/fetcher passing.
+   * If already cached (memory or IndexedDB), listener is resolved rapidly.
    */
   public request(
     id: string,
-    bytesOrFetcher: Uint8Array | ThumbnailFetcher,
-    thumbKey: CryptoKey,
-    onReady: ThumbnailListener,
-    priority = 0,
+    keyOrBytes: CryptoKey | Uint8Array | ThumbnailFetcher,
+    keyOrListener?: CryptoKey | ThumbnailListener,
+    listenerOrPriority?: ThumbnailListener | number,
+    maybePriority = 0,
   ): () => void {
+    // Determine calling convention
+    const isBatchedCall = typeof keyOrListener === "function";
+
     if (this.cache.has(id)) {
       // Touch LRU entry: move to end
       const idx = this.cacheKeys.indexOf(id);
@@ -68,9 +79,55 @@ class ThumbnailQueue {
         this.cacheKeys.splice(idx, 1);
         this.cacheKeys.push(id);
       }
-      onReady(this.cache.get(id)!);
+      const cb = isBatchedCall
+        ? (keyOrListener as ThumbnailListener)
+        : (listenerOrPriority as ThumbnailListener);
+      if (cb) cb(this.cache.get(id)!);
       return () => {};
     }
+
+    if (isBatchedCall) {
+      // Called as: request(id, thumbKey, onReady, priority)
+      const thumbKey = keyOrBytes as CryptoKey;
+      const onReady = keyOrListener as ThumbnailListener;
+
+      if (!this.listeners.has(id)) {
+        this.listeners.set(id, new Set());
+      }
+      this.listeners.get(id)!.add(onReady);
+
+      // Check IndexedDB cache first for instant 0ms load without network
+      idb.getCachedThumb(id)
+        .then((cachedBytes) => {
+          if (cachedBytes) {
+            const u8 = new Uint8Array(cachedBytes as any);
+            const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+            const blob = new Blob([cachedBytes as BlobPart], {
+              type: isJpeg ? "image/jpeg" : "image/webp",
+            });
+            const url = URL.createObjectURL(blob);
+            this.setCache(id, url);
+            const ls = this.listeners.get(id);
+            if (ls) {
+              ls.forEach((fn) => fn(url));
+              this.listeners.delete(id);
+            }
+          } else {
+            this.queueBatchId(id, thumbKey);
+          }
+        })
+        .catch(() => {
+          this.queueBatchId(id, thumbKey);
+        });
+
+      return () => this.cancel(id, onReady);
+    }
+
+    // Legacy mode: request(id, bytesOrFetcher, thumbKey, onReady, priority)
+    const bytesOrFetcher = keyOrBytes as Uint8Array | ThumbnailFetcher;
+    const thumbKey = keyOrListener as CryptoKey;
+    const onReady = listenerOrPriority as ThumbnailListener;
+    const priority = maybePriority;
 
     if (!this.listeners.has(id)) {
       this.listeners.set(id, new Set());
@@ -92,6 +149,82 @@ class ThumbnailQueue {
     this.queue.sort((a, b) => b.priority - a.priority);
     this.processNext();
     return () => this.cancel(id, onReady);
+  }
+
+  private queueBatchId(id: string, thumbKey: CryptoKey) {
+    if (this.cache.has(id) || !this.listeners.has(id)) return;
+    this.pendingBatchIds.add(id);
+    this.batchKeys.set(id, thumbKey);
+
+    if (!this.batchTimer) {
+      this.batchTimer = setTimeout(() => this.flushBatch(), 16);
+    }
+  }
+
+  private async flushBatch() {
+    this.batchTimer = null;
+    if (this.pendingBatchIds.size === 0) return;
+
+    const idsToFetch = Array.from(this.pendingBatchIds).slice(0, 50);
+    for (const id of idsToFetch) {
+      this.pendingBatchIds.delete(id);
+    }
+
+    if (this.pendingBatchIds.size > 0) {
+      this.batchTimer = setTimeout(() => this.flushBatch(), 16);
+    }
+
+    try {
+      const fetchedHex = await api.getThumbs(idsToFetch);
+      await Promise.all(
+        idsToFetch.map(async (id) => {
+          const hex = fetchedHex[id];
+          if (!hex) {
+            this.listeners.delete(id);
+            this.batchKeys.delete(id);
+            return;
+          }
+
+          const thumbKey = this.batchKeys.get(id);
+          this.batchKeys.delete(id);
+          if (!thumbKey) return;
+
+          try {
+            const cipherBytes = hexToBytes(hex);
+            const plainBytes = await decryptThumbnail(
+              thumbKey,
+              hexToBytes(id),
+              cipherBytes,
+            );
+            const isJpeg =
+              plainBytes.length >= 2 &&
+              plainBytes[0] === 0xff &&
+              plainBytes[1] === 0xd8;
+            const blob = new Blob([plainBytes as BlobPart], {
+              type: isJpeg ? "image/jpeg" : "image/webp",
+            });
+            const url = URL.createObjectURL(blob);
+            this.setCache(id, url);
+            await idb.setCachedThumb(id, plainBytes).catch(() => {});
+
+            const ls = this.listeners.get(id);
+            if (ls) {
+              ls.forEach((fn) => fn(url));
+              this.listeners.delete(id);
+            }
+          } catch (err) {
+            console.error(`[thumbnailQueue] Decryption failed for ${id}:`, err);
+            this.listeners.delete(id);
+          }
+        }),
+      );
+    } catch (err) {
+      console.error("[thumbnailQueue] Batch thumbnail fetch failed:", err);
+      for (const id of idsToFetch) {
+        this.listeners.delete(id);
+        this.batchKeys.delete(id);
+      }
+    }
   }
 
   /**

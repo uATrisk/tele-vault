@@ -59,6 +59,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
 }) => {
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const parentRef = useRef<HTMLDivElement>(null);
+  const inFlightOrLoadedIdsRef = useRef(new Set<string>());
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -231,6 +232,11 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     overscan: 4,
   });
 
+  const visibleIndicesKey = rowVirtualizer
+    .getVirtualItems()
+    .map((v) => v.index)
+    .join(",");
+
   // Batch load thumbnails in viewport and auto-repair video thumbnails if needed
   useEffect(() => {
     if (!thumbKey || virtualRows.length === 0) return;
@@ -244,9 +250,10 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       const row = virtualRows[vRow.index];
       if (row && row.type === "grid" && row.items) {
         for (const item of row.items) {
-          visibleItems.push(item);
-          if (!thumbUrls[item.id]) {
+          if (!inFlightOrLoadedIdsRef.current.has(item.id)) {
+            visibleItems.push(item);
             visibleIds.push(item.id);
+            inFlightOrLoadedIdsRef.current.add(item.id);
           }
         }
       }
@@ -378,11 +385,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     return () => {
       active = false;
     };
-  }, [virtualRows, rowVirtualizer.getVirtualItems(), thumbKey, thumbUrls]);
+  }, [virtualRows, visibleIndicesKey, thumbKey]);
 
   // Clean up all object URLs when TimelineGrid unmounts
   useEffect(() => {
     return () => {
+      inFlightOrLoadedIdsRef.current.clear();
       setThumbUrls((prev) => {
         Object.values(prev).forEach((url) => {
           try {

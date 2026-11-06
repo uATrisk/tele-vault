@@ -682,6 +682,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           onTrashFolder={
             currentFolder ? () => onTrashItems([currentFolder]) : undefined
           }
+          onCleanDuplicatesFolder={
+            viewDuplicates.length > 0 ? () => onTrashItems(viewDuplicates) : undefined
+          }
+          viewDuplicatesCount={viewDuplicates.length}
         />
       )}
 

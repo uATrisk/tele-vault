@@ -120,4 +120,12 @@ describe("ThumbnailQueue", () => {
     expect(thumbnailQueue.getCacheSize()).toBe(0);
     expect(thumbnailQueue.hasCache("f-clear")).toBe(false);
   });
+
+  it("supports batched calling format request(id, thumbKey, onReady)", async () => {
+    const listener = vi.fn();
+    const cancel = thumbnailQueue.request("f-batch", mockKey, listener);
+    expect(typeof cancel).toBe("function");
+    // Cancel cleanly
+    cancel();
+  });
 });
