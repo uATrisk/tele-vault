@@ -199,9 +199,36 @@ export const DriveUploadingCard: React.FC<{
 // Detect duplicate files in current view (by hash or identical size + normalized base name)
 export function detectDuplicatesInView(files: ItemManifest[]): ItemManifest[] {
   if (!files || files.length <= 1) return [];
-  const byKey = new Map<string, ItemManifest[]>();
+
+  const sortOriginalFirst = (list: ItemManifest[]): ItemManifest[] => {
+    return [...list].sort((a, b) => {
+      const aDot = a.name.lastIndexOf(".");
+      const bDot = b.name.lastIndexOf(".");
+      const aName = aDot > 0 ? a.name.slice(0, aDot) : a.name;
+      const bName = bDot > 0 ? b.name.slice(0, bDot) : b.name;
+      const aHasCopy =
+        /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
+      const bHasCopy =
+        /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
+      if (aHasCopy && !bHasCopy) return 1;
+      if (!aHasCopy && bHasCopy) return -1;
+      return (
+        new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
+      );
+    });
+  };
+
+  const bySha = new Map<string, ItemManifest[]>();
+  const byName = new Map<string, ItemManifest[]>();
+
   for (const f of files) {
     if (f.kind === "folder" || f.trashed) continue;
+    if (f.sha256) {
+      const list = bySha.get(f.sha256) || [];
+      list.push(f);
+      bySha.set(f.sha256, list);
+    }
+
     const dot = f.name.lastIndexOf(".");
     const ext = dot > 0 ? f.name.slice(dot).toLowerCase() : "";
     const base = (dot > 0 ? f.name.slice(0, dot) : f.name)
@@ -209,35 +236,35 @@ export function detectDuplicatesInView(files: ItemManifest[]): ItemManifest[] {
       .replace(/\s*-\s*copy$/i, "")
       .trim()
       .toLowerCase();
-    const key = f.sha256 ? `sha:${f.sha256}` : `name:${base}:${ext}:${f.size}`;
-    const list = byKey.get(key) || [];
-    list.push(f);
-    byKey.set(key, list);
+    const nameKey = `${base}:${ext}`;
+    const nameList = byName.get(nameKey) || [];
+    nameList.push(f);
+    byName.set(nameKey, nameList);
   }
-  const duplicatesToTrash: ItemManifest[] = [];
-  for (const [_, list] of byKey.entries()) {
+
+  const duplicatesToTrashMap = new Map<string, ItemManifest>();
+
+  // Flag SHA-256 binary duplicates
+  for (const [_, list] of bySha.entries()) {
     if (list.length > 1) {
-      // Sort so the original/canonical name or earlier uploaded item is kept first
-      const sorted = [...list].sort((a, b) => {
-        const aDot = a.name.lastIndexOf(".");
-        const bDot = b.name.lastIndexOf(".");
-        const aName = aDot > 0 ? a.name.slice(0, aDot) : a.name;
-        const bName = bDot > 0 ? b.name.slice(0, bDot) : b.name;
-        const aHasCopy =
-          /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
-        const bHasCopy =
-          /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
-        if (aHasCopy && !bHasCopy) return 1;
-        if (!aHasCopy && bHasCopy) return -1;
-        return (
-          new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
-        );
-      });
-      // Everything after sorted[0] is marked as duplicate
-      duplicatesToTrash.push(...sorted.slice(1));
+      const sorted = sortOriginalFirst(list);
+      for (const dup of sorted.slice(1)) {
+        duplicatesToTrashMap.set(dup.id, dup);
+      }
     }
   }
-  return duplicatesToTrash;
+
+  // Flag normalized name copy duplicates (e.g. IMG_0051 (1).DNG vs IMG_0051.DNG)
+  for (const [_, list] of byName.entries()) {
+    if (list.length > 1) {
+      const sorted = sortOriginalFirst(list);
+      for (const dup of sorted.slice(1)) {
+        duplicatesToTrashMap.set(dup.id, dup);
+      }
+    }
+  }
+
+  return Array.from(duplicatesToTrashMap.values());
 }
 
 export const DriveMainView: React.FC<DriveMainViewProps> = ({
@@ -718,9 +745,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
       {/* Duplicate Documents Alert Banner */}
       {viewDuplicates.length > 0 && currentRoute !== "trash" && (
-        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-text-primary shadow-xs animate-in fade-in">
-          <div className="flex items-center gap-2.5 overflow-hidden">
-            <span className="flex items-center justify-center w-5 h-5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 bg-amber-500/10 border-b border-amber-500/20 text-xs text-text-primary shrink-0 transition-all">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex items-center justify-center w-5 h-5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
               <Icon name="info" size={13} />
             </span>
             <span className="truncate text-text-secondary text-[12px]">

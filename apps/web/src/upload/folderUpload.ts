@@ -186,5 +186,15 @@ export async function uploadFilesWithStructure({
         parentId: f.parentId || null,
       }));
     uploadManager.enqueueFiles(files, targetParentId, existingFiles);
+    for (const f of files) {
+      dynamicItems.push({
+        id: `virtual_${Date.now()}_${Math.random()}`,
+        name: f.name,
+        size: f.size,
+        parentId: targetParentId,
+        kind: "file",
+        uploadedAt: new Date().toISOString(),
+      } as any);
+    }
   }
 }

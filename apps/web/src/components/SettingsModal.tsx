@@ -874,24 +874,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setBatchPreviewProgress(null);
   };
 
-  // Duplicate items detection
+  // Duplicate items detection (SHA-256 binary match + folder copy name match)
   const duplicateGroups = React.useMemo(() => {
-    const groups = new Map<string, ItemManifest[]>();
-    for (const item of allItems || []) {
-      if (item.kind === "folder" || item.trashed || !item.sha256) continue;
-      const list = groups.get(item.sha256) || [];
-      list.push(item);
-      groups.set(item.sha256, list);
-    }
-    return Array.from(groups.entries())
-      .filter(([_, list]) => list.length > 1)
-      .map(([sha256, list]) => {
-        const sorted = [...list].sort(
-          (a, b) =>
-            new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime(),
+    const sortOriginalFirst = (list: ItemManifest[]): ItemManifest[] => {
+      return [...list].sort((a, b) => {
+        const aDot = a.name.lastIndexOf(".");
+        const bDot = b.name.lastIndexOf(".");
+        const aName = aDot > 0 ? a.name.slice(0, aDot) : a.name;
+        const bName = bDot > 0 ? b.name.slice(0, bDot) : b.name;
+        const aHasCopy =
+          /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
+        const bHasCopy =
+          /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
+        if (aHasCopy && !bHasCopy) return 1;
+        if (!aHasCopy && bHasCopy) return -1;
+        return (
+          new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
         );
+      });
+    };
+
+    const byKey = new Map<string, ItemManifest[]>();
+    for (const item of allItems || []) {
+      if (item.kind === "folder" || item.trashed) continue;
+      const dot = item.name.lastIndexOf(".");
+      const ext = dot > 0 ? item.name.slice(dot).toLowerCase() : "";
+      const base = (dot > 0 ? item.name.slice(0, dot) : item.name)
+        .replace(/\s*\(\d+\)$/, "")
+        .replace(/\s*-\s*copy$/i, "")
+        .trim()
+        .toLowerCase();
+      // Group by sha256 or folder + base + ext
+      const key = item.sha256
+        ? `sha:${item.sha256}`
+        : `folder:${item.parentId || "root"}:${base}:${ext}`;
+      const list = byKey.get(key) || [];
+      list.push(item);
+      byKey.set(key, list);
+    }
+
+    return Array.from(byKey.entries())
+      .filter(([_, list]) => list.length > 1)
+      .map(([key, list]) => {
+        const sorted = sortOriginalFirst(list);
         return {
-          sha256,
+          sha256: key,
           original: sorted[0],
           duplicates: sorted.slice(1),
         };

@@ -618,8 +618,11 @@ export class UploadManager {
         .trim()
         .toLowerCase();
 
+      const hasCopySuffix =
+        /\s*\(\d+\)$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name) ||
+        /\s*-\s*copy$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name);
+
       const matchingExisting = combinedExisting.find((ex) => {
-        if (ex.size !== -1 && ex.size !== file.size) return false;
         const exName = ex.name.trim().toLowerCase();
         if (exName === cleanFileName) return true;
         const exDot = ex.name.lastIndexOf(".");
@@ -630,7 +633,7 @@ export class UploadManager {
           .replace(/\s*-\s*copy$/i, "")
           .trim()
           .toLowerCase();
-        return exBase === base && (ex.size === file.size || ex.size === -1);
+        return exBase === base;
       });
 
       const matchingInQueue = this.queue.find((q) => {
@@ -644,7 +647,6 @@ export class UploadManager {
         ) {
           return false;
         }
-        if (q.size !== file.size) return false;
         const qName = q.name.trim().toLowerCase();
         if (qName === cleanFileName) return true;
         const qDot = q.name.lastIndexOf(".");
@@ -658,7 +660,21 @@ export class UploadManager {
         return qBase === base;
       });
 
-      if (matchingExisting || matchingInQueue) {
+      const isAlreadyInCurrentNames = currentNames.some((n) => {
+        const nLow = n.trim().toLowerCase();
+        if (nLow === cleanFileName) return true;
+        const nDot = n.lastIndexOf(".");
+        const nExt = nDot > 0 ? n.slice(nDot).toLowerCase() : "";
+        if (nExt !== ext) return false;
+        const nBase = (nDot > 0 ? n.slice(0, nDot) : n)
+          .replace(/\s*\(\d+\)$/, "")
+          .replace(/\s*-\s*copy$/i, "")
+          .trim()
+          .toLowerCase();
+        return nBase === base;
+      });
+
+      if (matchingExisting || matchingInQueue || isAlreadyInCurrentNames) {
         // If queue item had a duplicate suffix like (1) and this incoming file has the clean canonical name, promote the queue item's name
         if (matchingInQueue) {
           const qDot = matchingInQueue.name.lastIndexOf(".");
@@ -668,14 +684,12 @@ export class UploadManager {
               : matchingInQueue.name;
           const qHasCopy =
             /\s*\(\d+\)$/i.test(qNameBase) || /\s*-\s*copy$/i.test(qNameBase);
-          const fileHasCopy =
-            /\s*\(\d+\)$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name) ||
-            /\s*-\s*copy$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name);
-          if (qHasCopy && !fileHasCopy) {
+          if (qHasCopy && !hasCopySuffix) {
             matchingInQueue.name = file.name;
           }
         }
 
+        console.log(`[uploader] Skipping duplicate upload: ${file.name} (already in target folder or queue)`);
         this.queue.push({
           id: uploadId,
           file,
@@ -693,10 +707,32 @@ export class UploadManager {
         continue;
       }
 
-      const uniqueName = getUniqueName(currentNames, file.name);
-      currentNames.push(uniqueName);
+      // If the incoming file had a copy suffix like (1) but no base file existed, normalize to clean canonical name
+      const targetName = hasCopySuffix
+        ? `${dot > 0 ? file.name.slice(0, dot).replace(/\s*\(\d+\)$/, "").replace(/\s*-\s*copy$/i, "").trim() : file.name}${ext}`
+        : file.name;
+
+      if (currentNames.some((n) => n.trim().toLowerCase() === targetName.trim().toLowerCase())) {
+        this.queue.push({
+          id: uploadId,
+          file,
+          name: file.name,
+          parentId,
+          size: file.size,
+          lastModified: file.lastModified,
+          createdAt: Date.now(),
+          progress: 100,
+          bytesUploaded: file.size,
+          speed: 0,
+          status: "skipped",
+          subStatus: "done",
+        });
+        continue;
+      }
+
+      currentNames.push(targetName);
       combinedExisting.push({
-        name: uniqueName,
+        name: targetName,
         size: file.size,
         parentId: normParentId,
       });
@@ -704,7 +740,7 @@ export class UploadManager {
       const queueItem: UploadQueueItem = {
         id: uploadId,
         file,
-        name: uniqueName,
+        name: targetName,
         parentId,
         size: file.size,
         lastModified: file.lastModified,
@@ -1281,6 +1317,37 @@ export class UploadManager {
           }
         }
       } catch {}
+    }
+
+    // Upfront duplicate content check: calculate SHA-256 before uploading any chunks
+    let upfrontSha256: string | null = null;
+    if (file.size <= 150 * 1024 * 1024 && !isZeroByte && jobRecord.confirmedChunks.length === 0) {
+      try {
+        const buf = await file.arrayBuffer();
+        const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+        upfrontSha256 = Array.from(new Uint8Array(hashBuf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+      } catch (e) {
+        // Fall back to single-pass stream check
+      }
+    }
+
+    if (upfrontSha256) {
+      const isDuplicate =
+        this.existingHashes.has(upfrontSha256) ||
+        this.existingVaultItems.some((ex) => ex.sha256 === upfrontSha256);
+      if (isDuplicate) {
+        console.log(
+          `[uploader] Skipping duplicate upload by upfront SHA-256 match: ${item.name} (${upfrontSha256})`,
+        );
+        item.status = "skipped";
+        item.subStatus = "done";
+        item.progress = 100;
+        item.bytesUploaded = file.size;
+        this.throttledNotify(true);
+        return;
+      }
     }
 
     const fileKey = await deriveSubkey(mk, `file/${fileIdHex}`);

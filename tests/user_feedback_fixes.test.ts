@@ -614,5 +614,61 @@ describe("User Feedback Fixes Verification", () => {
       expect(matchingInQueue).toBeDefined();
       expect(matchingInQueue?.id).toBe("item-1");
     });
+
+    it("detects copy duplicates in the same folder even when sha256 hashes differ slightly due to EXIF/metadata", () => {
+      const file1: ItemManifest = {
+        id: "dng_canon",
+        name: "IMG_0051.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 24500000,
+        sha256: "1".repeat(64),
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const file2: ItemManifest = {
+        id: "dng_copy",
+        name: "IMG_0051 (1).DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 24500020, // slightly different metadata size
+        sha256: "2".repeat(64), // different hash
+        uploadedAt: "2026-10-15T10:02:00.000Z",
+        chunks: [],
+      };
+
+      const dups = detectDuplicatesInView([file1, file2]);
+      expect(dups).toHaveLength(1);
+      expect(dups[0].id).toBe("dng_copy");
+    });
+
+    it("detects duplicates with different filenames when sha256 matches exactly", () => {
+      const file1: ItemManifest = {
+        id: "photo_orig",
+        name: "IMG_0051.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 24500000,
+        sha256: "f".repeat(64),
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const file2: ItemManifest = {
+        id: "photo_renamed",
+        name: "beach_sunset.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 24500000,
+        sha256: "f".repeat(64),
+        uploadedAt: "2026-10-15T10:05:00.000Z",
+        chunks: [],
+      };
+
+      const dups = detectDuplicatesInView([file1, file2]);
+      expect(dups).toHaveLength(1);
+      expect(dups[0].id).toBe("photo_renamed");
+    });
   });
 });
