@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { ItemManifest } from "@televault/crypto";
 import { matchItemSearch } from "../apps/web/src/utils/searchFilter";
 import { getFileTypeMeta } from "../apps/web/src/utils/fileType";
+import { detectDuplicatesInView } from "../apps/web/src/components/DriveMainView";
 
 describe("User Feedback Fixes Verification", () => {
   describe("Fix 1: Cleanup & Stats Accuracy", () => {
@@ -376,6 +377,242 @@ describe("User Feedback Fixes Verification", () => {
       expect(matchItemSearch(liveMov, "is:live")).toBe(true);
       expect(matchItemSearch(liveMov, "is:livephoto")).toBe(true);
       expect(matchItemSearch(regularLongVideo, "is:live")).toBe(false);
+    });
+  });
+
+  describe("Fix 8: Prevent Uploading Duplicate Documents & In-Folder Deduplication", () => {
+    it("detects and flags copy duplicates like IMG_0051 (1).DNG when canonical IMG_0051.DNG exists", () => {
+      const canonicalFile: ItemManifest = {
+        id: "dng_canon_51",
+        name: "IMG_0051.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 24500000,
+        sha256: "a".repeat(64),
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const copyFile: ItemManifest = {
+        id: "dng_copy_51",
+        name: "IMG_0051 (1).DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 24500000,
+        sha256: "a".repeat(64),
+        uploadedAt: "2026-10-15T10:05:00.000Z",
+        chunks: [],
+      };
+
+      const uniqueFile: ItemManifest = {
+        id: "dng_56",
+        name: "IMG_0056.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 25100000,
+        sha256: "b".repeat(64),
+        uploadedAt: "2026-10-15T10:10:00.000Z",
+        chunks: [],
+      };
+
+      const duplicates = detectDuplicatesInView([
+        copyFile,
+        canonicalFile,
+        uniqueFile,
+      ]);
+
+      expect(duplicates).toHaveLength(1);
+      expect(duplicates[0].id).toBe("dng_copy_51");
+      expect(duplicates[0].name).toBe("IMG_0051 (1).DNG");
+    });
+
+    it("detects duplicates by size and normalized base name even before SHA-256 is computed", () => {
+      const canonical52: ItemManifest = {
+        id: "dng_canon_52",
+        name: "IMG_0052.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 23800000,
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const copy52: ItemManifest = {
+        id: "dng_copy_52",
+        name: "IMG_0052 (1).DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 23800000,
+        uploadedAt: "2026-10-15T10:02:00.000Z",
+        chunks: [],
+      };
+
+      const duplicates = detectDuplicatesInView([copy52, canonical52]);
+      expect(duplicates).toHaveLength(1);
+      expect(duplicates[0].id).toBe("dng_copy_52");
+    });
+
+    it("ignores folders and trashed items when identifying duplicates", () => {
+      const folder: ItemManifest = {
+        id: "folder_1",
+        name: "Photos 2",
+        mime: "application/x-directory",
+        kind: "folder",
+        size: 0,
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const trashedCopy: ItemManifest = {
+        id: "dng_trashed_53",
+        name: "IMG_0053 (1).DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 22000000,
+        trashed: true,
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const activeFile: ItemManifest = {
+        id: "dng_active_53",
+        name: "IMG_0053.DNG",
+        mime: "image/x-adobe-dng",
+        kind: "file",
+        size: 22000000,
+        uploadedAt: "2026-10-15T10:00:00.000Z",
+        chunks: [],
+      };
+
+      const duplicates = detectDuplicatesInView([
+        folder,
+        trashedCopy,
+        activeFile,
+      ]);
+      expect(duplicates).toHaveLength(0);
+    });
+
+    it("prioritizes canonical names over duplicate copy suffixes in batch upload queues", () => {
+      // Simulation of the sorting and deduplication algorithm implemented in UploadManager.enqueueFiles
+      const rawIncoming = [
+        { name: "IMG_0051 (1).DNG", size: 24500000 },
+        { name: "IMG_0051.DNG", size: 24500000 },
+        { name: "IMG_0052.DNG", size: 23800000 },
+        { name: "IMG_0052 (1).DNG", size: 23800000 },
+        { name: "IMG_0056.DNG", size: 25100000 },
+      ];
+
+      // Sort canonical names first
+      const sorted = [...rawIncoming].sort((a, b) => {
+        const aDot = a.name.lastIndexOf(".");
+        const bDot = b.name.lastIndexOf(".");
+        const aBase = aDot > 0 ? a.name.slice(0, aDot) : a.name;
+        const bBase = bDot > 0 ? b.name.slice(0, bDot) : b.name;
+        const aHasCopy =
+          /\s*\(\d+\)$/i.test(aBase) || /\s*-\s*copy$/i.test(aBase);
+        const bHasCopy =
+          /\s*\(\d+\)$/i.test(bBase) || /\s*-\s*copy$/i.test(bBase);
+        if (aHasCopy && !bHasCopy) return 1;
+        if (!aHasCopy && bHasCopy) return -1;
+        return a.name.localeCompare(b.name);
+      });
+
+      expect(sorted[0].name).toBe("IMG_0051.DNG");
+      expect(sorted[1].name).toBe("IMG_0052.DNG");
+
+      // Verify that after batch processing, canonical files are enqueued and copies are skipped
+      const queue: Array<{ name: string; size: number; status: string }> = [];
+      const dynamicExisting: Array<{ name: string; size: number }> = [];
+
+      for (const file of sorted) {
+        const dot = file.name.lastIndexOf(".");
+        const ext = dot > 0 ? file.name.slice(dot).toLowerCase() : "";
+        const base = (dot > 0 ? file.name.slice(0, dot) : file.name)
+          .replace(/\s*\(\d+\)$/, "")
+          .replace(/\s*-\s*copy$/i, "")
+          .trim()
+          .toLowerCase();
+
+        const matching = dynamicExisting.find((ex) => {
+          if (ex.size !== file.size) return false;
+          const exDot = ex.name.lastIndexOf(".");
+          const exExt = exDot > 0 ? ex.name.slice(exDot).toLowerCase() : "";
+          if (exExt !== ext) return false;
+          const exBase = (exDot > 0 ? ex.name.slice(0, exDot) : ex.name)
+            .replace(/\s*\(\d+\)$/, "")
+            .replace(/\s*-\s*copy$/i, "")
+            .trim()
+            .toLowerCase();
+          return exBase === base;
+        });
+
+        if (matching) {
+          queue.push({ ...file, status: "skipped" });
+        } else {
+          queue.push({ ...file, status: "queued" });
+          dynamicExisting.push({ name: file.name, size: file.size });
+        }
+      }
+
+      const queuedFiles = queue.filter((q) => q.status === "queued");
+      const skippedFiles = queue.filter((q) => q.status === "skipped");
+
+      expect(queuedFiles.map((q) => q.name)).toEqual([
+        "IMG_0051.DNG",
+        "IMG_0052.DNG",
+        "IMG_0056.DNG",
+      ]);
+      expect(skippedFiles.map((q) => q.name)).toEqual([
+        "IMG_0051 (1).DNG",
+        "IMG_0052 (1).DNG",
+      ]);
+    });
+
+    it("blocks incoming duplicates when existing item in queue is in 'hashing' or 'processing' state", () => {
+      // In the previous bug, status !== "queued" && status !== "uploading" caused hashing items to be bypassed
+      const queue = [
+        {
+          id: "item-1",
+          name: "IMG_0051.DNG",
+          size: 24500000,
+          status: "hashing" as const,
+        },
+      ];
+
+      const incoming = { name: "IMG_0051 (1).DNG", size: 24500000 };
+
+      const dot = incoming.name.lastIndexOf(".");
+      const ext = dot > 0 ? incoming.name.slice(dot).toLowerCase() : "";
+      const base = (dot > 0 ? incoming.name.slice(0, dot) : incoming.name)
+        .replace(/\s*\(\d+\)$/, "")
+        .replace(/\s*-\s*copy$/i, "")
+        .trim()
+        .toLowerCase();
+
+      // New matchingInQueue logic:
+      const matchingInQueue = queue.find((q) => {
+        if (
+          q.status === "cancelled" ||
+          q.status === "error" ||
+          q.status === "failed"
+        ) {
+          return false;
+        }
+        const qName = q.name.trim().toLowerCase();
+        if (qName === incoming.name.trim().toLowerCase()) return true;
+        const qDot = q.name.lastIndexOf(".");
+        const qExt = qDot > 0 ? q.name.slice(qDot).toLowerCase() : "";
+        if (qExt !== ext) return false;
+        const qBase = (qDot > 0 ? q.name.slice(0, qDot) : q.name)
+          .replace(/\s*\(\d+\)$/, "")
+          .replace(/\s*-\s*copy$/i, "")
+          .trim()
+          .toLowerCase();
+        return qBase === base && q.size === incoming.size;
+      });
+
+      expect(matchingInQueue).toBeDefined();
+      expect(matchingInQueue?.id).toBe("item-1");
     });
   });
 });

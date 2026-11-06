@@ -196,6 +196,50 @@ export const DriveUploadingCard: React.FC<{
   );
 };
 
+// Detect duplicate files in current view (by hash or identical size + normalized base name)
+export function detectDuplicatesInView(files: ItemManifest[]): ItemManifest[] {
+  if (!files || files.length <= 1) return [];
+  const byKey = new Map<string, ItemManifest[]>();
+  for (const f of files) {
+    if (f.kind === "folder" || f.trashed) continue;
+    const dot = f.name.lastIndexOf(".");
+    const ext = dot > 0 ? f.name.slice(dot).toLowerCase() : "";
+    const base = (dot > 0 ? f.name.slice(0, dot) : f.name)
+      .replace(/\s*\(\d+\)$/, "")
+      .replace(/\s*-\s*copy$/i, "")
+      .trim()
+      .toLowerCase();
+    const key = f.sha256 ? `sha:${f.sha256}` : `name:${base}:${ext}:${f.size}`;
+    const list = byKey.get(key) || [];
+    list.push(f);
+    byKey.set(key, list);
+  }
+  const duplicatesToTrash: ItemManifest[] = [];
+  for (const [_, list] of byKey.entries()) {
+    if (list.length > 1) {
+      // Sort so the original/canonical name or earlier uploaded item is kept first
+      const sorted = [...list].sort((a, b) => {
+        const aDot = a.name.lastIndexOf(".");
+        const bDot = b.name.lastIndexOf(".");
+        const aName = aDot > 0 ? a.name.slice(0, aDot) : a.name;
+        const bName = bDot > 0 ? b.name.slice(0, bDot) : b.name;
+        const aHasCopy =
+          /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
+        const bHasCopy =
+          /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
+        if (aHasCopy && !bHasCopy) return 1;
+        if (!aHasCopy && bHasCopy) return -1;
+        return (
+          new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
+        );
+      });
+      // Everything after sorted[0] is marked as duplicate
+      duplicatesToTrash.push(...sorted.slice(1));
+    }
+  }
+  return duplicatesToTrash;
+}
+
 export const DriveMainView: React.FC<DriveMainViewProps> = ({
   currentRoute,
   currentFolder,
@@ -357,6 +401,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   const sortedFolders = [...folders].sort(sortComparator);
   const sortedFiles = [...files].sort(sortComparator);
+
+  // Detect duplicate files in current view (by hash or identical size + normalized base name)
+  const viewDuplicates = useMemo(() => detectDuplicatesInView(files), [files]);
 
   // Group Starred items into separate sections by star rating (5★, 4★, 3★, 2★, 1★)
   const starredTierGroups = useMemo(() => {
@@ -666,6 +713,28 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               <Icon name="close" size={13} />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Duplicate Documents Alert Banner */}
+      {viewDuplicates.length > 0 && currentRoute !== "trash" && (
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-text-primary shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <span className="flex items-center justify-center w-5 h-5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+              <Icon name="info" size={13} />
+            </span>
+            <span className="truncate text-text-secondary text-[12px]">
+              Found <strong className="font-semibold text-text-primary">{viewDuplicates.length}</strong> duplicate document{viewDuplicates.length === 1 ? "" : "s"} in {currentFolder ? currentFolder.name : "this view"}.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onTrashItems(viewDuplicates)}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-black transition-colors cursor-pointer shrink-0 shadow-xs"
+          >
+            <Icon name="trash" size={13} />
+            <span>Remove {viewDuplicates.length} duplicate{viewDuplicates.length === 1 ? "" : "s"}</span>
+          </button>
         </div>
       )}
 

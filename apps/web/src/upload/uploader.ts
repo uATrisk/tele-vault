@@ -188,6 +188,12 @@ export class UploadManager {
   private listeners: Set<UploadListener> = new Set();
   private masterKey: CryptoKey | null = null;
   private existingHashes: Set<string> = new Set();
+  private existingVaultItems: Array<{
+    name: string;
+    size: number;
+    parentId: string | null;
+    sha256?: string;
+  }> = [];
   private onItemCommittedCallback?: (
     manifest: ItemManifest,
     rev?: number,
@@ -264,6 +270,22 @@ export class UploadManager {
 
   public setExistingHashes(hashes: Set<string>) {
     this.existingHashes = hashes;
+  }
+
+  public setExistingItems(items: ItemManifest[]) {
+    this.existingVaultItems = items
+      .filter((i) => !i.trashed && i.kind !== "folder")
+      .map((i) => ({
+        name: i.name,
+        size: i.size,
+        parentId: i.parentId || null,
+        sha256: i.sha256,
+      }));
+    this.existingHashes = new Set(
+      items
+        .filter((i) => !i.trashed && i.sha256)
+        .map((i) => i.sha256!),
+    );
   }
 
   public setOnItemCommitted(
@@ -523,14 +545,43 @@ export class UploadManager {
   public enqueueFiles(
     files: FileList | File[],
     parentId: string | null = null,
-    existingFiles: (string | { name: string; size: number })[] = [],
+    existingFiles: (string | { name: string; size: number; parentId?: string | null })[] = [],
     fileHandles?: FileSystemFileHandle[],
   ) {
-    const fileArray = Array.from(files);
-    const existingFileObjects = existingFiles.map((e) =>
-      typeof e === "string" ? { name: e, size: -1 } : e,
+    const normParentId = parentId || null;
+
+    // Prioritize clean canonical names without copy suffixes so canonical names are processed first
+    const fileArray = Array.from(files).sort((a, b) => {
+      const aDot = a.name.lastIndexOf(".");
+      const bDot = b.name.lastIndexOf(".");
+      const aName = aDot > 0 ? a.name.slice(0, aDot) : a.name;
+      const bName = bDot > 0 ? b.name.slice(0, bDot) : b.name;
+      const aHasCopy = /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
+      const bHasCopy = /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
+      if (aHasCopy && !bHasCopy) return 1;
+      if (!aHasCopy && bHasCopy) return -1;
+      return 0;
+    });
+
+    const passedExisting = existingFiles.map((e) =>
+      typeof e === "string"
+        ? { name: e, size: -1, parentId: normParentId }
+        : {
+            name: e.name,
+            size: e.size,
+            parentId: e.parentId !== undefined ? e.parentId || null : normParentId,
+          },
     );
-    const currentNames = existingFileObjects.map((e) => e.name);
+
+    // Merge passed existing files with vault items matching target parent
+    const combinedExisting = [
+      ...passedExisting,
+      ...this.existingVaultItems.filter(
+        (i) => (i.parentId || null) === normParentId,
+      ),
+    ];
+
+    const currentNames = combinedExisting.map((e) => e.name);
 
     for (let idx = 0; idx < fileArray.length; idx++) {
       const file = fileArray[idx];
@@ -567,7 +618,7 @@ export class UploadManager {
         .trim()
         .toLowerCase();
 
-      const matchingExisting = existingFileObjects.find((ex) => {
+      const matchingExisting = combinedExisting.find((ex) => {
         if (ex.size !== -1 && ex.size !== file.size) return false;
         const exName = ex.name.trim().toLowerCase();
         if (exName === cleanFileName) return true;
@@ -579,17 +630,17 @@ export class UploadManager {
           .replace(/\s*-\s*copy$/i, "")
           .trim()
           .toLowerCase();
-        return exBase === base && ex.size === file.size;
+        return exBase === base && (ex.size === file.size || ex.size === -1);
       });
 
       const matchingInQueue = this.queue.find((q) => {
-        if (q.parentId !== parentId) return false;
+        const qParent = q.parentId || null;
+        if (normParentId !== qParent) return false;
+        // Check all active non-failed items in queue (including hashing, processing, committing, etc.)
         if (
-          q.status !== "done" &&
-          q.status !== "verified" &&
-          q.status !== "skipped" &&
-          q.status !== "uploading" &&
-          q.status !== "queued"
+          q.status === "cancelled" ||
+          q.status === "error" ||
+          q.status === "failed"
         ) {
           return false;
         }
@@ -597,6 +648,8 @@ export class UploadManager {
         const qName = q.name.trim().toLowerCase();
         if (qName === cleanFileName) return true;
         const qDot = q.name.lastIndexOf(".");
+        const qExt = qDot > 0 ? q.name.slice(qDot).toLowerCase() : "";
+        if (qExt !== ext) return false;
         const qBase = (qDot > 0 ? q.name.slice(0, qDot) : q.name)
           .replace(/\s*\(\d+\)$/, "")
           .replace(/\s*-\s*copy$/i, "")
@@ -606,6 +659,23 @@ export class UploadManager {
       });
 
       if (matchingExisting || matchingInQueue) {
+        // If queue item had a duplicate suffix like (1) and this incoming file has the clean canonical name, promote the queue item's name
+        if (matchingInQueue) {
+          const qDot = matchingInQueue.name.lastIndexOf(".");
+          const qNameBase =
+            qDot > 0
+              ? matchingInQueue.name.slice(0, qDot)
+              : matchingInQueue.name;
+          const qHasCopy =
+            /\s*\(\d+\)$/i.test(qNameBase) || /\s*-\s*copy$/i.test(qNameBase);
+          const fileHasCopy =
+            /\s*\(\d+\)$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name) ||
+            /\s*-\s*copy$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name);
+          if (qHasCopy && !fileHasCopy) {
+            matchingInQueue.name = file.name;
+          }
+        }
+
         this.queue.push({
           id: uploadId,
           file,
@@ -625,6 +695,11 @@ export class UploadManager {
 
       const uniqueName = getUniqueName(currentNames, file.name);
       currentNames.push(uniqueName);
+      combinedExisting.push({
+        name: uniqueName,
+        size: file.size,
+        parentId: normParentId,
+      });
 
       const queueItem: UploadQueueItem = {
         id: uploadId,
@@ -1541,6 +1616,26 @@ export class UploadManager {
     const finalSha256 = isZeroByte
       ? "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       : incrementalHasher.digestHex();
+
+    // Duplicate Content Check: if this exact content already exists in the same folder or vault
+    const isDuplicateContent =
+      this.existingHashes.has(finalSha256) ||
+      this.existingVaultItems.some(
+        (ex) =>
+          ex.sha256 === finalSha256 &&
+          (ex.parentId || null) === (item.parentId || null),
+      );
+    if (isDuplicateContent && totalChunks > 0) {
+      console.log(
+        `[uploader] Skipping duplicate upload by SHA-256 match: ${item.name} (${finalSha256})`,
+      );
+      item.status = "skipped";
+      item.subStatus = "done";
+      item.progress = 100;
+      item.bytesUploaded = file.size;
+      this.throttledNotify(true);
+      return;
+    }
 
     // Source modification check: verify size and lastModified did not change mid-upload
     if (

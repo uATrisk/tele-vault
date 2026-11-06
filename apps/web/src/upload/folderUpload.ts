@@ -87,11 +87,12 @@ export async function uploadFilesWithStructure({
 
   // Keep an in-memory mutable copy of items to resolve duplicates and existing folders
   const dynamicItems = [...allItems];
+  const filesByParentId = new Map<string | null, File[]>();
 
   for (const { file, relativePath } of filesWithPaths) {
     const segments = relativePath.split("/").filter(Boolean);
     // Filename is the last segment
-    const fileName = segments.pop() || file.name;
+    segments.pop();
 
     // Traverse and ensure directory segments exist
     let currentParentId = rootParentId;
@@ -110,7 +111,7 @@ export async function uploadFilesWithStructure({
           (i) =>
             i.kind === "folder" &&
             !i.trashed &&
-            i.parentId === currentParentId &&
+            (i.parentId || null) === (currentParentId || null) &&
             i.name === segment,
         );
 
@@ -170,13 +171,20 @@ export async function uploadFilesWithStructure({
       }
     }
 
-    // Now enqueue file under currentParentId, checking all existing vault items for deduplication
+    const list = filesByParentId.get(currentParentId) || [];
+    list.push(file);
+    filesByParentId.set(currentParentId, list);
+  }
+
+  // Enqueue files grouped by folder in complete batches with deduplication
+  for (const [targetParentId, files] of filesByParentId.entries()) {
     const existingFiles = dynamicItems
       .filter((i) => !i.trashed && i.kind !== "folder")
       .map((f) => ({
         name: f.name,
         size: f.size,
+        parentId: f.parentId || null,
       }));
-    uploadManager.enqueueFiles([file], currentParentId, existingFiles);
+    uploadManager.enqueueFiles(files, targetParentId, existingFiles);
   }
 }

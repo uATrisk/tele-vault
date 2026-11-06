@@ -395,14 +395,7 @@ export const App: React.FC = () => {
       setItems(decryptedItems);
       setItemRevs(revs);
       setUsedBytes(totalBytes);
-      uploadManager.setExistingHashes(
-        new Set(
-          decryptedItems
-            .filter((i) => !i.trashed)
-            .map((i) => i.sha256)
-            .filter(Boolean),
-        ),
-      );
+      uploadManager.setExistingItems(decryptedItems);
     } catch (err) {
       console.error("Failed to sync items:", err);
     }
@@ -428,15 +421,7 @@ export const App: React.FC = () => {
       setItemRevs((prev) => ({ ...prev, [newManifest.id]: rev }));
       setUsedBytes((prev) => prev + (newManifest.size || 0));
       toast.success(`${newManifest.name} upload complete`);
-      uploadManager.setExistingHashes(
-        new Set([
-          ...items
-            .filter((i) => !i.trashed)
-            .map((i) => i.sha256)
-            .filter(Boolean),
-          newManifest.sha256,
-        ]),
-      );
+      uploadManager.setExistingItems([newManifest, ...items]);
     });
 
     return () => {
@@ -1647,7 +1632,11 @@ export const App: React.FC = () => {
       } else {
         const existingInFolder = items
           .filter((i) => !i.trashed && i.kind !== "folder")
-          .map((f) => ({ name: f.name, size: f.size }));
+          .map((f) => ({
+            name: f.name,
+            size: f.size,
+            parentId: f.parentId || null,
+          }));
         uploadManager.enqueueFiles(
           fileArray,
           currentFolderId,
