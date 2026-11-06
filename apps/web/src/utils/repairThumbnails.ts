@@ -57,7 +57,7 @@ export function areLivePhotoCompanions(nameA: string, nameB: string): boolean {
 
 class VideoThumbnailRepairManager {
   private activeCount = 0;
-  private maxConcurrent = 3;
+  private maxConcurrent = 8;
   private queue: ItemManifest[] = [];
   private queuedIds = new Set<string>();
   private repairedUrls = new Map<string, string>();
@@ -66,6 +66,7 @@ class VideoThumbnailRepairManager {
   private masterKey: CryptoKey | null = null;
   private thumbKey: CryptoKey | null = null;
   private allItems: ItemManifest[] = [];
+  private companionMap = new Map<string, ItemManifest>();
 
   public setKeys(masterKey: CryptoKey | null, thumbKey: CryptoKey | null) {
     this.masterKey = masterKey;
@@ -77,6 +78,17 @@ class VideoThumbnailRepairManager {
 
   public setAllItems(items: ItemManifest[]) {
     this.allItems = items;
+    this.companionMap.clear();
+    for (const it of items) {
+      if (!it.trashed && !isVideoItem(it)) {
+        const base = getLivePhotoBase(it.name);
+        this.companionMap.set(base, it);
+        const norm = base.replace(/^img_e(\d+)$/, "img_$1");
+        if (!this.companionMap.has(norm)) {
+          this.companionMap.set(norm, it);
+        }
+      }
+    }
     // When library items are updated/synchronized, clear failedIds so newly matched companions can be processed
     if (this.failedIds.size > 0 && items.length > 0) {
       this.failedIds.clear();
@@ -84,6 +96,18 @@ class VideoThumbnailRepairManager {
         this.processNext();
       }
     }
+  }
+
+  public findCompanion(videoName: string): ItemManifest | undefined {
+    const base = getLivePhotoBase(videoName);
+    const direct = this.companionMap.get(base);
+    if (direct) return direct;
+    const norm = base.replace(/^img_e(\d+)$/, "img_$1");
+    const normMatch = this.companionMap.get(norm);
+    if (normMatch) return normMatch;
+    return this.allItems.find(
+      (it) => !it.trashed && !isVideoItem(it) && areLivePhotoCompanions(videoName, it.name),
+    );
   }
 
   public getRepairedUrl(id: string): string | undefined {
@@ -106,6 +130,99 @@ class VideoThumbnailRepairManager {
     return () => {
       this.listeners.get(id)?.delete(callback);
     };
+  }
+
+  /**
+   * High-speed parallel prefetch: gathers all companion thumbnails for visible items
+   * and fetches them in a single batch network request, updating UI in one frame.
+   */
+  public async prefetchBatch(items: ItemManifest[], onRepaired?: (id: string, url: string) => void) {
+    if (!this.thumbKey) return;
+
+    const toPair: { video: ItemManifest; companion: ItemManifest }[] = [];
+
+    for (const item of items) {
+      if (!needsThumbnailRepair(item) || this.repairedUrls.has(item.id) || this.failedIds.has(item.id)) {
+        continue;
+      }
+      const companion = this.findCompanion(item.name);
+      if (companion) {
+        toPair.push({ video: item, companion });
+      }
+    }
+
+    if (toPair.length === 0) return;
+
+    // Fast-path: Check IndexedDB cache for companions in parallel
+    const needNetworkIds: string[] = [];
+    const compThumbMap = new Map<string, Uint8Array>();
+
+    await Promise.all(
+      toPair.map(async ({ companion }) => {
+        const cached = await idb.getCachedThumb(companion.id).catch(() => null);
+        if (cached && cached.byteLength > 0 && companion.thumbHash && companion.thumbHash.length >= 10) {
+          compThumbMap.set(companion.id, new Uint8Array(cached as any));
+        } else {
+          needNetworkIds.push(companion.id);
+        }
+      }),
+    );
+
+    // Fetch missing companion thumbnails in ONE single batch network request!
+    if (needNetworkIds.length > 0) {
+      try {
+        const hexMap = await api.getThumbs(needNetworkIds);
+        await Promise.all(
+          needNetworkIds.map(async (compId) => {
+            if (hexMap && hexMap[compId]) {
+              try {
+                const plain = await decryptThumbnail(
+                  this.thumbKey!,
+                  hexToBytes(compId),
+                  hexToBytes(hexMap[compId]),
+                );
+                if (plain && plain.length > 0) {
+                  compThumbMap.set(compId, plain);
+                  await idb.setCachedThumb(compId, plain);
+                }
+              } catch {}
+            }
+          }),
+        );
+      } catch (err) {
+        console.debug("[repairThumbnails] Batch getThumbs error:", err);
+      }
+    }
+
+    // Immediately resolve and apply to videos!
+    for (const { video, companion } of toPair) {
+      const plainThumb = compThumbMap.get(companion.id);
+      if (plainThumb && plainThumb.length > 0) {
+        const isJpeg = plainThumb.length >= 2 && plainThumb[0] === 0xff && plainThumb[1] === 0xd8;
+        const blob = new Blob([plainThumb as BlobPart], { type: isJpeg ? "image/jpeg" : "image/webp" });
+        const url = URL.createObjectURL(blob);
+        this.repairedUrls.set(video.id, url);
+        if (companion.thumbHash) {
+          video.thumbHash = companion.thumbHash;
+        }
+        this.notifyListeners(video.id, url);
+        if (onRepaired) {
+          onRepaired(video.id, url);
+        }
+
+        // Cache locally in IndexedDB
+        idb.setCachedThumb(video.id, plainThumb).catch(() => {});
+        idb.set("verified_real_frame_v3_" + video.id, true).catch(() => {});
+
+        // Fire-and-forget sync to server D1 in background (never blocks UI or queue!)
+        (async () => {
+          try {
+            const cipher = await encryptThumbnail(this.thumbKey!, hexToBytes(video.id), plainThumb);
+            await api.uploadThumb(video.id, bytesToHex(cipher));
+          } catch {}
+        })();
+      }
+    }
   }
 
   public queueItem(item: ItemManifest, onRepaired?: (url: string) => void) {
@@ -160,13 +277,7 @@ class VideoThumbnailRepairManager {
 
       // 2. High-Accuracy Live Photo Companion Pairing
       // iPhone Live Photos always pair a still image (.JPG / .HEIC) with a video (.MOV)
-      const companion = this.allItems.find(
-        (it) =>
-          it.id !== item.id &&
-          !it.trashed &&
-          !isVideoItem(it) &&
-          areLivePhotoCompanions(item.name, it.name),
-      );
+      const companion = this.findCompanion(item.name);
 
       if (companion) {
         let plainThumb: Uint8Array | null = null;
@@ -206,14 +317,13 @@ class VideoThumbnailRepairManager {
             const compMeta = await processMediaFile(compFile);
             if (compMeta.thumbnailBytes && compMeta.thumbnailBytes.length > 0 && compMeta.thumbHash) {
               plainThumb = compMeta.thumbnailBytes;
-              // Cache and upload for companion as well!
               await idb.setCachedThumb(companion.id, plainThumb);
               const compCipher = await encryptThumbnail(
                 this.thumbKey,
                 hexToBytes(companion.id),
                 plainThumb,
               );
-              await api.uploadThumb(companion.id, bytesToHex(compCipher)).catch(() => {});
+              api.uploadThumb(companion.id, bytesToHex(compCipher)).catch(() => {});
             }
           } catch (e) {
             console.debug("[repairThumbnails] Companion chunk 0 recovery error:", e);
@@ -225,18 +335,24 @@ class VideoThumbnailRepairManager {
           await idb.setCachedThumb(item.id, plainThumb);
           await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
 
-          // Encrypt & upload for this video item to server D1
-          const videoCipher = await encryptThumbnail(
-            this.thumbKey,
-            hexToBytes(item.id),
-            plainThumb,
-          );
-          await api.uploadThumb(item.id, bytesToHex(videoCipher)).catch(() => {});
-
-          const blob = new Blob([plainThumb as BlobPart], { type: "image/jpeg" });
+          const isJpeg = plainThumb.length >= 2 && plainThumb[0] === 0xff && plainThumb[1] === 0xd8;
+          const blob = new Blob([plainThumb as BlobPart], { type: isJpeg ? "image/jpeg" : "image/webp" });
           const url = URL.createObjectURL(blob);
           this.repairedUrls.set(item.id, url);
           this.notifyListeners(item.id, url);
+
+          // Fire-and-forget sync to server D1 in background (never blocks UI or queue!)
+          (async () => {
+            try {
+              const videoCipher = await encryptThumbnail(
+                this.thumbKey!,
+                hexToBytes(item.id),
+                plainThumb!,
+              );
+              await api.uploadThumb(item.id, bytesToHex(videoCipher));
+            } catch {}
+          })();
+
           this.activeCount--;
           this.processNext();
           return;
@@ -294,20 +410,30 @@ class VideoThumbnailRepairManager {
         await idb.setCachedThumb(item.id, frameResult.thumbnailBytes);
         await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
 
-        // Encrypt & upload real frame to server to replace D1 placeholder
-        const cipherThumb = await encryptThumbnail(
-          this.thumbKey,
-          hexToBytes(item.id),
-          frameResult.thumbnailBytes,
-        );
-        await api.uploadThumb(item.id, bytesToHex(cipherThumb)).catch((err) => {
-          console.debug("[repairThumbnails] Failed to upload thumb to server:", err);
+        const isJpeg =
+          frameResult.thumbnailBytes.length >= 2 &&
+          frameResult.thumbnailBytes[0] === 0xff &&
+          frameResult.thumbnailBytes[1] === 0xd8;
+        const blob = new Blob([frameResult.thumbnailBytes as BlobPart], {
+          type: isJpeg ? "image/jpeg" : "image/webp",
         });
-
-        const blob = new Blob([frameResult.thumbnailBytes as BlobPart], { type: "image/jpeg" });
         const objectUrl = URL.createObjectURL(blob);
         this.repairedUrls.set(item.id, objectUrl);
         this.notifyListeners(item.id, objectUrl);
+
+        // Fire-and-forget sync to server D1 in background (never blocks UI or queue!)
+        (async () => {
+          try {
+            const cipherThumb = await encryptThumbnail(
+              this.thumbKey!,
+              hexToBytes(item.id),
+              frameResult.thumbnailBytes,
+            );
+            await api.uploadThumb(item.id, bytesToHex(cipherThumb));
+          } catch (err) {
+            console.debug("[repairThumbnails] Failed to upload thumb to server:", err);
+          }
+        })();
       } else {
         this.failedIds.add(item.id);
       }

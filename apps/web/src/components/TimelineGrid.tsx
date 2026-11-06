@@ -255,6 +255,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     if (masterKey && thumbKey) {
       videoThumbnailRepairManager.setKeys(masterKey, thumbKey);
       videoThumbnailRepairManager.setAllItems(allLibraryItems || items);
+
+      // Fast parallel companion prefetch: fetches companion thumbnails in a single request and resolves UI instantly
+      videoThumbnailRepairManager.prefetchBatch(visibleItems, (id, repairedUrl) => {
+        setThumbUrls((prev) => ({ ...prev, [id]: repairedUrl }));
+      });
+
       for (const item of visibleItems) {
         if (needsThumbnailRepair(item)) {
           videoThumbnailRepairManager.queueItem(item, (repairedUrl) => {
@@ -270,50 +276,52 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       const toFetchFromApi: string[] = [];
       const newUrls: Record<string, string> = {};
 
-      for (const id of visibleIds) {
-        if (videoThumbnailRepairManager.isRepaired(id)) {
-          newUrls[id] = videoThumbnailRepairManager.getRepairedUrl(id)!;
-          continue;
-        }
-
-        const item = visibleItems.find((it) => it.id === id);
-        const isVideo = item ? isVideoItem(item) : false;
-        const needsRepair = item ? needsThumbnailRepair(item) : false;
-
-        // If it's a video that needs repair, verify whether IndexedDB has a verified real frame
-        if (isVideo && needsRepair) {
-          const isReal = await idb.get("verified_real_frame_v3_" + id).catch(() => null);
-          if (isReal) {
-            const cachedBytes = await idb.getCachedThumb(id);
-            if (cachedBytes) {
-              const u8 = new Uint8Array(cachedBytes as any);
-              const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
-              newUrls[id] = URL.createObjectURL(
-                new Blob([cachedBytes as BlobPart], {
-                  type: isJpeg ? "image/jpeg" : "image/webp",
-                }),
-              );
-              continue;
-            }
+      await Promise.all(
+        visibleIds.map(async (id) => {
+          if (videoThumbnailRepairManager.isRepaired(id)) {
+            newUrls[id] = videoThumbnailRepairManager.getRepairedUrl(id)!;
+            return;
           }
-          // Not yet verified as real frame: do NOT show the stale fallback placeholder.
-          // videoThumbnailRepairManager will fetch the real companion photo or frame and populate thumbUrls[id].
-          continue;
-        }
 
-        const cachedBytes = await idb.getCachedThumb(id);
-        if (cachedBytes) {
-          const u8 = new Uint8Array(cachedBytes as any);
-          const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
-          newUrls[id] = URL.createObjectURL(
-            new Blob([cachedBytes as BlobPart], {
-              type: isJpeg ? "image/jpeg" : "image/webp",
-            }),
-          );
-        } else {
-          toFetchFromApi.push(id);
-        }
-      }
+          const item = visibleItems.find((it) => it.id === id);
+          const isVideo = item ? isVideoItem(item) : false;
+          const needsRepair = item ? needsThumbnailRepair(item) : false;
+
+          // If it's a video that needs repair, verify whether IndexedDB has a verified real frame
+          if (isVideo && needsRepair) {
+            const isReal = await idb.get("verified_real_frame_v3_" + id).catch(() => null);
+            if (isReal) {
+              const cachedBytes = await idb.getCachedThumb(id);
+              if (cachedBytes) {
+                const u8 = new Uint8Array(cachedBytes as any);
+                const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+                newUrls[id] = URL.createObjectURL(
+                  new Blob([cachedBytes as BlobPart], {
+                    type: isJpeg ? "image/jpeg" : "image/webp",
+                  }),
+                );
+                return;
+              }
+            }
+            // Not yet verified as real frame: do NOT show the stale fallback placeholder.
+            // videoThumbnailRepairManager will fetch the real companion photo or frame and populate thumbUrls[id].
+            return;
+          }
+
+          const cachedBytes = await idb.getCachedThumb(id);
+          if (cachedBytes) {
+            const u8 = new Uint8Array(cachedBytes as any);
+            const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+            newUrls[id] = URL.createObjectURL(
+              new Blob([cachedBytes as BlobPart], {
+                type: isJpeg ? "image/jpeg" : "image/webp",
+              }),
+            );
+          } else {
+            toFetchFromApi.push(id);
+          }
+        }),
+      );
 
       if (toFetchFromApi.length > 0) {
         try {

@@ -206,6 +206,13 @@ describe("User Feedback Fixes Verification", () => {
 
       expect(companion3).toBeDefined();
       expect(companion3?.id).toBe("photo_0122");
+
+      // Verify VideoThumbnailRepairManager's O(1) indexed companion lookup
+      const { videoThumbnailRepairManager } = await import("../apps/web/src/utils/repairThumbnails");
+      videoThumbnailRepairManager.setAllItems(library);
+      expect(videoThumbnailRepairManager.findCompanion("IMG_0119.MOV")?.id).toBe("photo_0119");
+      expect(videoThumbnailRepairManager.findCompanion("IMG_0121 (1).MOV")?.id).toBe("photo_0121");
+      expect(videoThumbnailRepairManager.findCompanion("IMG_E0122.MOV")?.id).toBe("photo_0122");
     });
   });
 
