@@ -278,4 +278,104 @@ describe("User Feedback Fixes Verification", () => {
       expect(matchItemSearch(renamedItem, "Sunset Selfie")).toBe(true);
     });
   });
+
+  describe("Fix 7: Apple Live Photo Pairing, Recognition & Motion Integration", () => {
+    it("normalizes and pairs iPhone Live Photo companion filenames across all Apple patterns", async () => {
+      const { getLivePhotoBase, areLivePhotoCompanions } = await import("../apps/web/src/utils/repairThumbnails");
+
+      expect(getLivePhotoBase("IMG_0119.HEIC")).toBe("img_0119");
+      expect(getLivePhotoBase("IMG_0119.MOV")).toBe("img_0119");
+      expect(getLivePhotoBase("IMG_0119 (1).MOV")).toBe("img_0119");
+      expect(getLivePhotoBase("IMG_0119_hevc.MOV")).toBe("img_0119");
+
+      // Direct pair
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0119.MOV")).toBe(true);
+      // Duplicate suffix pair
+      expect(areLivePhotoCompanions("IMG_0119 (1).HEIC", "IMG_0119 (1).MOV")).toBe(true);
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0119 (1).MOV")).toBe(true);
+      // iOS Portrait / edit prefix (IMG_E0119)
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_E0119.MOV")).toBe(true);
+      // Unrelated items do not pair
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0120.MOV")).toBe(false);
+    });
+
+    it("correctly identifies companion item and prioritizes exact duplicate number", async () => {
+      const { getCompanionItem, isLivePhotoItem } = await import("../apps/web/src/utils/repairThumbnails");
+
+      const photo1: ItemManifest = {
+        id: "p1",
+        name: "IMG_0119.HEIC",
+        mime: "image/heic",
+        kind: "file",
+        size: 2500000,
+        sha256: "0".repeat(64),
+        uploadedAt: new Date().toISOString(),
+        chunks: [],
+      };
+
+      const photoDuplicate: ItemManifest = {
+        id: "p2",
+        name: "IMG_0119 (1).HEIC",
+        mime: "image/heic",
+        kind: "file",
+        size: 2500000,
+        sha256: "0".repeat(64),
+        uploadedAt: new Date().toISOString(),
+        chunks: [],
+      };
+
+      const movDuplicate: ItemManifest = {
+        id: "m2",
+        name: "IMG_0119 (1).MOV",
+        mime: "video/quicktime",
+        kind: "file",
+        size: 3200000,
+        durationMs: 2980,
+        sha256: "0".repeat(64),
+        uploadedAt: new Date().toISOString(),
+        chunks: [],
+      };
+
+      const allItems = [photo1, photoDuplicate, movDuplicate];
+
+      // Exact match check: IMG_0119 (1).MOV pairs with IMG_0119 (1).HEIC
+      const companion = getCompanionItem(movDuplicate, allItems);
+      expect(companion?.id).toBe("p2");
+
+      // Verify isLivePhotoItem
+      expect(isLivePhotoItem(movDuplicate, allItems)).toBe(true);
+      expect(isLivePhotoItem(photoDuplicate, allItems)).toBe(true);
+      expect(isLivePhotoItem(photo1, allItems)).toBe(true);
+    });
+
+    it("matches Live Photos using the is:live directive in search filter", () => {
+      const liveMov: ItemManifest = {
+        id: "m_live",
+        name: "IMG_0119 (1).MOV",
+        mime: "video/quicktime",
+        kind: "file",
+        size: 3200000,
+        durationMs: 3000,
+        sha256: "0".repeat(64),
+        uploadedAt: new Date().toISOString(),
+        chunks: [],
+      };
+
+      const regularLongVideo: ItemManifest = {
+        id: "v_long",
+        name: "vacation_video.mp4",
+        mime: "video/mp4",
+        kind: "file",
+        size: 85000000,
+        durationMs: 45000,
+        sha256: "0".repeat(64),
+        uploadedAt: new Date().toISOString(),
+        chunks: [],
+      };
+
+      expect(matchItemSearch(liveMov, "is:live")).toBe(true);
+      expect(matchItemSearch(liveMov, "is:livephoto")).toBe(true);
+      expect(matchItemSearch(regularLongVideo, "is:live")).toBe(false);
+    });
+  });
 });

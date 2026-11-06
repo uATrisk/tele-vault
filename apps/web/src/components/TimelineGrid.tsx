@@ -13,6 +13,7 @@ import {
   videoThumbnailRepairManager,
   isVideoItem,
   needsThumbnailRepair,
+  isLivePhotoItem,
 } from "../utils/repairThumbnails";
 
 interface TimelineGridProps {
@@ -511,6 +512,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                 {rowData.items?.map((item) => {
                   const isSelected = selectedIds.has(item.id);
                   const isVideo = isVideoItem(item);
+                  const isLive = isLivePhotoItem(item, allLibraryItems || items);
                   const isStarred = item.starred || item.favorite;
                   const url = videoThumbnailRepairManager.getRepairedUrl(item.id) || thumbUrls[item.id];
 
@@ -591,8 +593,16 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         </div>
                       )}
 
-                      {/* Video duration badge */}
-                      {isVideo && (
+                      {/* Live Photo badge or Video duration badge */}
+                      {isLive ? (
+                        <div
+                          className="absolute top-2 right-12 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border border-white/15"
+                          title="Apple Live Photo"
+                        >
+                          <Icon name="live_photo" size={11} className="text-white" />
+                          <span>LIVE</span>
+                        </div>
+                      ) : isVideo ? (
                         <div className="absolute top-2 right-12 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none">
                           <Icon name="play_arrow" size={12} />
                           {item.durationMs
@@ -603,7 +613,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                                 .padStart(2, "0")}`
                             : "Video"}
                         </div>
-                      )}
+                      ) : null}
 
                       {/* Hover Filename & Quick Rename pill */}
                       <div

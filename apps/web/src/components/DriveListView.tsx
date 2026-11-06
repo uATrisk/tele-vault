@@ -4,6 +4,7 @@ import { Icon } from "./ui/Icon";
 import { Checkbox } from "./ui/Checkbox";
 import { getFileTypeMeta } from "../utils/fileType";
 import { formatBytes, formatDriveDate, formatRecordedAndUploadedDates } from "../utils/folderTree";
+import { isLivePhotoItem } from "../utils/repairThumbnails";
 import { UploadQueueItem } from "../upload/uploader";
 import { StarRatingButton } from "./StarRatingButton";
 
@@ -12,6 +13,7 @@ export type SortOrder = "asc" | "desc";
 
 interface DriveListViewProps {
   items: ItemManifest[];
+  allItems?: ItemManifest[];
   uploadingItems?: UploadQueueItem[];
   onCancelUpload?: (id: string) => void;
   selectedIds: Set<string>;
@@ -35,6 +37,7 @@ interface DriveListViewProps {
 
 export const DriveListView: React.FC<DriveListViewProps> = ({
   items,
+  allItems,
   uploadingItems,
   onCancelUpload,
   selectedIds,
@@ -294,6 +297,15 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                     <span className="truncate max-w-xs sm:max-w-md lg:max-w-lg">
                       {item.name}
                     </span>
+                    {isLivePhotoItem(item, allItems || items) && (
+                      <span
+                        title="Apple Live Photo"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-medium border border-amber-500/30 shrink-0 select-none"
+                      >
+                        <Icon name="live_photo" size={10} />
+                        LIVE
+                      </span>
+                    )}
                     {(item.starred || item.favorite || (item.rating && item.rating > 0)) && (
                       <span
                         title={item.rating ? `${item.rating} Stars` : "Starred"}

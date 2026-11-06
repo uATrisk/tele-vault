@@ -59,6 +59,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [hoverPosition, setHoverPosition] = useState<number>(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [centerAnimation, setCenterAnimation] = useState<"play" | "pause" | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPlaybackError(null);
+  }, [src]);
 
   // Sync volume state
   useEffect(() => {
@@ -328,11 +333,41 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
+        onError={(e) => {
+          const err = (e.target as HTMLVideoElement).error;
+          let msg = "Video playback is not supported directly in this browser.";
+          if (err?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
+            msg = "This video codec (e.g. QuickTime HEVC) is not supported by your browser's video decoder.";
+          }
+          setPlaybackError(msg);
+        }}
         onEnded={() => {
           setIsPlaying(false);
           onEnded?.();
         }}
       />
+
+      {/* Codec Error Fallback */}
+      {playbackError && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center p-6 bg-black/85 backdrop-blur-md text-center max-w-sm mx-auto my-auto rounded-2xl border border-white/10 shadow-2xl space-y-3">
+          <div className="w-12 h-12 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center border border-amber-500/25">
+            <svg className="w-6 h-6 stroke-current fill-none stroke-2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+          </div>
+          <h4 className="text-sm font-semibold text-white">Browser Playback Notice</h4>
+          <p className="text-xs text-white/70 leading-relaxed">{playbackError}</p>
+          <a
+            href={src}
+            download
+            className="px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium transition-colors border border-white/15 cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <span>Download file to view locally</span>
+          </a>
+        </div>
+      )}
 
       {/* Center Play/Pause Ripple Indicator */}
       {centerAnimation && (

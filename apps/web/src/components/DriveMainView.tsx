@@ -757,6 +757,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       <DriveFileCard
                         key={file.id}
                         item={file}
+                        allItems={allItems}
                         thumbKey={thumbKey}
                         isSelected={selectedIds.has(file.id)}
                         selectedItemIds={Array.from(selectedIds)}
@@ -799,6 +800,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                     <DriveFileCard
                       key={file.id}
                       item={file}
+                      allItems={allItems}
                       thumbKey={thumbKey}
                       isSelected={selectedIds.has(file.id)}
                       selectedItemIds={Array.from(selectedIds)}
@@ -855,6 +857,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                   </div>
                   <DriveListView
                     items={group.files}
+                    allItems={allItems}
                     uploadingItems={[]}
                     selectedIds={selectedIds}
                     onToggleSelect={onToggleSelect}
@@ -884,6 +887,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               <div className="space-y-4">
                 <DriveListView
                   items={paginatedListItems}
+                  allItems={allItems}
                   uploadingItems={activeFolderUploads}
                   onCancelUpload={onCancelUpload}
                   selectedIds={selectedIds}
@@ -931,7 +935,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       {/* 5. Drag-and-Drop Full-Panel Overlay */}
       {isDragOverOverlay && (
         <div className="absolute inset-3 sm:inset-5 z-40 bg-[#E8F0FE]/95 dark:bg-[#1A2733]/95 border-2 border-dashed border-[#1A73E8] dark:border-[#8AB4F8] rounded-3xl flex flex-col items-center justify-center p-8 backdrop-blur-md pointer-events-none animate-in fade-in zoom-in-95 duration-150 shadow-2xl">
-          <div className="w-20 h-20 rounded-3xl bg-surface/90 dark:bg-[#1E1F20]/90 shadow-xl border border-[#1A73E8]/20 flex items-center justify-center text-[#1A73E8] dark:text-[#8AB4F8] mb-4 animate-bounce">
+          <div className="w-20 h-20 rounded-3xl bg-surface/90 dark:bg-[#1E1F20]/90 shadow-xl border border-[#1A73E8]/20 flex items-center justify-center text-[#1A73E8] dark:text-[#8AB4F8] mb-4 transition-transform duration-200">
             <Icon name="upload" size={40} />
           </div>
           <h3 className="text-xl font-semibold text-text-primary text-center">

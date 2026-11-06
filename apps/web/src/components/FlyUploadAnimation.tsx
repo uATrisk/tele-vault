@@ -106,12 +106,10 @@ export const FlyUploadAnimation: React.FC<FlyUploadAnimationProps> = ({
               targetEl.animate(
                 [
                   { transform: "scale(1)" },
-                  { transform: "scale(1.3)" },
-                  { transform: "scale(0.9)" },
                   { transform: "scale(1.08)" },
                   { transform: "scale(1)" },
                 ],
-                { duration: 400, easing: "cubic-bezier(0.175, 0.885, 0.32, 1.275)" },
+                { duration: 250, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
               );
             }
             onComplete();

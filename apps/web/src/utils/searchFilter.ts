@@ -72,6 +72,15 @@ export function matchItemSearch(item: ItemManifest, rawQuery: string): boolean {
         if (meta.category !== "audio") return false;
       } else if (directive === "archive" || directive === "zip") {
         if (meta.category !== "archive") return false;
+      } else if (directive === "live" || directive === "livephoto") {
+        const isMov = /\.mov$/i.test(item.name) || item.mime === "video/quicktime";
+        const isShortMov = isMov && (!item.durationMs || item.durationMs <= 4500);
+        const hasLiveName = /(?:img_\d+|img_e\d+)/i.test(item.name);
+        if (!isShortMov && !hasLiveName) return false;
+      } else if (directive === "heic") {
+        if (!/\.(heic|heif)$/i.test(item.name)) return false;
+      } else if (directive === "raw" || directive === "dng") {
+        if (!/\.(dng|raw|cr2|nef|arw|tiff?)$/i.test(item.name)) return false;
       }
       continue;
     }

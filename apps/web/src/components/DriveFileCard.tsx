@@ -7,12 +7,16 @@ import { getFileTypeMeta } from "../utils/fileType";
 import { api } from "../api";
 import { hexToBytes } from "@televault/crypto";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
-import { videoThumbnailRepairManager } from "../utils/repairThumbnails";
+import {
+  videoThumbnailRepairManager,
+  isLivePhotoItem,
+} from "../utils/repairThumbnails";
 import { truncateMiddle } from "../lib/utils";
 import { StarRatingButton } from "./StarRatingButton";
 
 interface DriveFileCardProps {
   item: ItemManifest;
+  allItems?: ItemManifest[];
   thumbKey: CryptoKey | null;
   isSelected: boolean;
   onSelect: (e: React.MouseEvent) => void;
@@ -32,6 +36,7 @@ interface DriveFileCardProps {
 
 export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   item,
+  allItems,
   thumbKey,
   isSelected,
   selectedItemIds,
@@ -279,8 +284,16 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           </div>
         )}
 
-        {/* Video duration badge */}
-        {meta.category === "video" && (
+        {/* Live Photo badge or Video duration badge */}
+        {isLivePhotoItem(item, allItems) ? (
+          <div
+            className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-medium tracking-wide shadow-sm border border-white/15"
+            title="Apple Live Photo"
+          >
+            <Icon name="live_photo" size={11} className="text-white" />
+            <span>LIVE</span>
+          </div>
+        ) : meta.category === "video" ? (
           <div className="absolute bottom-2 right-2 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-[2px] text-white text-[10px] font-mono shadow-sm">
             <Icon name="play_arrow" size={12} />
             {item.durationMs
@@ -291,7 +304,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
                   .padStart(2, "0")}`
               : "Video"}
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* 2. File Name Row (Below Preview) */}

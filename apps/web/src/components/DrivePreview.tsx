@@ -27,7 +27,12 @@ import { StarRatingButton } from "./StarRatingButton";
 import { getFileTypeMeta, isTextFile } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
-import { videoThumbnailRepairManager } from "../utils/repairThumbnails";
+import {
+  videoThumbnailRepairManager,
+  isLivePhotoItem,
+  getCompanionItem,
+  isVideoItem,
+} from "../utils/repairThumbnails";
 import {
   calculateZoomFactor,
   clampZoom,
@@ -53,6 +58,7 @@ interface DrivePreviewProps {
   isTrashView?: boolean;
   onRestore?: (item: ItemManifest) => void;
   onDeleteForever?: (item: ItemManifest) => void;
+  onSelectItem?: (item: ItemManifest) => void;
 }
 
 export const DrivePreview: React.FC<DrivePreviewProps> = ({
@@ -70,6 +76,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   isTrashView,
   onRestore,
   onDeleteForever,
+  onSelectItem,
 }) => {
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -113,6 +120,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const companionItem = useMemo(
+    () => getCompanionItem(item, allItems),
+    [item, allItems],
+  );
+  const isLive = Boolean(companionItem || isLivePhotoItem(item, allItems));
+  const [isPlayingLiveMotion, setIsPlayingLiveMotion] = useState(false);
+  const [liveMotionUrl, setLiveMotionUrl] = useState<string | null>(null);
+  const [isLoadingLiveMotion, setIsLoadingLiveMotion] = useState(false);
+
   useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -148,6 +164,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         return isRawImage ? "Original RAW" : `Original (${formatBytes(item.size)})`;
       }
       return isRawImage ? "RAW Preview" : "Grid Preview";
+    }
+    if (isLive && isVid) {
+      if (item.preview) {
+        return item.preview.isSampled ? "Live Motion (144p)" : "Live Motion Clip";
+      }
+      return "Live Motion Clip";
     }
     if (item.preview) {
       const p = item.preview;
@@ -554,7 +576,74 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setDownloadProgress(null);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setIsPlayingLiveMotion(false);
+    setLiveMotionUrl(null);
+    setIsLoadingLiveMotion(false);
   }, [item.id]);
+
+  const playLiveMotion = useCallback(async () => {
+    if (!companionItem || !masterKey) return;
+    const cached = preloadedBlobsRef.current.get(companionItem.id);
+    if (cached) {
+      setLiveMotionUrl(cached);
+      setIsPlayingLiveMotion(true);
+      return;
+    }
+    try {
+      setIsLoadingLiveMotion(true);
+      const shouldLoadPreview = Boolean(
+        companionItem.preview &&
+          companionItem.preview.chunks &&
+          companionItem.preview.chunks.length > 0,
+      );
+      const chunksToLoad = shouldLoadPreview
+        ? companionItem.preview!.chunks
+        : companionItem.chunks;
+      const totalChunks = chunksToLoad.length;
+      const subkeyLabel = shouldLoadPreview
+        ? `file/${companionItem.id}/preview`
+        : `file/${companionItem.id}`;
+      const fileKey = await deriveSubkey(masterKey, subkeyLabel);
+      const fileIdBytes = hexToBytes(companionItem.id);
+      const decryptedChunks: Uint8Array[] = [];
+      let totalBytes = 0;
+
+      for (let idx = 0; idx < totalChunks; idx++) {
+        const c = chunksToLoad[idx];
+        const cipherBytes = await api.downloadChunk(c.fileId);
+        const plainBytes = await decryptChunk(
+          fileKey,
+          fileIdBytes,
+          idx,
+          totalChunks,
+          cipherBytes,
+        );
+        decryptedChunks.push(plainBytes);
+        totalBytes += plainBytes.byteLength;
+      }
+
+      const fullBuffer = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of decryptedChunks) {
+        fullBuffer.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+
+      const isChromium =
+        typeof navigator !== "undefined" &&
+        /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
+      const mime = isChromium ? "video/mp4" : "video/quicktime";
+      const blob = new Blob([fullBuffer], { type: mime });
+      const objUrl = URL.createObjectURL(blob);
+      preloadedBlobsRef.current.set(companionItem.id, objUrl);
+      setLiveMotionUrl(objUrl);
+      setIsLoadingLiveMotion(false);
+      setIsPlayingLiveMotion(true);
+    } catch (err) {
+      console.error("Failed to load Live Photo motion:", err);
+      setIsLoadingLiveMotion(false);
+    }
+  }, [companionItem, masterKey]);
 
   useEffect(() => {
     if (zoom > 1.2 && !viewOriginalImage && isImg && !isRawImage && item.size <= 30 * 1024 * 1024) {
@@ -1203,6 +1292,46 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </div>
           )}
 
+          {/* Live Photo Motion Button for photos with companion MOV */}
+          {companionItem && isVideoItem(companionItem) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
+                else playLiveMotion();
+              }}
+              className={`px-3 py-1 rounded-lg transition-all font-medium text-xs flex items-center gap-1.5 select-none shrink-0 mr-1 ${
+                isPlayingLiveMotion
+                  ? "bg-amber-400 text-black font-semibold shadow-md ring-1 ring-amber-300"
+                  : "bg-white/10 hover:bg-white/20 text-white/90 border border-white/15"
+              }`}
+              title={isPlayingLiveMotion ? "Stop Live Photo motion" : "Play Live Photo motion"}
+            >
+              <Icon
+                name="live_photo"
+                size={13}
+                className={isPlayingLiveMotion ? "animate-spin" : ""}
+              />
+              <span>LIVE</span>
+              {isLoadingLiveMotion && (
+                <Icon name="spinner" size={12} className="animate-spin text-white" />
+              )}
+            </button>
+          )}
+
+          {/* Switch to Still Photo button for MOV companion clips */}
+          {companionItem && !isVideoItem(companionItem) && onSelectItem && (
+            <button
+              type="button"
+              onClick={() => onSelectItem(companionItem)}
+              className="px-3 py-1 rounded-lg transition-all font-medium text-xs flex items-center gap-1.5 select-none shrink-0 mr-1 bg-white/10 hover:bg-white/20 text-white/90 border border-white/15"
+              title={`View paired still photo (${companionItem.name})`}
+            >
+              <Icon name="image" size={13} />
+              <span>Still Photo</span>
+            </button>
+          )}
+
           {!(isVid && !mediaUrl) && (
             <Button
               size="sm"
@@ -1456,6 +1585,54 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 }}
                 className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl pointer-events-none select-none"
               />
+
+              {/* Apple-style floating LIVE badge overlay in photo */}
+              {companionItem && isVideoItem(companionItem) && (
+                <button
+                  type="button"
+                  aria-label={isPlayingLiveMotion ? "Stop Live Photo motion" : "Play Live Photo motion"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
+                    else playLiveMotion();
+                  }}
+                  className={`absolute top-6 left-6 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md transition-all duration-200 cursor-pointer shadow-lg select-none border ${
+                    isPlayingLiveMotion
+                      ? "bg-amber-400 text-black border-amber-300 font-semibold scale-105"
+                      : "bg-black/60 hover:bg-black/80 text-white border-white/20 hover:scale-105"
+                  }`}
+                  title="Play Live Photo motion"
+                >
+                  <Icon
+                    name="live_photo"
+                    size={14}
+                    className={isPlayingLiveMotion ? "animate-spin text-black" : "text-white"}
+                  />
+                  <span className="text-xs font-semibold tracking-wider">LIVE</span>
+                  {isLoadingLiveMotion && (
+                    <Icon name="spinner" size={13} className="animate-spin text-white" />
+                  )}
+                </button>
+              )}
+
+              {/* Seamless Live Motion Video Player */}
+              {isPlayingLiveMotion && liveMotionUrl && (
+                <video
+                  src={liveMotionUrl}
+                  autoPlay
+                  playsInline
+                  style={{
+                    transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                    transformOrigin: "center center",
+                  }}
+                  className="absolute max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl z-20 cursor-pointer"
+                  onEnded={() => setIsPlayingLiveMotion(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsPlayingLiveMotion(false);
+                  }}
+                />
+              )}
             </div>
           )
         ) : (
@@ -1870,6 +2047,38 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
             {/* Information List */}
             <div className="space-y-3.5 text-xs">
+              {isLive && (
+                <div className="flex items-center justify-between py-1 border-b border-white/5">
+                  <span className="text-white/50">Media Type</span>
+                  <span className="font-medium text-amber-300 flex items-center gap-1.5">
+                    <Icon name="live_photo" size={13} />
+                    Apple Live Photo
+                  </span>
+                </div>
+              )}
+
+              {companionItem && (
+                <div className="flex items-center justify-between py-1 border-b border-white/5">
+                  <span className="text-white/50">
+                    {isVideoItem(companionItem) ? "Paired Video" : "Paired Photo"}
+                  </span>
+                  {onSelectItem ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectItem(companionItem)}
+                      className="font-mono text-amber-400 hover:text-amber-300 hover:underline truncate max-w-[180px] text-right cursor-pointer"
+                      title={`Switch to ${companionItem.name}`}
+                    >
+                      {companionItem.name} ↗
+                    </button>
+                  ) : (
+                    <span className="font-mono text-white/90 truncate max-w-[180px]">
+                      {companionItem.name}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-between py-1 border-b border-white/5">
                 <span className="text-white/50">Size</span>
                 <span className="font-mono text-white/90">{formatBytes(item.size)}</span>

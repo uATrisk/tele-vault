@@ -55,6 +55,54 @@ export function areLivePhotoCompanions(nameA: string, nameB: string): boolean {
   return normA === normB;
 }
 
+export function getCompanionItem(
+  item: ItemManifest,
+  allItems?: ItemManifest[],
+): ItemManifest | undefined {
+  if (!allItems || allItems.length === 0) return undefined;
+  const isVideo = isVideoItem(item);
+  const candidates = allItems.filter(
+    (it) =>
+      it.id !== item.id &&
+      !it.trashed &&
+      isVideoItem(it) !== isVideo &&
+      areLivePhotoCompanions(item.name, it.name),
+  );
+  if (candidates.length <= 1) return candidates[0];
+  // Prefer exact base name match (e.g. "IMG_0119 (1).MOV" matches "IMG_0119 (1).HEIC")
+  const dot = item.name.lastIndexOf(".");
+  const exactNameBase = (dot > 0 ? item.name.slice(0, dot) : item.name).toLowerCase();
+  const exactMatch = candidates.find((c) => {
+    const cDot = c.name.lastIndexOf(".");
+    const cBase = (cDot > 0 ? c.name.slice(0, cDot) : c.name).toLowerCase();
+    return cBase === exactNameBase;
+  });
+  return exactMatch || candidates[0];
+}
+
+export function isLivePhotoItem(
+  item: ItemManifest,
+  allItems?: ItemManifest[],
+): boolean {
+  if (item.trashed) return false;
+  // If companion exists in library, it is 100% a Live Photo pair
+  if (allItems && getCompanionItem(item, allItems)) return true;
+  // Standard iPhone Live Photo video heuristics:
+  const isMov = /\.mov$/i.test(item.name) || item.mime === "video/quicktime";
+  if (isMov) {
+    // 1. Duration heuristic: iPhone Live Photo videos are ~2.5 to 3.5 seconds
+    if (item.durationMs && item.durationMs > 0 && item.durationMs <= 4500) {
+      return true;
+    }
+    // 2. Name & size heuristic: iPhone camera files (IMG_xxxx or IMG_Exxxx) under 15 MB
+    const base = getLivePhotoBase(item.name);
+    if (/^img_(?:e)?\d+$/i.test(base) && item.size <= 15 * 1024 * 1024) {
+      return true;
+    }
+  }
+  return false;
+}
+
 class VideoThumbnailRepairManager {
   private activeCount = 0;
   private maxConcurrent = 8;

@@ -1917,6 +1917,7 @@ export const App: React.FC = () => {
             allItems={activePreviewList}
             masterKey={masterKey}
             onClose={() => setPreviewItem(null)}
+            onSelectItem={(target) => setPreviewItem(target)}
             onNext={() => {
               if (activePreviewList.length <= 1) return;
               const idx = activePreviewList.findIndex((i) => i.id === previewItem.id);
