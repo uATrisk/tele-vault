@@ -14,7 +14,7 @@ interface StarRatingButtonProps {
   onToggleStar?: () => void;
   onRate?: (rating: number) => void;
   className?: string;
-  size?: "sm" | "md";
+  size?: "mini" | "sm" | "md";
   alwaysVisible?: boolean;
 }
 
@@ -23,7 +23,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
   onToggleStar,
   onRate,
   className = "",
-  size = "sm",
+  size = "mini",
   alwaysVisible = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -73,12 +73,12 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
       className={`relative inline-flex items-center rounded-full transition-all duration-150 select-none ${
         alwaysVisible
           ? isStarred
-            ? "opacity-100 bg-neutral-900/85 text-amber-400 border border-amber-400/40 shadow-lg backdrop-blur-md"
-            : "opacity-100 bg-neutral-900/75 hover:bg-neutral-900/95 text-white/90 border border-white/20 backdrop-blur-md shadow hover:scale-105"
+            ? "opacity-100 bg-neutral-950/70 text-amber-400 border border-amber-400/30 shadow-xs backdrop-blur-md"
+            : "opacity-100 bg-neutral-950/50 hover:bg-neutral-950/80 text-white/80 border border-white/15 backdrop-blur-md shadow-xs hover:scale-105"
           : isStarred
-            ? "opacity-100 bg-neutral-900/85 text-amber-400 border border-amber-400/40 shadow-lg backdrop-blur-md"
-            : "opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 bg-neutral-900/75 hover:bg-neutral-900/95 text-white/90 border border-white/20 backdrop-blur-md shadow hover:scale-105"
-      } ${isOpen ? "!opacity-100 ring-2 ring-amber-400/50" : ""} ${className}`}
+            ? "opacity-100 bg-neutral-950/70 text-amber-400 border border-amber-400/30 shadow-xs backdrop-blur-md"
+            : "opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 bg-neutral-950/50 hover:bg-neutral-950/80 text-white/80 border border-white/15 backdrop-blur-md shadow-xs hover:scale-105"
+      } ${isOpen ? "!opacity-100 ring-1 ring-amber-400/50" : ""} ${className}`}
       onClick={(e) => e.stopPropagation()}
     >
       {/* 1-Click Quick Toggle Star */}
@@ -93,17 +93,25 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
             : "Click to star (5★)"
         }
         onClick={handleQuickStar}
-        className={`flex items-center gap-1 rounded-l-full transition-all active:scale-95 hover:bg-white/15 focus:outline-none ${
-          size === "sm" ? "p-1.5 pl-2" : "p-2 pl-2.5"
+        className={`flex items-center gap-0.5 rounded-l-full transition-all active:scale-95 hover:bg-white/15 focus:outline-none cursor-pointer ${
+          size === "mini"
+            ? isStarred ? "py-0.5 pl-1.5 pr-0.5" : "p-0.5 px-1.5"
+            : size === "sm"
+              ? "p-1.5 pl-2"
+              : "p-2 pl-2.5"
         }`}
       >
         <Icon
           name={isStarred ? "star_filled" : "star"}
-          size={size === "sm" ? 16 : 18}
-          className={isStarred ? "text-amber-400" : "text-white/90 hover:text-amber-300"}
+          size={size === "mini" ? 10 : size === "sm" ? 13 : 16}
+          className={isStarred ? "text-amber-400" : "text-white/85 hover:text-amber-300"}
         />
         {isStarred && currentRating > 0 && (
-          <span className="text-[11px] font-bold tracking-tight text-amber-300 pr-0.5 font-mono leading-none">
+          <span
+            className={`font-bold font-mono tracking-tight text-amber-300 leading-none ${
+              size === "mini" ? "text-[9px]" : "text-[10px]"
+            }`}
+          >
             {currentRating}
           </span>
         )}
@@ -117,12 +125,18 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
             aria-label="Star rating options"
             title="Choose 1-5 star rating"
             onClick={(e) => e.stopPropagation()}
-            className={`rounded-r-full text-white/80 hover:text-white hover:bg-white/15 transition-all focus:outline-none ${
-              size === "sm" ? "p-1.5 pr-2" : "p-2 pr-2.5"
+            className={`rounded-r-full text-white/60 hover:text-white hover:bg-white/15 transition-all focus:outline-none cursor-pointer ${
+              size === "mini"
+                ? "py-0.5 pr-1 pl-0.5"
+                : size === "sm"
+                  ? "p-1.5 pr-2"
+                  : "p-2 pr-2.5"
             }`}
           >
             <svg
-              className={`w-3.5 h-3.5 transition-transform duration-150 ${isOpen ? "rotate-180 text-amber-400" : "text-white/80"}`}
+              className={`transition-transform duration-150 ${
+                size === "mini" ? "w-2 h-2" : "w-3 h-3"
+              } ${isOpen ? "rotate-180 text-amber-400" : "text-white/60"}`}
               viewBox="0 0 20 20"
               fill="currentColor"
             >

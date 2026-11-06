@@ -7,6 +7,7 @@ import { getFileTypeMeta } from "../utils/fileType";
 import { api } from "../api";
 import { hexToBytes } from "@televault/crypto";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
+import { videoThumbnailRepairManager } from "../utils/repairThumbnails";
 import { truncateMiddle } from "../lib/utils";
 import { StarRatingButton } from "./StarRatingButton";
 
@@ -52,6 +53,9 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const hasVisualThumb = meta.category === "image" || meta.category === "video";
+  const isVideo = meta.category === "video" || item.mime.startsWith("video/");
+  const isAudio = meta.category === "audio" || item.mime.startsWith("audio/");
+  const isTrashed = !!(item.trashed || isTrashView);
 
   const blurPlaceholder = React.useMemo(() => {
     return hasVisualThumb
@@ -62,6 +66,11 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   // Decrypt thumbnail if available via prioritized background queue
   useEffect(() => {
     if (!thumbKey || !hasVisualThumb) return;
+
+    if (isVideo && videoThumbnailRepairManager.isRepaired(item.id)) {
+      setThumbUrl(videoThumbnailRepairManager.getRepairedUrl(item.id)!);
+    }
+
     const cancel = thumbnailQueue.request(
       item.id,
       async () => {
@@ -71,12 +80,19 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       thumbKey,
       (url) => setThumbUrl(url),
     );
-    return cancel;
-  }, [item.id, thumbKey, hasVisualThumb]);
 
-  const isTrashed = !!(item.trashed || isTrashView);
-  const isVideo = meta.category === "video" || item.mime.startsWith("video/");
-  const isAudio = meta.category === "audio" || item.mime.startsWith("audio/");
+    const unsubRepair = isVideo
+      ? videoThumbnailRepairManager.subscribe(item.id, (repairedUrl) => {
+          setThumbUrl(repairedUrl);
+        })
+      : undefined;
+
+    return () => {
+      cancel();
+      if (unsubRepair) unsubRepair();
+    };
+  }, [item.id, thumbKey, hasVisualThumb, isVideo]);
+
   const previewLabel = isVideo
     ? "Play preview"
     : isAudio

@@ -27,6 +27,7 @@ import { StarRatingButton } from "./StarRatingButton";
 import { getFileTypeMeta, isTextFile } from "../utils/fileType";
 import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
+import { videoThumbnailRepairManager } from "../utils/repairThumbnails";
 import {
   calculateZoomFactor,
   clampZoom,
@@ -48,6 +49,7 @@ interface DrivePreviewProps {
   onRate?: (item: ItemManifest, rating: number) => void;
   onTrash: (item: ItemManifest) => void;
   onOpenDetails?: () => void;
+  onRename?: (item: ItemManifest) => void;
   isTrashView?: boolean;
   onRestore?: (item: ItemManifest) => void;
   onDeleteForever?: (item: ItemManifest) => void;
@@ -64,6 +66,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   onRate,
   onTrash,
   onOpenDetails,
+  onRename,
   isTrashView,
   onRestore,
   onDeleteForever,
@@ -430,9 +433,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       // Tab Crash Prevention (Google Drive Pattern):
-      // Only play preview if available, or if the user explicitly clicked "Play original".
-      // Videos without a preview must NEVER be automatically buffered into browser memory.
-      if (isVid && !isPreviewAvailable && !forcePlayOriginal) {
+      // Only play preview if available, or if the user explicitly clicked "Play original",
+      // or if this is a small video (<= 10 MB, e.g. iPhone Live Photos/short clips) which safely plays original.
+      if (isVid && !isPreviewAvailable && !forcePlayOriginal && !isSmallVideo) {
         setIsLoading(false);
         setMediaUrl(null);
         return;
@@ -448,11 +451,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           ? `file/${item.id}/preview`
           : `file/${item.id}`;
         let targetMime = shouldLoadPreview ? item.preview!.mime : item.mime;
-        if (!targetMime || targetMime === "application/octet-stream") {
+        const isChromium =
+          typeof navigator !== "undefined" &&
+          /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
+        if (!targetMime || targetMime === "application/octet-stream" || targetMime === "video/quicktime") {
           const ext = item.name.split(".").pop()?.toLowerCase();
           if (ext === "mp4" || ext === "m4v") targetMime = "video/mp4";
           else if (ext === "webm") targetMime = "video/webm";
-          else if (ext === "mov") targetMime = "video/quicktime";
+          else if (ext === "mov") targetMime = isChromium ? "video/mp4" : "video/quicktime";
           else if (ext === "mkv") targetMime = "video/x-matroska";
           else if (meta.category === "video") targetMime = "video/mp4";
           else if (ext === "mp3") targetMime = "audio/mpeg";
@@ -742,6 +748,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           e.preventDefault();
           onTrash(item);
         }
+      } else if (e.key === "F2") {
+        if (!isTrashView && onRename) {
+          e.preventDefault();
+          onRename(item);
+        }
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -753,6 +764,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     onToggleStar,
     onRate,
     onTrash,
+    onRename,
     item,
     meta.category,
     showInfo,
@@ -1096,11 +1108,27 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           >
             <Icon name="arrow_back" size={20} />
           </IconButton>
-          <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="flex items-center gap-2 overflow-hidden">
             <Icon name={meta.icon} size={20} className={meta.color} />
-            <span className="font-medium text-sm truncate max-w-xs sm:max-w-md">
-              {item.name}
-            </span>
+            {onRename && !isTrashView ? (
+              <button
+                type="button"
+                onClick={() => onRename(item)}
+                title="Click to rename photo (F2)"
+                className="group/name flex items-center gap-1.5 font-medium text-sm truncate max-w-xs sm:max-w-md hover:text-accent dark:hover:text-amber-300 transition-colors cursor-pointer text-left focus:outline-none"
+              >
+                <span className="truncate">{item.name}</span>
+                <Icon
+                  name="edit"
+                  size={14}
+                  className="opacity-0 group-hover/name:opacity-80 transition-opacity text-white/70 shrink-0"
+                />
+              </button>
+            ) : (
+              <span className="font-medium text-sm truncate max-w-xs sm:max-w-md">
+                {item.name}
+              </span>
+            )}
             {previewBadgeText && (
               <span
                 data-testid="preview-label"

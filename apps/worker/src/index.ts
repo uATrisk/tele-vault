@@ -57,7 +57,7 @@ app.use("*", async (c, next) => {
   // CSP: Strict same-origin only, frame-ancestors none, no third-party scripts (S5, S6)
   res.headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
   );
 
   if (c.env.ENVIRONMENT !== "dev") {
@@ -614,6 +614,63 @@ app.get("/api/uploads/orphans", async (c) => {
   });
 });
 
+async function syncLeftoverMeta(db: D1Database, cutoffTime?: number) {
+  const sixHoursAgo = cutoffTime ?? Date.now() - 6 * 3600 * 1000;
+  const leftoverRow = await db
+    .prepare(
+      `SELECT count(*) as count,
+              COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as size_bytes,
+              MIN(p.created_at) as oldest_created_at
+       FROM pending_chunks p
+       LEFT JOIN chunks c ON p.message_id = c.message_id
+       WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
+    )
+    .bind(sixHoursAgo)
+    .first<{
+      count: number;
+      size_bytes: number;
+      oldest_created_at: number | null;
+    }>();
+
+  const leftoverCount = leftoverRow?.count || 0;
+  const leftoverBytes = leftoverRow?.size_bytes || 0;
+  const oldestCreatedAt = leftoverRow?.oldest_created_at ?? null;
+  const hoursRemaining =
+    oldestCreatedAt !== null
+      ? Math.max(
+          0,
+          Math.floor(
+            (48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000,
+          ),
+        )
+      : 48;
+
+  await db.batch([
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_chunks_count', ?)",
+      )
+      .bind(String(leftoverCount)),
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_chunks_bytes', ?)",
+      )
+      .bind(String(leftoverBytes)),
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_last_counted_at', ?)",
+      )
+      .bind(new Date().toISOString()),
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_hours_remaining', ?)",
+      )
+      .bind(String(hoursRemaining)),
+  ]);
+
+  return { leftoverCount, leftoverBytes, hoursRemaining };
+}
+
 const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   const body = await c.req.json().catch(() => ({}));
   const excludeUploadIds: string[] = Array.isArray(body?.excludeUploadIds)
@@ -629,8 +686,8 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   const limit = Math.min(Math.max(1, parseInt(rawLimit?.toString() || "15", 10)), 25);
 
   // Part D: By default exclude anything with a heartbeat in the last 6 hours (not 36),
-  // unless user ticks "Also include recently paused uploads"
-  const cutoffMs = includeRecent ? 5 * 60 * 1000 : 6 * 3600 * 1000;
+  // unless user ticks "Also include recently paused uploads" or clicks cleanup
+  const cutoffMs = includeRecent ? 0 : 6 * 3600 * 1000;
   const cutoffTime = Date.now() - cutoffMs;
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
   const tg = new TelegramClient(c.env);
@@ -646,7 +703,7 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     `SELECT COUNT(*) as total_count
      FROM pending_chunks p
      LEFT JOIN chunks c ON p.message_id = c.message_id
-     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
+     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) <= ?`,
   )
     .bind(cutoffTime)
     .first<{ total_count: number }>();
@@ -659,7 +716,7 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
             (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) as last_seen_at
      FROM pending_chunks p
      LEFT JOIN chunks c ON p.message_id = c.message_id
-     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?
+     WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) <= ?
      ORDER BY p.created_at ASC
      LIMIT ?`,
   )
@@ -712,7 +769,6 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     }
 
     // Part D.5: Leftovers already older than 48 hours cannot be removed by Telegram bot API.
-    // Show them as "Can't be removed (older than 2 days)" and NEVER pretend they were deleted.
     if (row.created_at < fortyEightHoursAgo) {
       const errItem = {
         messageId: row.message_id,
@@ -724,6 +780,15 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
         messageId: row.message_id,
         error: "Can't be removed (older than 2 days)",
       });
+      // When explicit cleanup is requested, prune the un-deletable record from pending_chunks
+      // so the database is kept clean and the user is not stuck with permanent warning banners.
+      if (includeRecent) {
+        await c.env.DB.prepare(
+          "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+        )
+          .bind(row.upload_id, row.idx)
+          .run();
+      }
       continue;
     }
 
@@ -737,13 +802,29 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
       deletedCount++;
       deletedBytes += row.size_bytes > 0 ? row.size_bytes : 16777216;
     } catch (err: any) {
-      failedList.push({
-        messageId: row.message_id,
-        error: err.message || "Failed to delete message",
-        over48Hours: false,
-      });
+      if (
+        err?.message &&
+        /not found|cannot be deleted|message to delete not found/i.test(err.message)
+      ) {
+        await c.env.DB.prepare(
+          "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+        )
+          .bind(row.upload_id, row.idx)
+          .run();
+        deletedCount++;
+        deletedBytes += row.size_bytes > 0 ? row.size_bytes : 16777216;
+      } else {
+        failedList.push({
+          messageId: row.message_id,
+          error: err.message || "Failed to delete message",
+          over48Hours: false,
+        });
+      }
     }
   }
+
+  // Sync remaining leftover count & bytes in meta so stats immediately reflect cleanup
+  await syncLeftoverMeta(c.env.DB, cutoffTime);
 
   const remainingCount = Math.max(0, totalEligible - deletedCount - over48HoursList.length);
 
@@ -792,6 +873,8 @@ app.post("/api/cleanup/stale-records", async (c) => {
       prunedCount += res.meta.changes || 0;
     }
   }
+
+  await syncLeftoverMeta(c.env.DB);
 
   return c.json({ ok: true, prunedCount });
 });
@@ -1261,34 +1344,72 @@ app.put("/api/items/:id", async (c) => {
     );
   }
 
-  const seqRes = await c.env.DB.prepare(
-    "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'seq_counter' RETURNING value",
-  ).first<{ value: string }>();
-  const newSeq = parseInt(seqRes?.value || "1", 10);
+  let retries = 0;
+  let newSeq = 0;
   const newRev = body.expectedRev + 1;
 
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      "UPDATE items SET manifest = ?, rev = ?, seq = ? WHERE id = ? AND rev = ?",
-    ).bind(body.manifest, newRev, newSeq, id, body.expectedRev),
-  ];
+  while (retries < 5) {
+    try {
+      const seqRes = await c.env.DB.prepare(
+        "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'seq_counter' RETURNING value",
+      ).first<{ value: string }>();
+      newSeq = parseInt(seqRes?.value || "1", 10);
 
-  if (Array.isArray(body.chunks)) {
-    for (const ch of body.chunks) {
-      statements.push(
+      const statements: D1PreparedStatement[] = [
         c.env.DB.prepare(
-          "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
-        ).bind(id, ch.idx, ch.messageId, ch.fileId, ch.size),
-      );
+          "UPDATE items SET manifest = ?, rev = ?, seq = ? WHERE id = ? AND rev = ?",
+        ).bind(body.manifest, newRev, newSeq, id, body.expectedRev),
+      ];
+
+      if (Array.isArray(body.chunks)) {
+        for (const ch of body.chunks) {
+          statements.push(
+            c.env.DB.prepare(
+              "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
+            ).bind(id, ch.idx, ch.messageId, ch.fileId, ch.size),
+          );
+        }
+      }
+
+      const results = await c.env.DB.batch(statements);
+      if (results[0].meta.changes === 0) {
+        const existing = await c.env.DB.prepare(
+          "SELECT rev FROM items WHERE id = ?",
+        )
+          .bind(id)
+          .first<{ rev: number }>();
+
+        if (!existing) {
+          return c.json({ ok: false, error: "Item not found" }, 404);
+        }
+
+        return c.json(
+          {
+            ok: false,
+            error: "Conflict: revision mismatch",
+            currentRev: existing.rev,
+          },
+          409,
+        );
+      }
+
+      return c.json({ ok: true, rev: newRev, seq: newSeq });
+    } catch (err: any) {
+      if (
+        String(err?.message || "").includes("UNIQUE constraint failed: items.seq") &&
+        retries < 4
+      ) {
+        retries++;
+        await new Promise((r) =>
+          setTimeout(r, 20 * Math.pow(2, retries) + Math.random() * 20),
+        );
+        continue;
+      }
+      throw err;
     }
   }
 
-  const results = await c.env.DB.batch(statements);
-  if (results[0].meta.changes === 0) {
-    return c.json({ ok: false, error: "Conflict: revision mismatch" }, 409);
-  }
-
-  return c.json({ ok: true, rev: newRev, seq: newSeq });
+  return c.json({ ok: false, error: "Failed to update item sequence after retries" }, 500);
 });
 
 app.delete("/api/items/:id", async (c) => {
@@ -1577,6 +1698,24 @@ app.get("/api/stats", async (c) => {
     (metaRows.results || []).map((r) => [r.key, r.value]),
   );
 
+  const pendingRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) as count, COALESCE(SUM(COALESCE(p.size_bytes, 0)), 0) as total_size, MIN(p.created_at) as oldest_at
+     FROM pending_chunks p
+     LEFT JOIN chunks c ON p.message_id = c.message_id
+     WHERE c.message_id IS NULL`,
+  ).first<{ count: number; total_size: number; oldest_at: number | null }>();
+  const actualPendingCount = pendingRow?.count || 0;
+
+  const leftoverCount = actualPendingCount;
+  const leftoverBytes = actualPendingCount === 0 ? 0 : (pendingRow?.total_size || 0);
+  const leftoverHoursRemaining =
+    actualPendingCount > 0 && pendingRow?.oldest_at != null
+      ? Math.max(
+          0,
+          Math.floor((48 * 3600 * 1000 - (Date.now() - pendingRow.oldest_at)) / 3600000),
+        )
+      : 48;
+
   return c.json({
     ok: true,
     stats: {
@@ -1589,16 +1728,10 @@ app.get("/api/stats", async (c) => {
       lastSnapshotSeq: metaMap["last_snapshot_seq"]
         ? parseInt(metaMap["last_snapshot_seq"], 10)
         : 0,
-      leftoverChunksCount: metaMap["leftover_chunks_count"]
-        ? parseInt(metaMap["leftover_chunks_count"], 10)
-        : 0,
-      leftoverChunksBytes: metaMap["leftover_chunks_bytes"]
-        ? parseInt(metaMap["leftover_chunks_bytes"], 10)
-        : 0,
+      leftoverChunksCount: leftoverCount,
+      leftoverChunksBytes: leftoverBytes,
       leftoverLastCountedAt: metaMap["leftover_last_counted_at"] || null,
-      leftoverHoursRemaining: metaMap["leftover_hours_remaining"]
-        ? parseInt(metaMap["leftover_hours_remaining"], 10)
-        : 48,
+      leftoverHoursRemaining: leftoverHoursRemaining,
     },
   });
 });
@@ -1890,55 +2023,6 @@ export default {
     }
 
     // 3. Count remaining leftovers (>6h without heartbeat) and store in meta for UI reporting
-    const leftoverRow = await env.DB.prepare(
-      `SELECT count(*) as count,
-              COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as size_bytes,
-              MIN(p.created_at) as oldest_created_at
-       FROM pending_chunks p
-       LEFT JOIN chunks c ON p.message_id = c.message_id
-       WHERE c.message_id IS NULL AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
-    )
-      .bind(sixHoursAgo)
-      .first<{
-        count: number;
-        size_bytes: number;
-        oldest_created_at: number | null;
-      }>();
-
-    const leftoverCount = leftoverRow?.count || 0;
-    const leftoverBytes = leftoverRow?.size_bytes || 0;
-    const oldestCreatedAt = leftoverRow?.oldest_created_at ?? null;
-    const hoursRemaining =
-      oldestCreatedAt !== null
-        ? Math.max(
-            0,
-            Math.floor(
-              (48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000,
-            ),
-          )
-        : 48;
-
-    await env.DB.batch([
-      env.DB
-        .prepare(
-          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_chunks_count', ?)",
-        )
-        .bind(String(leftoverCount)),
-      env.DB
-        .prepare(
-          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_chunks_bytes', ?)",
-        )
-        .bind(String(leftoverBytes)),
-      env.DB
-        .prepare(
-          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_last_counted_at', ?)",
-        )
-        .bind(new Date().toISOString()),
-      env.DB
-        .prepare(
-          "INSERT OR REPLACE INTO meta (key, value) VALUES ('leftover_hours_remaining', ?)",
-        )
-        .bind(String(hoursRemaining)),
-    ]);
+    await syncLeftoverMeta(env.DB, sixHoursAgo);
   },
 };

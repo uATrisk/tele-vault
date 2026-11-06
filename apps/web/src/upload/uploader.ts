@@ -523,11 +523,14 @@ export class UploadManager {
   public enqueueFiles(
     files: FileList | File[],
     parentId: string | null = null,
-    existingNames: string[] = [],
+    existingFiles: (string | { name: string; size: number })[] = [],
     fileHandles?: FileSystemFileHandle[],
   ) {
     const fileArray = Array.from(files);
-    const currentNames = [...existingNames];
+    const existingFileObjects = existingFiles.map((e) =>
+      typeof e === "string" ? { name: e, size: -1 } : e,
+    );
+    const currentNames = existingFileObjects.map((e) => e.name);
 
     for (let idx = 0; idx < fileArray.length; idx++) {
       const file = fileArray[idx];
@@ -550,6 +553,72 @@ export class UploadManager {
           status: "ignored",
           subStatus: "done",
           ignoredReason: junkCheck.reason,
+        });
+        continue;
+      }
+
+      // 2. Prevent Duplicate Uploads: check if exact file already exists in vault or in session
+      const cleanFileName = file.name.trim().toLowerCase();
+      const dot = file.name.lastIndexOf(".");
+      const ext = dot > 0 ? file.name.slice(dot).toLowerCase() : "";
+      const base = (dot > 0 ? file.name.slice(0, dot) : file.name)
+        .replace(/\s*\(\d+\)$/, "")
+        .replace(/\s*-\s*copy$/i, "")
+        .trim()
+        .toLowerCase();
+
+      const matchingExisting = existingFileObjects.find((ex) => {
+        if (ex.size !== -1 && ex.size !== file.size) return false;
+        const exName = ex.name.trim().toLowerCase();
+        if (exName === cleanFileName) return true;
+        const exDot = ex.name.lastIndexOf(".");
+        const exExt = exDot > 0 ? ex.name.slice(exDot).toLowerCase() : "";
+        if (exExt !== ext) return false;
+        const exBase = (exDot > 0 ? ex.name.slice(0, exDot) : ex.name)
+          .replace(/\s*\(\d+\)$/, "")
+          .replace(/\s*-\s*copy$/i, "")
+          .trim()
+          .toLowerCase();
+        return exBase === base && ex.size === file.size;
+      });
+
+      const matchingInQueue = this.queue.find((q) => {
+        if (q.parentId !== parentId) return false;
+        if (
+          q.status !== "done" &&
+          q.status !== "verified" &&
+          q.status !== "skipped" &&
+          q.status !== "uploading" &&
+          q.status !== "queued"
+        ) {
+          return false;
+        }
+        if (q.size !== file.size) return false;
+        const qName = q.name.trim().toLowerCase();
+        if (qName === cleanFileName) return true;
+        const qDot = q.name.lastIndexOf(".");
+        const qBase = (qDot > 0 ? q.name.slice(0, qDot) : q.name)
+          .replace(/\s*\(\d+\)$/, "")
+          .replace(/\s*-\s*copy$/i, "")
+          .trim()
+          .toLowerCase();
+        return qBase === base;
+      });
+
+      if (matchingExisting || matchingInQueue) {
+        this.queue.push({
+          id: uploadId,
+          file,
+          name: file.name,
+          parentId,
+          size: file.size,
+          lastModified: file.lastModified,
+          createdAt: Date.now(),
+          progress: 100,
+          bytesUploaded: file.size,
+          speed: 0,
+          status: "skipped",
+          subStatus: "done",
         });
         continue;
       }
@@ -1143,10 +1212,25 @@ export class UploadManager {
     const manifestKey = await deriveSubkey(mk, "manifest");
     const thumbKey = await deriveSubkey(mk, "thumb");
 
-    // Requirement 7: Generate thumbnails and 144p previews early (in parallel with chunk uploads)
-    const mediaMetaPromise = processMediaFile(file);
     const { isRealVideoItem } = await import("../utils/previewBatchService");
     const isVideo = isRealVideoItem({ name: file.name, mime: file.type });
+    let companionFile: File | undefined = undefined;
+    if (isVideo) {
+      const { areLivePhotoCompanions } = await import("../utils/repairThumbnails");
+      const compItem = this.queue.find(
+        (q) =>
+          q.id !== item.id &&
+          q.file &&
+          !isRealVideoItem({ name: q.file.name, mime: q.file.type }) &&
+          areLivePhotoCompanions(file.name, q.file.name),
+      );
+      if (compItem && compItem.file) {
+        companionFile = compItem.file;
+      }
+    }
+
+    // Requirement 7: Generate thumbnails and 144p previews early (in parallel with chunk uploads)
+    const mediaMetaPromise = processMediaFile(file, companionFile);
     const previewPromise = isVideo
       ? Promise.race([
           (async () => {

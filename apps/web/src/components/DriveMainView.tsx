@@ -21,6 +21,7 @@ import { api } from "../api";
 import { formatBytes } from "../utils/folderTree";
 import { Pagination } from "./Pagination";
 import { Menu, MenuItemProps } from "./ui/Menu";
+import { toast } from "./ui/Toaster";
 
 interface DriveMainViewProps {
   currentRoute: NavRoute;
@@ -258,6 +259,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     count: number;
     hoursRemaining?: number;
   } | null>(null);
+  const [cleaningNotice, setCleaningNotice] = useState(false);
 
   useEffect(() => {
     const checkLeftoversNotice = async () => {
@@ -283,6 +285,41 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     };
     checkLeftoversNotice();
   }, []);
+
+  const handleBannerCleanup = async () => {
+    setCleaningNotice(true);
+    try {
+      let totalDeleted = 0;
+      let totalBytes = 0;
+      let remaining = 1;
+
+      while (remaining > 0) {
+        const res = await api.cleanupOrphanUploads([], true, 25);
+        if (!res.ok) break;
+        totalDeleted += res.deletedCount || 0;
+        totalBytes += res.deletedBytes || 0;
+        if (res.over48HoursList && res.over48HoursList.length > 0) {
+          await api
+            .pruneStalePendingChunks(res.over48HoursList.map((o) => o.messageId))
+            .catch(() => {});
+        }
+        remaining = res.remainingCount ?? 0;
+        if ((res.deletedCount || 0) === 0 && (res.over48HoursCount || 0) === 0) break;
+      }
+
+      setCleanupNotice(null);
+      localStorage.setItem("tv_cleanup_notice_dismissed", Date.now().toString());
+      if (totalBytes > 0 || totalDeleted > 0) {
+        toast.success(`Cleaned up ${formatBytes(totalBytes)} of unfinished uploads`);
+      } else {
+        toast.success("Storage cleaned up");
+      }
+    } catch (err: any) {
+      toast.error(`Cleanup failed: ${err?.message || String(err)}`);
+    } finally {
+      setCleaningNotice(false);
+    }
+  };
 
   const handleToggleViewMode = (grid: boolean) => {
     setIsGridView(grid);
@@ -320,6 +357,27 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   const sortedFolders = [...folders].sort(sortComparator);
   const sortedFiles = [...files].sort(sortComparator);
+
+  // Group Starred items into separate sections by star rating (5★, 4★, 3★, 2★, 1★)
+  const starredTierGroups = useMemo(() => {
+    if (currentRoute !== "starred") return null;
+
+    const groups: { rating: number; title: string; files: ItemManifest[] }[] = [
+      { rating: 5, title: "5 Stars", files: [] },
+      { rating: 4, title: "4 Stars", files: [] },
+      { rating: 3, title: "3 Stars", files: [] },
+      { rating: 2, title: "2 Stars", files: [] },
+      { rating: 1, title: "1 Star", files: [] },
+    ];
+
+    for (const file of sortedFiles) {
+      const r = file.rating || (file.starred || file.favorite ? 5 : 0);
+      const targetGroup = groups.find((g) => g.rating === r) || groups[0];
+      targetGroup.files.push(file);
+    }
+
+    return groups.filter((g) => g.files.length > 0);
+  }, [currentRoute, sortedFiles]);
 
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(() => {
@@ -563,33 +621,38 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         onRatingFilterChange={onRatingFilterChange}
       />
 
-      {/* 2b. Daily Leftover Cleanup Notice (Part D.3) */}
+      {/* 2b. Daily Leftover Cleanup Notice */}
       {cleanupNotice && cleanupNotice.bytes > 0 && (
         <div
           data-testid="cleanup-daily-notice"
-          className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 bg-amber-500/10 dark:bg-amber-500/15 border-b border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 shrink-0 animate-in fade-in duration-150"
+          className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2 bg-surface-secondary/80 border-b border-divider/40 text-xs text-text-primary shrink-0 transition-all"
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <Icon name="warning" size={16} className="text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="truncate">
-              You have {formatBytes(cleanupNotice.bytes)} of unfinished uploads. Clean up within{" "}
-              {cleanupNotice.hoursRemaining !== undefined && cleanupNotice.hoursRemaining > 0
-                ? `${cleanupNotice.hoursRemaining} hours`
-                : "2 days"}
-              , or Telegram won't let us remove them.
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex items-center justify-center w-5 h-5 rounded-full bg-accent/10 text-accent shrink-0">
+              <Icon name="trash" size={13} />
+            </span>
+            <span className="truncate text-text-secondary text-[12px]">
+              <strong className="font-semibold text-text-primary font-mono">
+                {formatBytes(cleanupNotice.bytes)}
+              </strong>{" "}
+              of interrupted uploads in storage.
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                localStorage.setItem("tv_cleanup_notice_dismissed", Date.now().toString());
-                setCleanupNotice(null);
-                onOpenCleanup?.();
-              }}
-              className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-600 dark:bg-amber-500 text-white hover:bg-amber-700 dark:hover:bg-amber-600 transition-all shadow-xs cursor-pointer"
+              disabled={cleaningNotice}
+              onClick={handleBannerCleanup}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-accent text-white hover:bg-accent/90 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              Clean up
+              {cleaningNotice ? (
+                <>
+                  <Icon name="refresh" size={12} className="animate-spin" />
+                  <span>Cleaning...</span>
+                </>
+              ) : (
+                <span>Clean up</span>
+              )}
             </button>
             <button
               type="button"
@@ -597,10 +660,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                 localStorage.setItem("tv_cleanup_notice_dismissed", Date.now().toString());
                 setCleanupNotice(null);
               }}
-              className="p-1 rounded-full text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-all cursor-pointer"
+              className="p-1 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-hover transition-colors cursor-pointer"
               aria-label="Dismiss notice"
             >
-              <Icon name="close" size={14} />
+              <Icon name="close" size={13} />
             </button>
           </div>
         </div>
@@ -672,8 +735,49 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               </section>
             )}
 
-            {/* Files Section */}
-            {(sortedFiles.length > 0 || activeFolderUploads.length > 0) && (
+            {/* Starred Rating Tier Sections (5★, 4★, 3★, 2★, 1★) */}
+            {starredTierGroups && starredTierGroups.length > 0 ? (
+              starredTierGroups.map((group) => (
+                <section key={group.rating} className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-0.5 text-amber-500">
+                      {Array.from({ length: group.rating }).map((_, i) => (
+                        <Icon key={i} name="star_filled" size={13} className="text-amber-400" />
+                      ))}
+                    </div>
+                    <h3 className="text-sm font-semibold text-text-primary tracking-tight">
+                      {group.title}
+                    </h3>
+                    <span className="text-xs text-text-secondary font-mono">
+                      ({group.files.length})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4.5">
+                    {group.files.map((file) => (
+                      <DriveFileCard
+                        key={file.id}
+                        item={file}
+                        thumbKey={thumbKey}
+                        isSelected={selectedIds.has(file.id)}
+                        selectedItemIds={Array.from(selectedIds)}
+                        onSelect={(e) => onToggleSelect(file.id, e)}
+                        onOpen={() => onOpenFile(file)}
+                        onDownload={() => onDownloadItem(file)}
+                        onRename={() => onRenameItem(file)}
+                        onMoveTo={() => onMoveItems([file])}
+                        onTrash={() => onTrashItems([file])}
+                        onToggleStar={() => onToggleStarItems([file])}
+                        onRate={onRateItems ? (rating) => onRateItems([file], rating) : undefined}
+                        onOpenDetails={onToggleDetails}
+                        isTrashView={false}
+                        onRestore={() => onRestoreItems([file])}
+                        onDeleteForever={() => onDeleteForeverItems([file])}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))
+            ) : (sortedFiles.length > 0 || activeFolderUploads.length > 0) && (
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold text-text-primary tracking-tight">
                   Files
@@ -732,45 +836,92 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           </div>
         ) : (
           /* List View */
-          <div className="space-y-4">
-            <DriveListView
-              items={paginatedListItems}
-              uploadingItems={activeFolderUploads}
-              onCancelUpload={onCancelUpload}
-              selectedIds={selectedIds}
-              onToggleSelect={onToggleSelect}
-              onSelectAll={onSelectAll}
-              onClearSelection={onClearSelection}
-              onOpenItem={(item) =>
-                item.kind === "folder"
-                  ? onNavigateFolder(item.id)
-                  : onOpenFile(item)
-              }
-              onDownload={onDownloadItem}
-              onRename={onRenameItem}
-              onToggleStar={(item) => onToggleStarItems([item])}
-              onRateItem={(item, rating) => onRateItems?.([item], rating)}
-              onTrash={(item) => onTrashItems([item])}
-              isTrashView={currentRoute === "trash"}
-              onRestoreItem={(item) => onRestoreItems([item])}
-              onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
-              onDropMove={onDropMoveToFolder}
-              sortField={sortField}
-              sortOrder={sortOrder}
-              onSortChange={handleSortChange}
-            />
-
-            {/* Pagination Bar for List View */}
-            {totalListItems > 25 && (
-              <div className="pt-2">
-                <Pagination
-                  currentPage={safeListPage}
-                  totalPages={totalListPages}
-                  totalItems={totalListItems}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  onPageSizeChange={handlePageSizeChange}
+          <div className="space-y-6">
+            {starredTierGroups && starredTierGroups.length > 0 ? (
+              starredTierGroups.map((group) => (
+                <section key={group.rating} className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-0.5 text-amber-500">
+                      {Array.from({ length: group.rating }).map((_, i) => (
+                        <Icon key={i} name="star_filled" size={13} className="text-amber-400" />
+                      ))}
+                    </div>
+                    <h3 className="text-sm font-semibold text-text-primary tracking-tight">
+                      {group.title}
+                    </h3>
+                    <span className="text-xs text-text-secondary font-mono">
+                      ({group.files.length})
+                    </span>
+                  </div>
+                  <DriveListView
+                    items={group.files}
+                    uploadingItems={[]}
+                    selectedIds={selectedIds}
+                    onToggleSelect={onToggleSelect}
+                    onSelectAll={onSelectAll}
+                    onClearSelection={onClearSelection}
+                    onOpenItem={(item) =>
+                      item.kind === "folder"
+                        ? onNavigateFolder(item.id)
+                        : onOpenFile(item)
+                    }
+                    onDownload={onDownloadItem}
+                    onRename={onRenameItem}
+                    onToggleStar={(item) => onToggleStarItems([item])}
+                    onRateItem={(item, rating) => onRateItems?.([item], rating)}
+                    onTrash={(item) => onTrashItems([item])}
+                    isTrashView={false}
+                    onRestoreItem={(item) => onRestoreItems([item])}
+                    onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
+                    onDropMove={onDropMoveToFolder}
+                    sortField={sortField}
+                    sortOrder={sortOrder}
+                    onSortChange={handleSortChange}
+                  />
+                </section>
+              ))
+            ) : (
+              <div className="space-y-4">
+                <DriveListView
+                  items={paginatedListItems}
+                  uploadingItems={activeFolderUploads}
+                  onCancelUpload={onCancelUpload}
+                  selectedIds={selectedIds}
+                  onToggleSelect={onToggleSelect}
+                  onSelectAll={onSelectAll}
+                  onClearSelection={onClearSelection}
+                  onOpenItem={(item) =>
+                    item.kind === "folder"
+                      ? onNavigateFolder(item.id)
+                      : onOpenFile(item)
+                  }
+                  onDownload={onDownloadItem}
+                  onRename={onRenameItem}
+                  onToggleStar={(item) => onToggleStarItems([item])}
+                  onRateItem={(item, rating) => onRateItems?.([item], rating)}
+                  onTrash={(item) => onTrashItems([item])}
+                  isTrashView={currentRoute === "trash"}
+                  onRestoreItem={(item) => onRestoreItems([item])}
+                  onDeleteForeverItem={(item) => onDeleteForeverItems([item])}
+                  onDropMove={onDropMoveToFolder}
+                  sortField={sortField}
+                  sortOrder={sortOrder}
+                  onSortChange={handleSortChange}
                 />
+
+                {/* Pagination Bar for List View */}
+                {totalListItems > 25 && (
+                  <div className="pt-2">
+                    <Pagination
+                      currentPage={safeListPage}
+                      totalPages={totalListPages}
+                      totalItems={totalListItems}
+                      pageSize={pageSize}
+                      onPageChange={setCurrentPage}
+                      onPageSizeChange={handlePageSizeChange}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -589,7 +589,7 @@ export async function runPreviews(argv: string[]) {
       );
 
       await apiClient.updateItem(item.id, {
-        manifest: Buffer.from(encManifest).toString("base64"),
+        manifest: Buffer.from(encManifest).toString("hex"),
         expectedRev: item.rev || 1,
         chunks: previewRes.uploadedChunks,
       });
@@ -829,7 +829,7 @@ export async function runDuplicates(argv: string[]) {
         dup,
       );
       await apiClient.updateItem(dup.id, {
-        manifest: Buffer.from(encManifest).toString("base64"),
+        manifest: Buffer.from(encManifest).toString("hex"),
         expectedRev: dup.rev || 1,
       });
       trashedCount++;

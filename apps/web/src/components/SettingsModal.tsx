@@ -231,7 +231,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         Object.assign(existingMap, thumbs);
       }
 
-      const missing = previewable.filter((p) => !existingMap[p.id]);
+      // Include both missing thumbnails and video thumbnails so video placeholders are upgraded to real frames
+      const missing = previewable.filter(
+        (p) =>
+          !existingMap[p.id] ||
+          getFileTypeMeta(p.mime, p.kind, p.name).category === "video",
+      );
 
       if (missing.length === 0) {
         setRebuildResult("All thumbnails are already present!");
@@ -247,29 +252,92 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         );
 
         try {
-          const chunk0 = item.chunks[0];
-          const cipherBytes = await api.downloadChunk(chunk0.fileId);
-          const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
-          const plainBytes = await decryptChunk(
-            fileKey,
-            hexToBytes(item.id),
-            0,
-            item.chunks.length,
-            cipherBytes,
-          );
+          let plainThumb: Uint8Array | null = null;
+          let isReal = false;
+          const isVideo = getFileTypeMeta(item.mime, item.kind, item.name).category === "video";
 
-          const fileObj = new File([plainBytes as BlobPart], item.name, {
-            type: item.mime,
-          });
-          const mediaMeta = await processMediaFile(fileObj);
+          if (isVideo) {
+            const { areLivePhotoCompanions } = await import("../utils/repairThumbnails");
+            const companion = previewable.find(
+              (p) =>
+                p.id !== item.id &&
+                getFileTypeMeta(p.mime, p.kind, p.name).category !== "video" &&
+                areLivePhotoCompanions(item.name, p.name),
+            );
+            if (companion) {
+              const cached = await idb.getCachedThumb(companion.id).catch(() => null);
+              if (cached && cached.byteLength > 0 && companion.thumbHash && companion.thumbHash.length >= 10) {
+                plainThumb = new Uint8Array(cached as any);
+                isReal = true;
+              } else if (companion.chunks && companion.chunks.length > 0) {
+                const compKey = await deriveSubkey(masterKey, `file/${companion.id}`);
+                const c0 = await api.downloadChunk(companion.chunks[0].fileId);
+                const p0 = await decryptChunk(compKey, hexToBytes(companion.id), 0, companion.chunks.length, c0);
+                const compFile = new File([p0 as BlobPart], companion.name, { type: companion.mime || "image/jpeg" });
+                const meta = await processMediaFile(compFile);
+                if (meta.thumbnailBytes && meta.thumbnailBytes.length > 0 && meta.thumbHash) {
+                  plainThumb = meta.thumbnailBytes;
+                  isReal = true;
+                }
+              }
+            }
+          }
 
-          if (mediaMeta.thumbnailBytes && mediaMeta.thumbnailBytes.length > 0) {
+          if (!plainThumb) {
+            const chunk0 = item.chunks[0];
+            const cipherBytes = await api.downloadChunk(chunk0.fileId);
+            const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
+            const plainBytes = await decryptChunk(
+              fileKey,
+              hexToBytes(item.id),
+              0,
+              item.chunks.length,
+              cipherBytes,
+            );
+
+            let plainLast: Uint8Array | undefined = undefined;
+            let lastOffset = 0;
+            if (isVideo && item.chunks.length > 1) {
+              const lastIdx = item.chunks.length - 1;
+              const cipherLast = await api.downloadChunk(item.chunks[lastIdx].fileId);
+              plainLast = await decryptChunk(
+                fileKey,
+                hexToBytes(item.id),
+                lastIdx,
+                item.chunks.length,
+                cipherLast,
+              );
+              lastOffset = lastIdx * (16 * 1024 * 1024);
+            }
+
+            if (isVideo) {
+              const { extractVideoFrameMultiChunk } = await import("../upload/media");
+              const res = await extractVideoFrameMultiChunk(plainBytes, plainLast, lastOffset, item.name);
+              if (res.isRealFrame && res.thumbnailBytes && res.thumbnailBytes.length > 0) {
+                plainThumb = res.thumbnailBytes;
+                isReal = true;
+              }
+            } else {
+              const fileObj = new File([plainBytes as BlobPart], item.name, {
+                type: item.mime,
+              });
+              const mediaMeta = await processMediaFile(fileObj);
+              if (mediaMeta.thumbnailBytes && mediaMeta.thumbnailBytes.length > 0 && mediaMeta.thumbHash) {
+                plainThumb = mediaMeta.thumbnailBytes;
+                isReal = true;
+              }
+            }
+          }
+
+          if (plainThumb && plainThumb.length > 0 && isReal) {
             const cipherThumb = await encryptThumbnail(
               effectiveThumbKey,
               hexToBytes(item.id),
-              mediaMeta.thumbnailBytes,
+              plainThumb,
             );
             await api.uploadThumb(item.id, bytesToHex(cipherThumb));
+            await idb.setCachedThumb(item.id, plainThumb);
+            await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
             rebuiltCount++;
           }
         } catch (err) {

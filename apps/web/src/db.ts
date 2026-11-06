@@ -68,6 +68,25 @@ function openDB(): Promise<IDBDatabase> {
 }
 
 export const idb = {
+  async get(key: string): Promise<any> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("session", "readonly");
+      const req = tx.objectStore("session").get(key);
+      req.onsuccess = () => resolve(req.result ? req.result.value : null);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async set(key: string, value: any): Promise<void> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("session", "readwrite");
+      tx.objectStore("session").put({ key, value });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
   async saveRememberedKey(masterKey: CryptoKey, expiryDays = 7): Promise<void> {
     const db = await openDB();
     const expiry = Date.now() + expiryDays * 24 * 60 * 60 * 1000;

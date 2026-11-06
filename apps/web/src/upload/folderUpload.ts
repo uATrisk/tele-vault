@@ -170,9 +170,13 @@ export async function uploadFilesWithStructure({
       }
     }
 
-    // Now enqueue file under currentParentId
-    const targetContents = getFolderContents(dynamicItems, currentParentId);
-    const existingFileNames = targetContents.files.map((f) => f.name);
-    uploadManager.enqueueFiles([file], currentParentId, existingFileNames);
+    // Now enqueue file under currentParentId, checking all existing vault items for deduplication
+    const existingFiles = dynamicItems
+      .filter((i) => !i.trashed && i.kind !== "folder")
+      .map((f) => ({
+        name: f.name,
+        size: f.size,
+      }));
+    uploadManager.enqueueFiles([file], currentParentId, existingFiles);
   }
 }

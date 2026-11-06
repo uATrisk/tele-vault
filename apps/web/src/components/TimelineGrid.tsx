@@ -8,10 +8,18 @@ import { DriveEmptyState } from "./DriveEmptyState";
 import { DriveUploadingCard, isMediaUpload } from "./DriveMainView";
 import type { UploadQueueItem } from "../upload/uploader";
 import { StarRatingButton } from "./StarRatingButton";
+import { Menu, MenuItemProps } from "./ui/Menu";
+import {
+  videoThumbnailRepairManager,
+  isVideoItem,
+  needsThumbnailRepair,
+} from "../utils/repairThumbnails";
 
 interface TimelineGridProps {
   items: ItemManifest[];
+  allLibraryItems?: ItemManifest[];
   thumbKey: CryptoKey | null;
+  masterKey?: CryptoKey | null;
   selectedIds: Set<string>;
   onToggleSelect: (id: string, e?: React.MouseEvent) => void;
   onItemClick: (item: ItemManifest) => void;
@@ -24,13 +32,18 @@ interface TimelineGridProps {
   onCancelUpload?: (id: string) => void;
   onToggleStarItem?: (item: ItemManifest) => void;
   onRateItem?: (item: ItemManifest, rating: number) => void;
+  onRenameItem?: (item: ItemManifest) => void;
+  onDownloadItem?: (item: ItemManifest) => void;
+  onTrashItem?: (items: ItemManifest[]) => void;
 }
 
 const GAP = 8; // px gap between items
 
 export const TimelineGrid: React.FC<TimelineGridProps> = ({
   items,
+  allLibraryItems,
   thumbKey,
+  masterKey,
   selectedIds,
   onToggleSelect,
   onItemClick,
@@ -39,10 +52,86 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   onCancelUpload,
   onToggleStarItem,
   onRateItem,
+  onRenameItem,
+  onDownloadItem,
+  onTrashItem,
 }) => {
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const parentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    item: ItemManifest;
+  } | null>(null);
+
+  // Update repair manager with full library items to enable Live Photo companion image pairing
+  useEffect(() => {
+    videoThumbnailRepairManager.setAllItems(allLibraryItems || items);
+  }, [allLibraryItems, items]);
+
+  const contextMenuItems: MenuItemProps[] = useMemo(() => {
+    if (!contextMenu) return [];
+    const item = contextMenu.item;
+    const isStarred = Boolean(
+      item.starred || item.favorite || (item.rating && item.rating > 0),
+    );
+
+    return [
+      {
+        label: "Open",
+        icon: "visibility",
+        onClick: () => onItemClick(item),
+      },
+      ...(onRenameItem
+        ? [
+            {
+              label: "Rename",
+              icon: "edit" as const,
+              shortcut: "F2",
+              onClick: () => onRenameItem(item),
+            },
+          ]
+        : []),
+      ...(onDownloadItem
+        ? [
+            {
+              label: "Download",
+              icon: "download" as const,
+              onClick: () => onDownloadItem(item),
+            },
+          ]
+        : []),
+      ...(onToggleStarItem
+        ? [
+            {
+              label: isStarred ? "Remove from starred" : "Add to starred",
+              icon: isStarred ? ("star_filled" as const) : ("star" as const),
+              onClick: () => onToggleStarItem(item),
+              dividerAbove: true,
+            },
+          ]
+        : []),
+      ...(onTrashItem
+        ? [
+            {
+              label: "Move to trash",
+              icon: "trash" as const,
+              danger: true,
+              onClick: () => onTrashItem([item]),
+              dividerAbove: true,
+            },
+          ]
+        : []),
+    ];
+  }, [
+    contextMenu,
+    onItemClick,
+    onRenameItem,
+    onDownloadItem,
+    onToggleStarItem,
+    onTrashItem,
+  ]);
 
   // Monitor parent width for dynamic, pixel-perfect column calculation
   useEffect(() => {
@@ -141,21 +230,36 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     overscan: 4,
   });
 
-  // Batch load thumbnails in viewport
+  // Batch load thumbnails in viewport and auto-repair video thumbnails if needed
   useEffect(() => {
     if (!thumbKey || virtualRows.length === 0) return;
 
     let active = true;
     const visibleRows = rowVirtualizer.getVirtualItems();
     const visibleIds: string[] = [];
+    const visibleItems: ItemManifest[] = [];
 
     for (const vRow of visibleRows) {
       const row = virtualRows[vRow.index];
       if (row && row.type === "grid" && row.items) {
         for (const item of row.items) {
+          visibleItems.push(item);
           if (!thumbUrls[item.id]) {
             visibleIds.push(item.id);
           }
+        }
+      }
+    }
+
+    // Auto-repair missing or placeholder video thumbnails in the background
+    if (masterKey && thumbKey) {
+      videoThumbnailRepairManager.setKeys(masterKey, thumbKey);
+      videoThumbnailRepairManager.setAllItems(allLibraryItems || items);
+      for (const item of visibleItems) {
+        if (needsThumbnailRepair(item)) {
+          videoThumbnailRepairManager.queueItem(item, (repairedUrl) => {
+            setThumbUrls((prev) => ({ ...prev, [item.id]: repairedUrl }));
+          });
         }
       }
     }
@@ -167,6 +271,36 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       const newUrls: Record<string, string> = {};
 
       for (const id of visibleIds) {
+        if (videoThumbnailRepairManager.isRepaired(id)) {
+          newUrls[id] = videoThumbnailRepairManager.getRepairedUrl(id)!;
+          continue;
+        }
+
+        const item = visibleItems.find((it) => it.id === id);
+        const isVideo = item ? isVideoItem(item) : false;
+        const needsRepair = item ? needsThumbnailRepair(item) : false;
+
+        // If it's a video that needs repair, verify whether IndexedDB has a verified real frame
+        if (isVideo && needsRepair) {
+          const isReal = await idb.get("verified_real_frame_v3_" + id).catch(() => null);
+          if (isReal) {
+            const cachedBytes = await idb.getCachedThumb(id);
+            if (cachedBytes) {
+              const u8 = new Uint8Array(cachedBytes as any);
+              const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+              newUrls[id] = URL.createObjectURL(
+                new Blob([cachedBytes as BlobPart], {
+                  type: isJpeg ? "image/jpeg" : "image/webp",
+                }),
+              );
+              continue;
+            }
+          }
+          // Not yet verified as real frame: do NOT show the stale fallback placeholder.
+          // videoThumbnailRepairManager will fetch the real companion photo or frame and populate thumbUrls[id].
+          continue;
+        }
+
         const cachedBytes = await idb.getCachedThumb(id);
         if (cachedBytes) {
           const u8 = new Uint8Array(cachedBytes as any);
@@ -368,9 +502,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
               >
                 {rowData.items?.map((item) => {
                   const isSelected = selectedIds.has(item.id);
-                  const isVideo = item.mime.startsWith("video/");
+                  const isVideo = isVideoItem(item);
                   const isStarred = item.starred || item.favorite;
-                  const url = thumbUrls[item.id];
+                  const url = videoThumbnailRepairManager.getRepairedUrl(item.id) || thumbUrls[item.id];
 
                   return (
                     <div
@@ -380,6 +514,11 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       title={item.name}
                       data-filename={item.name}
                       onClick={() => onItemClick(item)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setContextMenu({ x: e.clientX, y: e.clientY, item });
+                      }}
                       className={`group relative aspect-square rounded-lg overflow-hidden bg-card cursor-pointer border-2 transition-all duration-150 ${
                         isSelected
                           ? "border-accent shadow-md"
@@ -435,18 +574,18 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                           className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center">
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-surface-secondary/40 animate-pulse text-text-secondary/60">
                           <Icon
                             name={isVideo ? "video" : "image"}
-                            size={32}
-                            className="text-text-secondary/50"
+                            size={28}
+                            className="opacity-40"
                           />
                         </div>
                       )}
 
                       {/* Video duration badge */}
                       {isVideo && (
-                        <div className="absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
+                        <div className="absolute top-2 right-12 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none">
                           <Icon name="play_arrow" size={12} />
                           {item.durationMs
                             ? `${Math.floor(item.durationMs / 60000)}:${Math.floor(
@@ -457,6 +596,36 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                             : "Video"}
                         </div>
                       )}
+
+                      {/* Hover Filename & Quick Rename pill */}
+                      <div
+                        className="absolute bottom-1.5 left-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-black/75 backdrop-blur-md text-white text-[11px] shadow-sm"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span
+                          className="truncate font-medium cursor-pointer hover:underline"
+                          title={`Click to rename ${item.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRenameItem?.(item);
+                          }}
+                        >
+                          {item.name}
+                        </span>
+                        {onRenameItem && (
+                          <button
+                            type="button"
+                            title="Rename photo (F2)"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRenameItem(item);
+                            }}
+                            className="p-0.5 rounded hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer shrink-0"
+                          >
+                            <Icon name="edit" size={12} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -465,6 +634,15 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           );
         })}
       </div>
+      )}
+
+      {contextMenu && (
+        <Menu
+          isOpen={!!contextMenu}
+          onClose={() => setContextMenu(null)}
+          items={contextMenuItems}
+          anchorPoint={{ x: contextMenu.x, y: contextMenu.y }}
+        />
       )}
     </div>
   );

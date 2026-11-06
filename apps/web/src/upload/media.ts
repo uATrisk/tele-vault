@@ -23,9 +23,13 @@ export interface MediaMeta {
  * plus a 25-byte ThumbHash blur placeholder stored in the encrypted manifest.
  * For videos, also attempts client-side 360p preview if decodable and short (<8s).
  */
-export async function processMediaFile(file: File): Promise<MediaMeta> {
-  const isImage = file.type.startsWith("image/");
-  const isVideo = file.type.startsWith("video/");
+export async function processMediaFile(file: File, companionFile?: File): Promise<MediaMeta> {
+  const isImage =
+    file.type.startsWith("image/") ||
+    /\.(jpe?g|png|gif|webp|svg|bmp|ico|heic|heif|avif)$/i.test(file.name);
+  const isVideo =
+    file.type.startsWith("video/") ||
+    /\.(mp4|mov|webm|m4v|mkv|avi|ogv)$/i.test(file.name);
 
   let width: number | null = null;
   let height: number | null = null;
@@ -53,26 +57,45 @@ export async function processMediaFile(file: File): Promise<MediaMeta> {
     }
   } else if (isVideo) {
     let previewReason: string | null = null;
-    try {
-      const videoResult = await processVideoFrame(file);
-      width = videoResult.width;
-      height = videoResult.height;
-      durationMs = videoResult.durationMs;
-      thumbnailBytes = videoResult.thumbnailBytes;
-      thumbHash = videoResult.thumbHash;
+    let gotRealFrame = false;
 
+    // Check if companion photo is provided (e.g. iPhone Live Photo pair)
+    if (companionFile) {
+      try {
+        const img = await createImageElement(companionFile);
+        width = img.naturalWidth || img.width;
+        height = img.naturalHeight || img.height;
+        const res = await renderThumbnailCanvas(img, width, height);
+        thumbnailBytes = res.thumbnailBytes;
+        thumbHash = res.thumbHash;
+        gotRealFrame = true;
+      } catch {}
+    }
+
+    if (!gotRealFrame) {
+      try {
+        const videoResult = await processVideoFrame(file);
+        width = videoResult.width;
+        height = videoResult.height;
+        durationMs = videoResult.durationMs;
+        thumbnailBytes = videoResult.thumbnailBytes;
+        thumbHash = videoResult.thumbHash;
+        gotRealFrame = true;
+      } catch (err: any) {
+        // Decode failed (e.g. HEVC/HDR or unplayable container)
+        isDecodable = false;
+        thumbnailBytes = generatePlaceholderThumb(file.name, true);
+        previewReason = `Preview not available for this format (${err?.message || "unsupported codec"})`;
+      }
+    }
+
+    if (gotRealFrame) {
       // Rule 3: Small videos (<= 10 MB) play directly without requiring a preview
       if (file.size <= 10 * 1024 * 1024) {
         previewReason = "Small video (<10 MB): original plays directly";
       } else {
-        // Videos > 10 MB: Initial reason is null until preview is generated or fails
         previewReason = null;
       }
-    } catch (err: any) {
-      // Decode failed (e.g. HEVC/HDR or unplayable container)
-      isDecodable = false;
-      thumbnailBytes = generatePlaceholderThumb(file.name, true);
-      previewReason = `Preview not available for this format (${err?.message || "unsupported codec"})`;
     }
 
     return {
@@ -127,76 +150,592 @@ function createImageElement(file: File): Promise<HTMLImageElement> {
   });
 }
 
-function processVideoFrame(file: File): Promise<{
+/**
+ * Hardware WebCodecs + MP4Box single-frame extraction.
+ * Decodes sample 0 (keyframe) directly via GPU/hardware decoder.
+ * Supported for both H.264 (avc1) and iPhone HEVC (hvc1/hev1) in .mov and .mp4.
+ */
+async function extractFrameWithWebCodecs(
+  buf: ArrayBuffer,
+  lastChunk?: ArrayBuffer,
+  lastChunkOffset?: number,
+): Promise<{
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  durationMs: number;
+}> {
+  if (
+    typeof window === "undefined" ||
+    typeof VideoDecoder === "undefined" ||
+    typeof EncodedVideoChunk === "undefined"
+  ) {
+    throw new Error("WebCodecs VideoDecoder not supported in this environment");
+  }
+
+  const MP4BoxModule = await import("mp4box");
+  const MP4Box = (MP4BoxModule as any).default || MP4BoxModule;
+  const mp4boxfile = MP4Box.createFile();
+
+  let videoTrack: any = null;
+  const allSamples: any[] = [];
+
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (videoTrack) {
+        resolve();
+      } else {
+        reject(new Error("MP4Box demux timeout"));
+      }
+    }, 4000);
+
+    mp4boxfile.onError = (e: any) => {
+      clearTimeout(timer);
+      reject(new Error("MP4 demux error: " + (e?.message || e)));
+    };
+
+    mp4boxfile.onReady = (info: any) => {
+      if (!info.videoTracks || info.videoTracks.length === 0) {
+        clearTimeout(timer);
+        return reject(new Error("No video tracks found"));
+      }
+      videoTrack = info.videoTracks[0];
+      mp4boxfile.setExtractionOptions(videoTrack.id, null, { nbSamples: 2 });
+      mp4boxfile.start();
+    };
+
+    mp4boxfile.onSamples = (_id: any, _user: any, samples: any[]) => {
+      clearTimeout(timer);
+      for (const s of samples) allSamples.push(s);
+      resolve();
+    };
+
+    const fileBuffer = buf.slice(0) as any;
+    fileBuffer.fileStart = 0;
+    try {
+      mp4boxfile.appendBuffer(fileBuffer);
+      if (!videoTrack && lastChunk) {
+        // moov atom placed at end of file (iPhone QuickTime MOV / Live Photos)
+        const fbLast = lastChunk.slice(0) as any;
+        fbLast.fileStart = lastChunkOffset || buf.byteLength;
+        mp4boxfile.appendBuffer(fbLast);
+      }
+      mp4boxfile.flush();
+      if (videoTrack) {
+        clearTimeout(timer);
+        resolve();
+      }
+    } catch (err) {
+      clearTimeout(timer);
+      reject(err);
+    }
+  });
+
+  if (!videoTrack) {
+    throw new Error("No video track found");
+  }
+
+  // If moov was at end of file (iPhone QuickTime MOV / Live Photos),
+  // samples were passed before onReady configured extraction.
+  // Extract sample 0 directly from chunk 0 (buf) using MP4Box's sample table.
+  if (allSamples.length === 0) {
+    const trak = mp4boxfile.getTrackById(videoTrack.id);
+    if (trak) {
+      if (!trak.samples || trak.samples.length === 0) {
+        try {
+          mp4boxfile.buildTrakSampleLists(trak);
+        } catch {}
+      }
+      if (trak.samples && trak.samples.length > 0) {
+        // Look for sample 0 (or first sync keyframe within chunk 0)
+        const s0 =
+          trak.samples.find(
+            (s: any) => s.offset >= 0 && s.offset + s.size <= buf.byteLength && s.is_sync,
+          ) ||
+          trak.samples.find(
+            (s: any) => s.offset >= 0 && s.offset + s.size <= buf.byteLength,
+          ) ||
+          trak.samples[0];
+
+        if (s0 && s0.offset >= 0 && s0.offset + s0.size <= buf.byteLength) {
+          allSamples.push({
+            number: s0.number ?? 0,
+            track_id: videoTrack.id,
+            description: s0.description,
+            is_sync: s0.is_sync ?? true,
+            dts: s0.dts ?? 0,
+            cts: s0.cts ?? 0,
+            duration: s0.duration ?? 0,
+            timescale: s0.timescale || videoTrack.timescale,
+            size: s0.size,
+            data: new Uint8Array(buf, s0.offset, s0.size),
+          });
+        }
+      }
+    }
+  }
+
+  if (allSamples.length === 0) {
+    throw new Error("No video track or samples extracted");
+  }
+
+  const origWidth = videoTrack.video?.width || 640;
+  const origHeight = videoTrack.video?.height || 360;
+  const durationMs = Math.round(
+    ((videoTrack.movie_duration || videoTrack.duration || 1) /
+      (videoTrack.movie_timescale || videoTrack.timescale || 1)) *
+      1000,
+  );
+
+  let description: Uint8Array | null = null;
+  const trak = mp4boxfile.getTrackById(videoTrack.id);
+  if (trak?.mdia?.minf?.stbl?.stsd?.entries) {
+    for (const entry of trak.mdia.minf.stbl.stsd.entries) {
+      if (entry.avcC) {
+        const stream = new MP4Box.DataStream(undefined, 0, MP4Box.DataStream.BIG_ENDIAN);
+        entry.avcC.write(stream);
+        description = new Uint8Array(stream.buffer.slice(8));
+        break;
+      } else if (entry.hvcC) {
+        const stream = new MP4Box.DataStream(undefined, 0, MP4Box.DataStream.BIG_ENDIAN);
+        entry.hvcC.write(stream);
+        description = new Uint8Array(stream.buffer.slice(8));
+        break;
+      }
+    }
+  }
+
+  let effectiveConfig: VideoDecoderConfig = {
+    codec: videoTrack.codec,
+    codedWidth: origWidth,
+    codedHeight: origHeight,
+    description: description || undefined,
+  };
+
+  let support = await VideoDecoder.isConfigSupported(effectiveConfig).catch(() => ({ supported: false }));
+  if (!support.supported && (videoTrack.codec.startsWith("hvc1") || videoTrack.codec.startsWith("hev1"))) {
+    const candidateCodecs = [
+      "hvc1.1.6.L93.B0",
+      "hvc1.1.6.L63.90",
+      "hev1.1.6.L93.B0",
+      "hvc1.2.4.L93.B0",
+      "hvc1",
+    ];
+    for (const c of candidateCodecs) {
+      const altConfig: VideoDecoderConfig = {
+        ...effectiveConfig,
+        codec: c,
+      };
+      const altSupport = await VideoDecoder.isConfigSupported(altConfig).catch(() => ({ supported: false }));
+      if (altSupport.supported) {
+        effectiveConfig = altConfig;
+        support = altSupport;
+        break;
+      }
+    }
+  }
+
+  if (!support.supported) {
+    throw new Error(`VideoDecoder does not support codec ${videoTrack.codec}`);
+  }
+
+  let decodedFrame: VideoFrame | null = null;
+  await new Promise<void>((resolve, reject) => {
+    const decTimer = setTimeout(() => {
+      reject(new Error("VideoDecoder timeout"));
+    }, 4000);
+
+    const decoder = new VideoDecoder({
+      output: (frame) => {
+        clearTimeout(decTimer);
+        if (!decodedFrame) {
+          decodedFrame = frame;
+        } else {
+          frame.close();
+        }
+        resolve();
+      },
+      error: (e) => {
+        clearTimeout(decTimer);
+        reject(e);
+      },
+    });
+
+    try {
+      decoder.configure(effectiveConfig);
+      const sample = allSamples[0];
+      decoder.decode(
+        new EncodedVideoChunk({
+          type: sample.is_sync ? "key" : "delta",
+          timestamp: sample.cts || 0,
+          duration: sample.duration || 0,
+          data: sample.data,
+        }),
+      );
+      decoder.flush().catch(() => {});
+    } catch (err) {
+      clearTimeout(decTimer);
+      reject(err);
+    }
+  });
+
+  if (!decodedFrame) {
+    throw new Error("No video frame decoded");
+  }
+
+  const frame: VideoFrame = decodedFrame;
+  const canvas = document.createElement("canvas");
+  canvas.width = frame.displayWidth || origWidth;
+  canvas.height = frame.displayHeight || origHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    frame.close();
+    throw new Error("Failed to get 2D canvas context");
+  }
+  ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+  frame.close();
+
+  return {
+    canvas,
+    width: canvas.width,
+    height: canvas.height,
+    durationMs,
+  };
+}
+
+/**
+ * Secondary HTMLVideoElement fallback with QuickTime container coercion.
+ * Chromium rejects video/quicktime immediately; coercing to video/mp4 allows Chromium's
+ * FFmpeg demuxer to parse H.264 tracks inside .MOV containers.
+ */
+async function extractFrameWithHtmlVideo(
+  blob: Blob,
+  fileName: string,
+): Promise<{
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  durationMs: number;
+}> {
+  return new Promise((resolve, reject) => {
+    if (typeof document === "undefined") {
+      return reject(new Error("DOM unavailable"));
+    }
+
+    const testVid = document.createElement("video");
+    const canPlayQuicktime = Boolean(testVid.canPlayType("video/quicktime"));
+    const isMov = /\.(mov|qt)$/i.test(fileName) || blob.type === "video/quicktime";
+    // Only coerce to video/mp4 if the browser does not natively play QuickTime (e.g. Chromium)
+    const effectiveBlob = isMov && !canPlayQuicktime ? new Blob([blob], { type: "video/mp4" }) : blob;
+    const url = URL.createObjectURL(effectiveBlob);
+
+    const video = document.createElement("video");
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+    // Offscreen DOM attachment for iOS WebKit to avoid background video suspension
+    video.style.position = "fixed";
+    video.style.top = "-9999px";
+    video.style.left = "-9999px";
+    video.style.opacity = "0.001";
+    video.style.pointerEvents = "none";
+    video.style.width = "1px";
+    video.style.height = "1px";
+    document.body.appendChild(video);
+
+    let isDone = false;
+    let seekTimer: any = null;
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      if (seekTimer) clearTimeout(seekTimer);
+      video.onloadeddata = null;
+      video.onloadedmetadata = null;
+      video.onseeked = null;
+      video.onerror = null;
+      URL.revokeObjectURL(url);
+      if (video.parentNode) {
+        video.parentNode.removeChild(video);
+      }
+    };
+
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error("Video frame processing timeout"));
+    }, 6000);
+
+    const capture = () => {
+      if (isDone) return;
+      isDone = true;
+      cleanup();
+
+      const width = video.videoWidth || 640;
+      const height = video.videoHeight || 360;
+      const durationMs = Math.round((video.duration || 0) * 1000);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return reject(new Error("Failed to get 2D canvas context"));
+      }
+      ctx.drawImage(video, 0, 0, width, height);
+      resolve({ canvas, width, height, durationMs });
+    };
+
+    video.onloadeddata = () => {
+      if (video.videoWidth > 0) capture();
+    };
+
+    video.onloadedmetadata = () => {
+      const duration = video.duration || 1;
+      const seekTime = Math.min(2.0, Math.max(0.1, duration * 0.05));
+      video.onseeked = () => capture();
+      if (typeof (video as any).requestVideoFrameCallback === "function") {
+        (video as any).requestVideoFrameCallback(() => capture());
+      }
+      seekTimer = setTimeout(() => {
+        if (!isDone && video.videoWidth > 0) capture();
+      }, 1200);
+
+      try {
+        video.currentTime = seekTime;
+      } catch {
+        if (video.videoWidth > 0) capture();
+      }
+    };
+
+    video.onerror = () => {
+      cleanup();
+      if (isMov && effectiveBlob !== blob) {
+        // Fallback to original blob for Safari / WebKit native MOV support
+        const rawUrl = URL.createObjectURL(blob);
+        const fallbackVid = document.createElement("video");
+        fallbackVid.preload = "auto";
+        fallbackVid.muted = true;
+        fallbackVid.playsInline = true;
+        fallbackVid.setAttribute("playsinline", "");
+        fallbackVid.setAttribute("webkit-playsinline", "");
+        fallbackVid.style.position = "fixed";
+        fallbackVid.style.top = "-9999px";
+        fallbackVid.style.opacity = "0.001";
+        fallbackVid.style.pointerEvents = "none";
+        document.body.appendChild(fallbackVid);
+
+        const fbTimeout = setTimeout(() => {
+          if (fallbackVid.parentNode) fallbackVid.parentNode.removeChild(fallbackVid);
+          URL.revokeObjectURL(rawUrl);
+          reject(new Error("Video metadata decode error (fallback timeout)"));
+        }, 4000);
+
+        fallbackVid.onloadeddata = () => {
+          clearTimeout(fbTimeout);
+          URL.revokeObjectURL(rawUrl);
+          const w = fallbackVid.videoWidth || 640;
+          const h = fallbackVid.videoHeight || 360;
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          c.getContext("2d")?.drawImage(fallbackVid, 0, 0, w, h);
+          if (fallbackVid.parentNode) fallbackVid.parentNode.removeChild(fallbackVid);
+          resolve({ canvas: c, width: w, height: h, durationMs: Math.round((fallbackVid.duration || 0) * 1000) });
+        };
+        fallbackVid.onerror = () => {
+          clearTimeout(fbTimeout);
+          if (fallbackVid.parentNode) fallbackVid.parentNode.removeChild(fallbackVid);
+          URL.revokeObjectURL(rawUrl);
+          reject(new Error("Video metadata decode error"));
+        };
+        fallbackVid.src = rawUrl;
+      } else {
+        reject(new Error("Video metadata decode error"));
+      }
+    };
+
+    video.src = url;
+  });
+}
+
+export interface VideoFrameResult {
+  width: number;
+  height: number;
+  durationMs: number;
+  thumbnailBytes: Uint8Array;
+  thumbHash: string | null;
+  isRealFrame: boolean;
+}
+
+/**
+ * Universal video frame extractor. Works on File, Blob, Uint8Array or ArrayBuffer.
+ * Demuxes via MP4Box + hardware WebCodecs first (fastest, HEVC/H.264 support),
+ * falling back to HTMLVideoElement with container coercion.
+ */
+export async function extractVideoFrame(
+  input: File | Blob | Uint8Array | ArrayBuffer,
+  fileName: string = "video.mp4",
+): Promise<VideoFrameResult> {
+  let buf: ArrayBuffer;
+  let blob: Blob;
+
+  if (input instanceof ArrayBuffer) {
+    buf = input;
+    blob = new Blob([buf]);
+  } else if (input instanceof Uint8Array) {
+    buf = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
+    blob = new Blob([buf]);
+  } else {
+    blob = input;
+    buf = await blob.arrayBuffer();
+  }
+
+  let canvasResult: {
+    canvas: HTMLCanvasElement;
+    width: number;
+    height: number;
+    durationMs: number;
+  } | null = null;
+
+  // 1. Primary: WebCodecs + MP4Box (hardware accelerated, handles iPhone HEVC and H.264 MOV/MP4)
+  try {
+    canvasResult = await extractFrameWithWebCodecs(buf);
+  } catch {
+    // Expected fallback path on non-MP4 containers or browsers without WebCodecs
+  }
+
+  // 2. Secondary fallback: HTMLVideoElement with container coercion
+  if (!canvasResult) {
+    try {
+      canvasResult = await extractFrameWithHtmlVideo(blob, fileName);
+    } catch {
+      // Both decoding paths exhausted
+    }
+  }
+
+  if (canvasResult) {
+    try {
+      const res = await renderThumbnailCanvas(
+        canvasResult.canvas,
+        canvasResult.width,
+        canvasResult.height,
+      );
+      return {
+        width: canvasResult.width,
+        height: canvasResult.height,
+        durationMs: canvasResult.durationMs,
+        thumbnailBytes: res.thumbnailBytes,
+        thumbHash: res.thumbHash,
+        isRealFrame: true,
+      };
+    } catch {
+      // Fall through to placeholder
+    }
+  }
+
+  return {
+    width: 640,
+    height: 360,
+    durationMs: 0,
+    thumbnailBytes: generatePlaceholderThumb(fileName, true),
+    thumbHash: null,
+    isRealFrame: false,
+  };
+}
+
+/**
+ * Multi-chunk video frame extractor for video repair and partial downloads.
+ * When iPhone videos are stored across multiple 16MB chunks, the moov atom is in the last chunk.
+ * This takes chunk 0 + last chunk and demuxes sample 0 to extract the true video frame.
+ */
+export async function extractVideoFrameMultiChunk(
+  chunk0: Uint8Array | ArrayBuffer,
+  lastChunk?: Uint8Array | ArrayBuffer,
+  lastChunkOffset?: number,
+  fileName: string = "video.mp4",
+): Promise<VideoFrameResult> {
+  const buf0: ArrayBuffer =
+    chunk0 instanceof ArrayBuffer
+      ? chunk0
+      : (chunk0.buffer.slice(chunk0.byteOffset, chunk0.byteOffset + chunk0.byteLength) as ArrayBuffer);
+
+  let bufLast: ArrayBuffer | undefined = undefined;
+  if (lastChunk) {
+    bufLast =
+      lastChunk instanceof ArrayBuffer
+        ? lastChunk
+        : (lastChunk.buffer.slice(lastChunk.byteOffset, lastChunk.byteOffset + lastChunk.byteLength) as ArrayBuffer);
+  }
+
+  let canvasResult: {
+    canvas: HTMLCanvasElement;
+    width: number;
+    height: number;
+    durationMs: number;
+  } | null = null;
+
+  // 1. Primary: WebCodecs + MP4Box with multi-chunk moov support
+  try {
+    canvasResult = await extractFrameWithWebCodecs(buf0, bufLast, lastChunkOffset);
+  } catch {
+    // Fallback path
+  }
+
+  // 2. Secondary fallback: HTMLVideoElement with chunk0 or combined blob
+  if (!canvasResult) {
+    try {
+      const parts: BlobPart[] = [buf0];
+      if (bufLast) parts.push(bufLast);
+      const combinedBlob = new Blob(parts);
+      canvasResult = await extractFrameWithHtmlVideo(combinedBlob, fileName);
+    } catch {
+      // Decode exhausted
+    }
+  }
+
+  if (canvasResult) {
+    try {
+      const res = await renderThumbnailCanvas(
+        canvasResult.canvas,
+        canvasResult.width,
+        canvasResult.height,
+      );
+      return {
+        width: canvasResult.width,
+        height: canvasResult.height,
+        durationMs: canvasResult.durationMs,
+        thumbnailBytes: res.thumbnailBytes,
+        thumbHash: res.thumbHash,
+        isRealFrame: true,
+      };
+    } catch {
+      // Fall through to placeholder
+    }
+  }
+
+  return {
+    width: 640,
+    height: 360,
+    durationMs: 0,
+    thumbnailBytes: generatePlaceholderThumb(fileName, true),
+    thumbHash: null,
+    isRealFrame: false,
+  };
+}
+
+async function processVideoFrame(file: File): Promise<{
   width: number;
   height: number;
   durationMs: number;
   thumbnailBytes: Uint8Array;
   thumbHash: string | null;
 }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement("video");
-    video.preload = "auto";
-    video.muted = true;
-    video.playsInline = true;
-
-    // Timeout safety: if video metadata never loads within 8s, reject and use placeholder
-    const timeout = setTimeout(() => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Video frame processing timeout"));
-    }, 8000);
-
-    video.onloadedmetadata = () => {
-      const width = video.videoWidth;
-      const height = video.videoHeight;
-      const durationMs = Math.round((video.duration || 0) * 1000);
-
-      // Seek to ~10% of duration (max 3s, min 0.1s) instead of 0.5s to bypass black intro frames
-      const seekTime = Math.min(3.0, Math.max(0.1, (video.duration || 1) * 0.1));
-
-      const captureFrame = async () => {
-        try {
-          clearTimeout(timeout);
-          const res = await renderThumbnailCanvas(video, width, height);
-          URL.revokeObjectURL(url);
-          resolve({
-            width,
-            height,
-            durationMs,
-            thumbnailBytes: res.thumbnailBytes,
-            thumbHash: res.thumbHash,
-          });
-        } catch (err) {
-          clearTimeout(timeout);
-          URL.revokeObjectURL(url);
-          reject(err);
-        }
-      };
-
-      const hasRvfc = typeof (video as any).requestVideoFrameCallback === "function";
-      if (hasRvfc) {
-        // Chromium / modern WebKit: ensure decoded video frame is rendered before canvas capture
-        (video as any).requestVideoFrameCallback(() => {
-          captureFrame();
-        });
-        video.currentTime = seekTime;
-      } else {
-        video.onseeked = () => {
-          captureFrame();
-        };
-        video.currentTime = seekTime;
-      }
-    };
-
-    video.onerror = () => {
-      clearTimeout(timeout);
-      URL.revokeObjectURL(url);
-      reject(new Error("Video metadata decode error"));
-    };
-
-    video.src = url;
-  });
+  const result = await extractVideoFrame(file, file.name);
+  if (!result.isRealFrame) {
+    throw new Error("Video frame decode unsuccessful");
+  }
+  return result;
 }
 
 export async function generateBrowserVideoPreview(
@@ -351,7 +890,7 @@ export async function generateBrowserVideoPreview(
 }
 
 async function renderThumbnailCanvas(
-  source: HTMLImageElement | HTMLVideoElement,
+  source: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
   srcW: number,
   srcH: number,
 ): Promise<{ thumbnailBytes: Uint8Array; thumbHash: string | null }> {

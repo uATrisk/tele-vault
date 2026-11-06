@@ -382,6 +382,7 @@ export const App: React.FC = () => {
             item.rev,
             cipherBytes,
           );
+          manifest.rev = item.rev;
           decryptedItems.push(manifest);
           revs[item.id] = item.rev;
           totalBytes += manifest.size || 0;
@@ -390,6 +391,7 @@ export const App: React.FC = () => {
         }
       }
 
+      latestRevsRef.current = { ...latestRevsRef.current, ...revs };
       setItems(decryptedItems);
       setItemRevs(revs);
       setUsedBytes(totalBytes);
@@ -414,7 +416,15 @@ export const App: React.FC = () => {
     });
 
     uploadManager.setOnItemCommitted((newManifest, rev = 2) => {
-      setItems((prev) => [newManifest, ...prev]);
+      newManifest.rev = rev;
+      setItems((prev) => {
+        const exists = prev.some((i) => i.id === newManifest.id);
+        if (exists) {
+          return prev.map((i) => (i.id === newManifest.id ? newManifest : i));
+        }
+        return [newManifest, ...prev];
+      });
+      latestRevsRef.current[newManifest.id] = rev;
       setItemRevs((prev) => ({ ...prev, [newManifest.id]: rev }));
       setUsedBytes((prev) => prev + (newManifest.size || 0));
       toast.success(`${newManifest.name} upload complete`);
@@ -998,36 +1008,73 @@ export const App: React.FC = () => {
     }
   };
 
+  const updateSingleItemManifest = async (
+    target: ItemManifest,
+    customKey?: CryptoKey,
+  ): Promise<number> => {
+    const key = customKey || manifestKey;
+    if (!key) throw new Error("Manifest key not available");
+    const itemId = target.id;
+
+    let currentRev =
+      latestRevsRef.current[itemId] ||
+      itemRevs[itemId] ||
+      target.rev ||
+      1;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const nextRev = currentRev + 1;
+        const manifestToEncrypt: ItemManifest = {
+          ...target,
+          rev: nextRev,
+        };
+
+        const cipher = await encryptManifest(
+          key,
+          hexToBytes(itemId),
+          nextRev,
+          manifestToEncrypt,
+        );
+
+        const res = await api.updateItem(
+          itemId,
+          bytesToHex(cipher),
+          currentRev,
+        );
+
+        latestRevsRef.current[itemId] = res.rev;
+        setItemRevs((prev) => ({ ...prev, [itemId]: res.rev }));
+        return res.rev;
+      } catch (err: any) {
+        if (err?.status === 409 || err?.currentRev) {
+          currentRev =
+            typeof err.currentRev === "number" ? err.currentRev : currentRev + 1;
+          latestRevsRef.current[itemId] = currentRev;
+          setItemRevs((prev) => ({ ...prev, [itemId]: currentRev }));
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw new Error(
+      `Failed to update item manifest for ${itemId} after conflict retries`,
+    );
+  };
+
   const handleRenameConfirm = async (newName: string) => {
     if (!manifestKey || !renameTarget) return;
     try {
-      const currentRev = itemRevs[renameTarget.id] || 1;
-      const nextRev = currentRev + 1;
       const updated: ItemManifest = { ...renameTarget, name: newName };
-
-      const cipher = await encryptManifest(
-        manifestKey,
-        hexToBytes(renameTarget.id),
-        nextRev,
-        updated,
-      );
-
-      const res = await api.updateItem(
-        renameTarget.id,
-        bytesToHex(cipher),
-        currentRev,
-      );
-      setItemRevs((prev) => ({ ...prev, [renameTarget.id]: res.rev }));
+      await updateSingleItemManifest(updated);
       setItems((prev) =>
         prev.map((i) => (i.id === renameTarget.id ? updated : i)),
       );
-      setSnackbar({
-        message: `Renamed to "${newName}"`,
-        isOpen: true,
-      });
-    } catch (err) {
+      setPreviewItem((prev) => (prev && prev.id === renameTarget.id ? updated : prev));
+      toast.success(`Renamed to "${newName}"`);
+    } catch (err: any) {
       console.error("Rename failed:", err);
-      alert("Failed to rename item");
+      toast.error(`Failed to rename: ${err?.message || String(err)}`);
     } finally {
       setRenameTarget(null);
     }
@@ -1040,39 +1087,30 @@ export const App: React.FC = () => {
         ? "My Drive"
         : items.find((i) => i.id === targetFolderId)?.name || "folder";
 
-    try {
-      for (const item of moveTargets) {
-        const currentRev = itemRevs[item.id] || 1;
-        const nextRev = currentRev + 1;
-        const updated: ItemManifest = { ...item, parentId: targetFolderId };
-
-        const cipher = await encryptManifest(
-          manifestKey,
-          hexToBytes(item.id),
-          nextRev,
-          updated,
-        );
-
-        const res = await api.updateItem(
-          item.id,
-          bytesToHex(cipher),
-          currentRev,
-        );
-        setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
+    const failedTargets: ItemManifest[] = [];
+    for (const item of moveTargets) {
+      const updated: ItemManifest = { ...item, parentId: targetFolderId };
+      try {
+        await updateSingleItemManifest(updated);
         setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+      } catch (err) {
+        console.error("Move failed for item:", item.id, err);
+        failedTargets.push(item);
       }
+    }
 
-      setSelectedIds(new Set());
+    setSelectedIds(new Set());
+    if (failedTargets.length === 0) {
       setSnackbar({
         message: `Moved ${moveTargets.length} item(s) to "${targetName}"`,
         isOpen: true,
       });
-    } catch (err) {
-      console.error("Move failed:", err);
-      alert("Failed to move items");
-    } finally {
-      setMoveTargets(null);
+    } else {
+      toast.error(
+        `Failed to move ${failedTargets.length} item(s) to "${targetName}"`,
+      );
     }
+    setMoveTargets(null);
   };
 
   const persistItemManifest = async (target: ItemManifest) => {
@@ -1090,25 +1128,7 @@ export const App: React.FC = () => {
       while (pendingManifestUpdates.current.has(itemId)) {
         const nextToSave = pendingManifestUpdates.current.get(itemId)!;
         pendingManifestUpdates.current.delete(itemId);
-
-        const currentRev = latestRevsRef.current[itemId] || itemRevs[itemId] || 1;
-        const nextRev = currentRev + 1;
-
-        const cipher = await encryptManifest(
-          manifestKey,
-          hexToBytes(itemId),
-          nextRev,
-          nextToSave,
-        );
-
-        const res = await api.updateItem(
-          itemId,
-          bytesToHex(cipher),
-          currentRev,
-        );
-
-        latestRevsRef.current[itemId] = res.rev;
-        setItemRevs((prev) => ({ ...prev, [itemId]: res.rev }));
+        await updateSingleItemManifest(nextToSave);
       }
     } catch (err) {
       console.error(`Failed to persist item manifest ${itemId}:`, err);
@@ -1253,36 +1273,43 @@ export const App: React.FC = () => {
       (i) => idsToTrash.has(i.id) && !i.trashed,
     );
 
-    try {
-      for (const item of itemsToUpdate) {
-        const currentRev = itemRevs[item.id] || 1;
-        const nextRev = currentRev + 1;
-        const updated: ItemManifest = { ...item, trashed: true, trashedAt: nowIso };
+    const failedTargets: ItemManifest[] = [];
 
-        const cipher = await encryptManifest(
-          manifestKey,
-          hexToBytes(item.id),
-          nextRev,
-          updated,
-        );
-
-        const res = await api.updateItem(
-          item.id,
-          bytesToHex(cipher),
-          currentRev,
-        );
-        setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
+    for (const item of itemsToUpdate) {
+      const updated: ItemManifest = {
+        ...item,
+        trashed: true,
+        trashedAt: nowIso,
+      };
+      try {
+        await updateSingleItemManifest(updated);
+      } catch (err) {
+        console.error(`Trash item failed for ${item.id}:`, err);
+        failedTargets.push(item);
       }
-    } catch (err) {
-      console.error("Trash items failed:", err);
-      // Revert optimistic update
-      setItems(previousItems);
-      toast.error("Failed to move items to trash", {
-        action: {
-          label: "Retry",
-          onClick: () => handleTrashItems(targets),
+    }
+
+    if (failedTargets.length > 0) {
+      const failedIds = new Set(failedTargets.map((f) => f.id));
+      // Revert ONLY the items that failed, keep the succeeded ones trashed!
+      setItems((prev) =>
+        prev.map((i) =>
+          failedIds.has(i.id)
+            ? previousItems.find((p) => p.id === i.id) || i
+            : i,
+        ),
+      );
+      toast.error(
+        failedTargets.length === 1
+          ? `Failed to move "${failedTargets[0].name}" to trash`
+          : `Failed to move ${failedTargets.length} items to trash`,
+        {
+          action: {
+            label: "Retry",
+            onClick: () => handleTrashItems(failedTargets),
+          },
         },
-      });
+      );
     }
   };
 
@@ -1330,34 +1357,42 @@ export const App: React.FC = () => {
       (i) => idsToRestore.has(i.id) && i.trashed,
     );
 
-    try {
-      for (const item of itemsToUpdate) {
-        const currentRev = itemRevs[item.id] || 1;
-        const nextRev = currentRev + 1;
-        const updated: ItemManifest = {
-          ...item,
-          trashed: false,
-          trashedAt: null,
-        };
+    const failedTargets: ItemManifest[] = [];
 
-        const cipher = await encryptManifest(
-          manifestKey,
-          hexToBytes(item.id),
-          nextRev,
-          updated,
-        );
-
-        const res = await api.updateItem(
-          item.id,
-          bytesToHex(cipher),
-          currentRev,
-        );
-        setItemRevs((prev) => ({ ...prev, [item.id]: res.rev }));
+    for (const item of itemsToUpdate) {
+      const updated: ItemManifest = {
+        ...item,
+        trashed: false,
+        trashedAt: null,
+      };
+      try {
+        await updateSingleItemManifest(updated);
+      } catch (err) {
+        console.error(`Restore item failed for ${item.id}:`, err);
+        failedTargets.push(item);
       }
-    } catch (err) {
-      console.error("Restore items failed:", err);
-      setItems(previousItems);
-      toast.error("Failed to restore items");
+    }
+
+    if (failedTargets.length > 0) {
+      const failedIds = new Set(failedTargets.map((f) => f.id));
+      setItems((prev) =>
+        prev.map((i) =>
+          failedIds.has(i.id)
+            ? previousItems.find((p) => p.id === i.id) || i
+            : i,
+        ),
+      );
+      toast.error(
+        failedTargets.length === 1
+          ? `Failed to restore "${failedTargets[0].name}"`
+          : `Failed to restore ${failedTargets.length} items`,
+        {
+          action: {
+            label: "Retry",
+            onClick: () => handleRestoreItems(failedTargets),
+          },
+        },
+      );
     }
   };
 
@@ -1610,10 +1645,9 @@ export const App: React.FC = () => {
       if (hasInterrupted) {
         await uploadManager.matchAndResumeFiles(fileArray);
       } else {
-        const existingInFolder = getFolderContents(
-          items,
-          currentFolderId,
-        ).files.map((f) => f.name);
+        const existingInFolder = items
+          .filter((i) => !i.trashed && i.kind !== "folder")
+          .map((f) => ({ name: f.name, size: f.size }));
         uploadManager.enqueueFiles(
           fileArray,
           currentFolderId,
@@ -1780,7 +1814,9 @@ export const App: React.FC = () => {
           {currentRoute === "photos" || currentRoute === "videos" ? (
             <TimelineGrid
               items={filteredViewItems}
+              allLibraryItems={items}
               thumbKey={thumbKey}
+              masterKey={masterKey}
               selectedIds={selectedIds}
               onToggleSelect={handleToggleSelect}
               onItemClick={(item) => setPreviewItem(item)}
@@ -1790,6 +1826,9 @@ export const App: React.FC = () => {
               onCancelUpload={(id) => uploadManager.cancel(id)}
               onToggleStarItem={(item) => handleToggleStarItems([item])}
               onRateItem={(item, rating) => handleRateItems([item], rating)}
+              onRenameItem={(item) => setRenameTarget(item)}
+              onDownloadItem={handleDownloadItem}
+              onTrashItem={handleTrashItems}
             />
           ) : (
             <DriveMainView
@@ -1802,7 +1841,7 @@ export const App: React.FC = () => {
               uploadQueue={uploadQueue}
               onCancelUpload={(id) => uploadManager.cancel(id)}
               onOpenCleanup={() => {
-                setSettingsInitialTab("general");
+                setSettingsInitialTab("storage");
                 setIsSettingsOpen(true);
               }}
               selectedIds={selectedIds}
@@ -1905,6 +1944,7 @@ export const App: React.FC = () => {
             }}
             onToggleStar={(it) => handleToggleStarItems([it])}
             onRate={(it, rating) => handleRateItems([it], rating)}
+            onRename={(it) => setRenameTarget(it)}
             onTrash={(it) => {
               handleTrashItems([it]);
               setPreviewItem(null);

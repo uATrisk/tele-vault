@@ -343,13 +343,15 @@ describe("Cloudflare Worker & Telegram Proxy (Layer B Tests)", () => {
     const updateData = (await updateRes.json()) as any;
     expect(updateData.rev).toBe(2);
 
-    // Update with stale expectedRev = 1 -> returns 409 Conflict
+    // Update with stale expectedRev = 1 -> returns 409 Conflict with currentRev
     const staleReq = makeRequest("/api/items/item_conflict_01", "PUT", {
       manifest: "manifest_stale",
       expectedRev: 1,
     });
     const staleRes = await worker.fetch(staleReq, env);
     expect(staleRes.status).toBe(409);
+    const staleData = (await staleRes.json()) as any;
+    expect(staleData.currentRev).toBe(2);
 
     // Update with additional chunks (e.g. preview chunks)
     const appendChunksReq = makeRequest("/api/items/item_conflict_01", "PUT", {

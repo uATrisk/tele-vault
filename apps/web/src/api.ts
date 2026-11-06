@@ -377,7 +377,13 @@ export const api = {
       body: JSON.stringify({ manifest: manifestHex, expectedRev, chunks }),
     });
     if (res.status === 409) {
-      throw new Error("Conflict (409): Item was modified elsewhere");
+      const data = await res.json().catch(() => ({}));
+      const err = new Error(
+        data.error || "Conflict (409): Item was modified elsewhere",
+      ) as any;
+      err.status = 409;
+      err.currentRev = typeof data.currentRev === "number" ? data.currentRev : undefined;
+      throw err;
     }
     if (!res.ok) throw new Error(`Failed to update item: HTTP ${res.status}`);
     return res.json();
