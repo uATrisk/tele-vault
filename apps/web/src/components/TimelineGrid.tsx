@@ -901,10 +901,16 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                           loading="lazy"
                           className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
+                      ) : isVideo ? (
+                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#1e1b4b] to-[#312e81] text-white relative">
+                          <div className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30 shadow">
+                            <Icon name="play_arrow" size={20} className="text-white ml-0.5" />
+                          </div>
+                        </div>
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center bg-surface-secondary/40 animate-pulse text-text-secondary/60">
                           <Icon
-                            name={isVideo ? "video" : "image"}
+                            name="image"
                             size={28}
                             className="opacity-40"
                           />
@@ -914,7 +920,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       {/* Live Photo badge or Video duration badge */}
                       {isLive ? (
                         <div
-                          className={`absolute top-2 right-12 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full backdrop-blur-md text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border transition-all ${
+                          className={`absolute bottom-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full backdrop-blur-md text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border transition-all duration-150 group-hover:bottom-8 ${
                             activeLiveHoverId === item.id
                               ? "bg-amber-400 text-black border-amber-300 scale-105 font-semibold"
                               : "bg-black/60 text-white border-white/15"
@@ -929,7 +935,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                           <span>LIVE</span>
                         </div>
                       ) : isVideo ? (
-                        <div className="absolute top-2 right-12 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none">
+                        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none group-hover:bottom-8 transition-all duration-150">
                           <Icon name="play_arrow" size={12} />
                           {item.durationMs
                             ? `${Math.floor(item.durationMs / 60000)}:${Math.floor(

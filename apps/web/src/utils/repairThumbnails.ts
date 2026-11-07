@@ -9,7 +9,11 @@ import {
 } from "@televault/crypto";
 import { api } from "../api";
 import { idb } from "../db";
-import { extractVideoFrameMultiChunk, processMediaFile } from "../upload/media";
+import {
+  extractVideoFrameMultiChunk,
+  processMediaFile,
+  generatePlaceholderThumb,
+} from "../upload/media";
 
 export function isVideoItem(
   item: ItemManifest | { name: string; mime?: string; kind?: string; trashed?: boolean },
@@ -453,10 +457,12 @@ class VideoThumbnailRepairManager {
         item.name,
       );
 
-      if (frameResult.isRealFrame && frameResult.thumbnailBytes && frameResult.thumbnailBytes.length > 0) {
+      if (frameResult.thumbnailBytes && frameResult.thumbnailBytes.length > 0) {
         // Cache locally in IndexedDB
         await idb.setCachedThumb(item.id, frameResult.thumbnailBytes);
-        await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
+        if (frameResult.isRealFrame) {
+          await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
+        }
 
         const isJpeg =
           frameResult.thumbnailBytes.length >= 2 &&
@@ -483,10 +489,32 @@ class VideoThumbnailRepairManager {
           }
         })();
       } else {
+        // Fallback: Generate a rich video slate thumbnail so cards never render empty white
+        try {
+          const fallbackBytes = generatePlaceholderThumb(item.name, true);
+          if (fallbackBytes && fallbackBytes.length > 0) {
+            const blob = new Blob([fallbackBytes as BlobPart], { type: "image/webp" });
+            const objectUrl = URL.createObjectURL(blob);
+            this.repairedUrls.set(item.id, objectUrl);
+            this.notifyListeners(item.id, objectUrl);
+            await idb.setCachedThumb(item.id, fallbackBytes).catch(() => {});
+          }
+        } catch {}
         this.failedIds.add(item.id);
       }
     } catch (err) {
       console.debug(`[repairThumbnails] Repair skipped for ${item.name}:`, err);
+      // Fallback: Generate a rich video slate thumbnail so cards never render empty white
+      try {
+        const fallbackBytes = generatePlaceholderThumb(item.name, true);
+        if (fallbackBytes && fallbackBytes.length > 0) {
+          const blob = new Blob([fallbackBytes as BlobPart], { type: "image/webp" });
+          const objectUrl = URL.createObjectURL(blob);
+          this.repairedUrls.set(item.id, objectUrl);
+          this.notifyListeners(item.id, objectUrl);
+          await idb.setCachedThumb(item.id, fallbackBytes).catch(() => {});
+        }
+      } catch {}
       this.failedIds.add(item.id);
     } finally {
       this.activeCount--;

@@ -425,8 +425,16 @@ async function extractFrameWithHtmlVideo(
     const testVid = document.createElement("video");
     const canPlayQuicktime = Boolean(testVid.canPlayType("video/quicktime"));
     const isMov = /\.(mov|qt)$/i.test(fileName) || blob.type === "video/quicktime";
-    // Only coerce to video/mp4 if the browser does not natively play QuickTime (e.g. Chromium)
-    const effectiveBlob = isMov && !canPlayQuicktime ? new Blob([blob], { type: "video/mp4" }) : blob;
+    // Ensure effectiveBlob carries a valid MIME type recognized by the engine
+    const effectiveType = isMov
+      ? canPlayQuicktime
+        ? "video/quicktime"
+        : "video/mp4"
+      : blob.type || "video/mp4";
+    const effectiveBlob =
+      blob.type === effectiveType
+        ? blob
+        : new Blob([blob], { type: effectiveType });
     const url = URL.createObjectURL(effectiveBlob);
 
     const video = document.createElement("video");
@@ -447,6 +455,7 @@ async function extractFrameWithHtmlVideo(
 
     let isDone = false;
     let seekTimer: any = null;
+    let retriedSeek = false;
 
     const cleanup = () => {
       clearTimeout(timeout);
@@ -468,8 +477,6 @@ async function extractFrameWithHtmlVideo(
 
     const capture = () => {
       if (isDone) return;
-      isDone = true;
-      cleanup();
 
       const width = video.videoWidth || 640;
       const height = video.videoHeight || 360;
@@ -480,16 +487,46 @@ async function extractFrameWithHtmlVideo(
       canvas.height = height;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
+        cleanup();
+        isDone = true;
         return reject(new Error("Failed to get 2D canvas context"));
       }
       ctx.drawImage(video, 0, 0, width, height);
+
+      // Verify that the frame is not an unexposed solid-white ramp or empty canvas
+      try {
+        const sampleW = Math.min(width, 32);
+        const sampleH = Math.min(height, 32);
+        const sampleData = ctx.getImageData(0, 0, sampleW, sampleH).data;
+        let isSolidWhite = true;
+        let isSolidBlank = true;
+        for (let i = 0; i < sampleData.length; i += 4) {
+          const r = sampleData[i];
+          const g = sampleData[i + 1];
+          const b = sampleData[i + 2];
+          const a = sampleData[i + 3];
+          if (a > 0) isSolidBlank = false;
+          if (r < 248 || g < 248 || b < 248) isSolidWhite = false;
+          if (!isSolidWhite && !isSolidBlank) break;
+        }
+
+        if ((isSolidWhite || isSolidBlank) && !retriedSeek) {
+          retriedSeek = true;
+          const secondSeek = Math.min(4.0, Math.max(0.6, (video.duration || 2) * 0.25));
+          try {
+            video.currentTime = secondSeek;
+            return; // Wait for onseeked to capture real content
+          } catch {}
+        }
+      } catch {}
+
+      isDone = true;
+      cleanup();
       resolve({ canvas, width, height, durationMs });
     };
 
-    video.onloadeddata = () => {
-      if (video.videoWidth > 0) capture();
-    };
-
+    // Note: Do NOT capture on onloadeddata immediately to avoid capturing uninitialized t=0 blank frame.
+    // Wait for seeked to reach seekTime.
     video.onloadedmetadata = () => {
       const duration = video.duration || 1;
       const seekTime = Math.min(2.0, Math.max(0.1, duration * 0.05));
@@ -499,7 +536,7 @@ async function extractFrameWithHtmlVideo(
       }
       seekTimer = setTimeout(() => {
         if (!isDone && video.videoWidth > 0) capture();
-      }, 1200);
+      }, 1500);
 
       try {
         video.currentTime = seekTime;
@@ -512,7 +549,8 @@ async function extractFrameWithHtmlVideo(
       cleanup();
       if (isMov && effectiveBlob !== blob) {
         // Fallback to original blob for Safari / WebKit native MOV support
-        const rawUrl = URL.createObjectURL(blob);
+        const rawBlob = blob.type ? blob : new Blob([blob], { type: "video/quicktime" });
+        const rawUrl = URL.createObjectURL(rawBlob);
         const fallbackVid = document.createElement("video");
         fallbackVid.preload = "auto";
         fallbackVid.muted = true;
@@ -684,13 +722,21 @@ export async function extractVideoFrameMultiChunk(
 
   // 2. Secondary fallback: HTMLVideoElement with chunk0 or combined blob
   if (!canvasResult) {
+    const isMov = /\.(mov|qt)$/i.test(fileName);
+    const mime = isMov ? "video/quicktime" : "video/mp4";
     try {
       const parts: BlobPart[] = [buf0];
-      if (bufLast) parts.push(bufLast);
-      const combinedBlob = new Blob(parts);
+      if (bufLast && bufLast.byteLength > 0) parts.push(bufLast);
+      const combinedBlob = new Blob(parts, { type: mime });
       canvasResult = await extractFrameWithHtmlVideo(combinedBlob, fileName);
     } catch {
-      // Decode exhausted
+      // Try chunk 0 alone in case combined non-contiguous chunks corrupted playback
+      try {
+        const chunk0Blob = new Blob([buf0], { type: mime });
+        canvasResult = await extractFrameWithHtmlVideo(chunk0Blob, fileName);
+      } catch {
+        // Decode exhausted
+      }
     }
   }
 
@@ -976,7 +1022,7 @@ async function renderThumbnailCanvas(
   return { thumbnailBytes: new Uint8Array(buf), thumbHash };
 }
 
-function generatePlaceholderThumb(fileName: string, isVideo = false): Uint8Array {
+export function generatePlaceholderThumb(fileName: string, isVideo = false): Uint8Array {
   const canvas = document.createElement("canvas");
   canvas.width = 320;
   canvas.height = 240;

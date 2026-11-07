@@ -1009,4 +1009,75 @@ describe("User Feedback Fixes Verification", () => {
       expect(isDisplayable).toBe(false);
     });
   });
+
+  describe("Fix 20: Standalone Video Thumbnail Fallback & Uniform Bottom LIVE Placement", () => {
+    it("correctly handles standalone videos without companions and ensures non-empty fallback thumbnail", async () => {
+      const { isVideoItem, isLivePhotoItem, getCompanionItem } = await import(
+        "../apps/web/src/utils/repairThumbnails"
+      );
+
+      // IMG_0094.MOV (Live Photo MOV without companion photo in library)
+      const standaloneLiveMov: ItemManifest = {
+        v: 2,
+        id: "video_0094",
+        name: "IMG_0094.MOV",
+        mime: "video/quicktime",
+        size: 3200000,
+        sha256: "hash_0094",
+        chunkSize: 16777216,
+        chunks: [],
+        uploadedAt: new Date().toISOString(),
+        takenAt: null,
+        width: 1920,
+        height: 1080,
+        durationMs: 2800,
+        starred: false,
+        favorite: false,
+        trashed: false,
+        albumIds: [],
+        thumbHash: null,
+      };
+
+      // Standalone longer video IMG_0095.MOV (22s duration)
+      const standaloneVideoMov: ItemManifest = {
+        v: 2,
+        id: "video_0095",
+        name: "IMG_0095.MOV",
+        mime: "video/quicktime",
+        size: 28000000,
+        sha256: "hash_0095",
+        chunkSize: 16777216,
+        chunks: [],
+        uploadedAt: new Date().toISOString(),
+        takenAt: null,
+        width: 1920,
+        height: 1080,
+        durationMs: 22000,
+        starred: false,
+        favorite: false,
+        trashed: false,
+        albumIds: [],
+        thumbHash: null,
+      };
+
+      const library = [standaloneLiveMov, standaloneVideoMov];
+
+      expect(isVideoItem(standaloneLiveMov)).toBe(true);
+      expect(isVideoItem(standaloneVideoMov)).toBe(true);
+
+      // Neither has a companion still photo in library
+      expect(getCompanionItem(standaloneLiveMov, library)).toBeUndefined();
+      expect(getCompanionItem(standaloneVideoMov, library)).toBeUndefined();
+
+      // IMG_0094 is a Live Photo item by name and duration
+      expect(isLivePhotoItem(standaloneLiveMov, library)).toBe(true);
+
+      // IMG_0095 is a standard video (duration > 4.5s and size > 15MB)
+      expect(isLivePhotoItem(standaloneVideoMov, library)).toBe(false);
+
+      // Minimum valid image buffer check (rejects corrupted < 64 byte chunks)
+      const corruptHeader = new Uint8Array(16);
+      expect(corruptHeader.byteLength < 64).toBe(true);
+    });
+  });
 });

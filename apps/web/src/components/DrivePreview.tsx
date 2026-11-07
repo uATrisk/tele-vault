@@ -1772,7 +1772,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl pointer-events-none select-none"
               />
 
-              {/* Apple-style floating LIVE badge overlay in photo */}
+              {/* Apple-style floating LIVE badge overlay in photo - anchored at bottom */}
               {companionItem && isVideoItem(companionItem) && (
                 <button
                   type="button"
@@ -1782,7 +1782,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
                     else playLiveMotion();
                   }}
-                  className={`absolute top-6 left-6 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md transition-all duration-200 cursor-pointer shadow-lg select-none border ${
+                  className={`absolute bottom-6 left-6 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md transition-all duration-200 cursor-pointer shadow-lg select-none border ${
                     isPlayingLiveMotion
                       ? "bg-amber-400 text-black border-amber-300 font-semibold scale-105"
                       : "bg-black/60 hover:bg-black/80 text-white border-white/20 hover:scale-105"

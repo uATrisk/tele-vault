@@ -416,6 +416,12 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             onError={() => setImgError(true)}
             className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80"
           />
+        ) : isVideo ? (
+          <div className="flex flex-col items-center justify-center w-full h-full bg-gradient-to-br from-[#1e1b4b] to-[#312e81] text-white relative">
+            <div className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30 shadow">
+              <Icon name="play_arrow" size={20} className="text-white ml-0.5" />
+            </div>
+          </div>
         ) : hasVisualThumb ? (
           <div className="flex flex-col items-center justify-center p-3 w-full h-full bg-surface/50 animate-pulse">
             <Icon
