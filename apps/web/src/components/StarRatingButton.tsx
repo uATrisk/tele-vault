@@ -93,23 +93,23 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
             : "Click to star (5★)"
         }
         onClick={handleQuickStar}
-        className={`flex items-center gap-0.5 rounded-l-full transition-all active:scale-95 hover:bg-white/15 focus:outline-none cursor-pointer ${
+        className={`flex items-center gap-1 rounded-l-full transition-all active:scale-95 hover:bg-white/15 focus:outline-none cursor-pointer ${
           size === "mini"
-            ? isStarred ? "py-0.5 pl-1.5 pr-0.5" : "p-0.5 px-1.5"
+            ? isStarred ? "py-1 pl-2 pr-1" : "py-1 px-2"
             : size === "sm"
-              ? "p-1.5 pl-2"
-              : "p-2 pl-2.5"
+              ? "p-1.5 pl-2.5"
+              : "p-2 pl-3"
         }`}
       >
         <Icon
           name={isStarred ? "star_filled" : "star"}
-          size={size === "mini" ? 10 : size === "sm" ? 13 : 16}
+          size={size === "mini" ? 14 : size === "sm" ? 16 : 19}
           className={isStarred ? "text-amber-400" : "text-white/85 hover:text-amber-300"}
         />
         {isStarred && currentRating > 0 && (
           <span
             className={`font-bold font-mono tracking-tight text-amber-300 leading-none ${
-              size === "mini" ? "text-[9px]" : "text-[10px]"
+              size === "mini" ? "text-[10px]" : "text-xs"
             }`}
           >
             {currentRating}
@@ -127,15 +127,15 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
             onClick={(e) => e.stopPropagation()}
             className={`rounded-r-full text-white/60 hover:text-white hover:bg-white/15 transition-all focus:outline-none cursor-pointer ${
               size === "mini"
-                ? "py-0.5 pr-1 pl-0.5"
+                ? "py-1 pr-1.5 pl-0.5"
                 : size === "sm"
-                  ? "p-1.5 pr-2"
-                  : "p-2 pr-2.5"
+                  ? "p-1.5 pr-2 pl-1"
+                  : "p-2 pr-2.5 pl-1"
             }`}
           >
             <svg
               className={`transition-transform duration-150 ${
-                size === "mini" ? "w-2 h-2" : "w-3 h-3"
+                size === "mini" ? "w-2.5 h-2.5" : "w-3 h-3"
               } ${isOpen ? "rotate-180 text-amber-400" : "text-white/60"}`}
               viewBox="0 0 20 20"
               fill="currentColor"
