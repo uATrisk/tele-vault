@@ -1,15 +1,16 @@
-import React, { useState, useRef, useEffect } from "react";
-import { ItemManifest } from "@televault/crypto";
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { ItemManifest, deriveSubkey, decryptChunk, hexToBytes } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { Checkbox } from "./ui/Checkbox";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import { getFileTypeMeta } from "../utils/fileType";
 import { api } from "../api";
-import { hexToBytes } from "@televault/crypto";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
 import {
   videoThumbnailRepairManager,
   isLivePhotoItem,
+  getCompanionItem,
+  isVideoItem,
 } from "../utils/repairThumbnails";
 import { truncateMiddle } from "../lib/utils";
 import { StarRatingButton } from "./StarRatingButton";
@@ -18,6 +19,7 @@ interface DriveFileCardProps {
   item: ItemManifest;
   allItems?: ItemManifest[];
   thumbKey: CryptoKey | null;
+  masterKey?: CryptoKey | null;
   isSelected: boolean;
   onSelect: (e: React.MouseEvent) => void;
   onOpen: () => void;
@@ -38,6 +40,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   item,
   allItems,
   thumbKey,
+  masterKey,
   isSelected,
   selectedItemIds,
   onSelect,
@@ -54,6 +57,11 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   onDeleteForever,
 }) => {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
+  const [isPlayingLiveMotion, setIsPlayingLiveMotion] = useState(false);
+  const [liveVideoUrl, setLiveVideoUrl] = useState<string | null>(null);
+  const liveHoverTimerRef = useRef<NodeJS.Timeout | null>(null);
+
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
@@ -62,11 +70,23 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const isAudio = meta.category === "audio" || item.mime.startsWith("audio/");
   const isTrashed = !!(item.trashed || isTrashView);
 
-  const blurPlaceholder = React.useMemo(() => {
+  const companionItem = useMemo(() => {
+    return isVideo ? getCompanionItem(item, allItems) : null;
+  }, [item, isVideo, allItems]);
+
+  const isLive = Boolean(
+    isLivePhotoItem(item, allItems) || companionItem,
+  );
+
+  const blurPlaceholder = useMemo(() => {
     return hasVisualThumb
       ? thumbnailQueue.getBlurPlaceholder(item.id, item.thumbHash)
       : null;
   }, [item.id, item.thumbHash, hasVisualThumb]);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [item.id]);
 
   // Decrypt thumbnail if available via prioritized background queue
   useEffect(() => {
@@ -79,20 +99,131 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
     const cancel = thumbnailQueue.request(
       item.id,
       thumbKey,
-      (url) => setThumbUrl(url),
+      (url) => {
+        if (url) {
+          setImgError(false);
+          setThumbUrl(url);
+        }
+      },
     );
 
-    const unsubRepair = isVideo
-      ? videoThumbnailRepairManager.subscribe(item.id, (repairedUrl) => {
+    let cancelComp: (() => void) | undefined;
+    if (isVideo && companionItem) {
+      cancelComp = thumbnailQueue.request(
+        companionItem.id,
+        thumbKey,
+        (compUrl) => {
+          if (compUrl) {
+            setThumbUrl((curr) => (curr && !imgError ? curr : compUrl));
+          }
+        },
+      );
+    }
+
+    let unsubRepair: (() => void) | undefined;
+    if (isVideo) {
+      unsubRepair = videoThumbnailRepairManager.subscribe(item.id, (repairedUrl) => {
+        if (repairedUrl) {
+          setImgError(false);
           setThumbUrl(repairedUrl);
-        })
-      : undefined;
+        }
+      });
+      videoThumbnailRepairManager.queueItem(item, (repairedUrl) => {
+        if (repairedUrl) {
+          setImgError(false);
+          setThumbUrl(repairedUrl);
+        }
+      });
+    }
 
     return () => {
       cancel();
+      if (cancelComp) cancelComp();
       if (unsubRepair) unsubRepair();
     };
-  }, [item.id, thumbKey, hasVisualThumb, isVideo]);
+  }, [item.id, thumbKey, hasVisualThumb, isVideo, companionItem, imgError]);
+
+  // Target item for Live Photo motion playback
+  const liveMotionTarget = useMemo(() => {
+    if (isVideo) return item;
+    if (companionItem && isVideoItem(companionItem)) return companionItem;
+    return getCompanionItem(item, allItems);
+  }, [isVideo, item, companionItem, allItems]);
+
+  const handleLiveMouseEnter = useCallback(() => {
+    if (!masterKey || !isLive || !liveMotionTarget) return;
+
+    if (liveHoverTimerRef.current) clearTimeout(liveHoverTimerRef.current);
+    liveHoverTimerRef.current = setTimeout(async () => {
+      try {
+        const shouldLoadPreview = Boolean(
+          liveMotionTarget.preview?.chunks && liveMotionTarget.preview.chunks.length > 0,
+        );
+        const chunksToLoad = shouldLoadPreview
+          ? liveMotionTarget.preview!.chunks
+          : liveMotionTarget.chunks;
+        if (!chunksToLoad || chunksToLoad.length === 0) return;
+
+        const subkeyLabel = shouldLoadPreview
+          ? `file/${liveMotionTarget.id}/preview`
+          : `file/${liveMotionTarget.id}`;
+        const fileKey = await deriveSubkey(masterKey, subkeyLabel);
+        const fileIdBytes = hexToBytes(liveMotionTarget.id);
+        const totalChunks = chunksToLoad.length;
+
+        const decryptedChunks = await Promise.all(
+          chunksToLoad.map(async (c, idx) => {
+            const cipherBytes = await api.downloadChunk(c.fileId);
+            return await decryptChunk(
+              fileKey,
+              fileIdBytes,
+              idx,
+              totalChunks,
+              cipherBytes,
+            );
+          }),
+        );
+
+        const totalBytes = decryptedChunks.reduce(
+          (acc, c) => acc + c.byteLength,
+          0,
+        );
+        const fullBuffer = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const c of decryptedChunks) {
+          fullBuffer.set(c, offset);
+          offset += c.byteLength;
+        }
+
+        const isChromium =
+          typeof navigator !== "undefined" &&
+          /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
+        const mime = isChromium ? "video/mp4" : "video/quicktime";
+        const blob = new Blob([fullBuffer as BlobPart], { type: mime });
+        const objUrl = URL.createObjectURL(blob);
+        setLiveVideoUrl(objUrl);
+        setIsPlayingLiveMotion(true);
+      } catch (err) {
+        console.debug("Live hover motion playback error:", err);
+      }
+    }, 250);
+  }, [masterKey, isLive, liveMotionTarget]);
+
+  const handleLiveMouseLeave = useCallback(() => {
+    if (liveHoverTimerRef.current) {
+      clearTimeout(liveHoverTimerRef.current);
+      liveHoverTimerRef.current = null;
+    }
+    setIsPlayingLiveMotion(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (liveVideoUrl) {
+        URL.revokeObjectURL(liveVideoUrl);
+      }
+    };
+  }, [liveVideoUrl]);
 
   const previewLabel = isVideo
     ? "Play preview"
@@ -194,6 +325,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       }}
       onClick={handleClick}
       onDoubleClick={onOpen}
+      onMouseEnter={handleLiveMouseEnter}
+      onMouseLeave={handleLiveMouseLeave}
       onContextMenu={(e) => {
         e.preventDefault();
         onSelect(e);
@@ -247,19 +380,40 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           />
         </div>
 
-        {thumbUrl ? (
+        {isPlayingLiveMotion && liveVideoUrl ? (
+          <video
+            src={liveVideoUrl}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="w-full h-full object-cover"
+          />
+        ) : thumbUrl && !imgError ? (
           <img
             src={thumbUrl}
             alt={item.name}
             loading="lazy"
             decoding="async"
+            onError={() => {
+              setImgError(true);
+              if (companionItem && thumbKey) {
+                thumbnailQueue.request(companionItem.id, thumbKey, (cUrl) => {
+                  if (cUrl) {
+                    setImgError(false);
+                    setThumbUrl(cUrl);
+                  }
+                });
+              }
+            }}
             className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
           />
-        ) : blurPlaceholder ? (
+        ) : blurPlaceholder && !imgError ? (
           <img
             src={blurPlaceholder}
             alt={item.name}
             aria-hidden="true"
+            onError={() => setImgError(true)}
             className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80"
           />
         ) : hasVisualThumb ? (
@@ -282,12 +436,24 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
         )}
 
         {/* Live Photo badge or Video duration badge */}
-        {isLivePhotoItem(item, allItems) ? (
+        {isLive ? (
           <div
-            className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-medium tracking-wide shadow-sm border border-white/15 transition-all group-hover:border-amber-400/50 group-hover:bg-black/80 group-hover:text-amber-300"
+            className={`absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-white text-[10px] font-medium tracking-wide shadow-sm border transition-all ${
+              isPlayingLiveMotion
+                ? "bg-amber-500/95 border-amber-300 text-black font-semibold ring-2 ring-amber-400/50 animate-pulse"
+                : "bg-black/60 backdrop-blur-md border-white/15 group-hover:border-amber-400/50 group-hover:bg-black/80 group-hover:text-amber-300"
+            }`}
             title="Apple Live Photo"
           >
-            <Icon name="live_photo" size={11} className="text-white group-hover:text-amber-300 transition-colors" />
+            <Icon
+              name="live_photo"
+              size={11}
+              className={
+                isPlayingLiveMotion
+                  ? "text-black"
+                  : "text-white group-hover:text-amber-300 transition-colors"
+              }
+            />
             <span>LIVE</span>
           </div>
         ) : meta.category === "video" ? (

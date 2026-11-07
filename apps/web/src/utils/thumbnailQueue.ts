@@ -99,7 +99,7 @@ class ThumbnailQueue {
       // Check IndexedDB cache first for instant 0ms load without network
       idb.getCachedThumb(id)
         .then((cachedBytes) => {
-          if (cachedBytes) {
+          if (cachedBytes && (cachedBytes as any).byteLength > 0) {
             const u8 = new Uint8Array(cachedBytes as any);
             const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
             const blob = new Blob([cachedBytes as BlobPart], {
@@ -196,6 +196,10 @@ class ThumbnailQueue {
               hexToBytes(id),
               cipherBytes,
             );
+            if (!plainBytes || plainBytes.length === 0) {
+              this.listeners.delete(id);
+              return;
+            }
             const isJpeg =
               plainBytes.length >= 2 &&
               plainBytes[0] === 0xff &&

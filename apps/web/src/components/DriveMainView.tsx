@@ -13,6 +13,7 @@ import { DriveFileCard } from "./DriveFileCard";
 import { DriveListView, SortField, SortOrder } from "./DriveListView";
 import { DriveEmptyState } from "./DriveEmptyState";
 import { NavRoute } from "./DriveSidebar";
+import { videoThumbnailRepairManager } from "../utils/repairThumbnails";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
 import { UploadQueueItem } from "../upload/uploader";
@@ -51,6 +52,7 @@ interface DriveMainViewProps {
   onDeleteForeverItems: (items: ItemManifest[]) => void;
   onEmptyTrash: () => void;
   thumbKey: CryptoKey | null;
+  masterKey?: CryptoKey | null;
   isDetailsOpen: boolean;
   onToggleDetails: () => void;
   onOpenNewFolderDialog: () => void;
@@ -296,6 +298,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   onDeleteForeverItems,
   onEmptyTrash,
   thumbKey,
+  masterKey,
   isDetailsOpen,
   onToggleDetails,
   onOpenNewFolderDialog,
@@ -430,6 +433,13 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   const sortedFolders = [...folders].sort(sortComparator);
   const sortedFiles = [...files].sort(sortComparator);
+
+  // Prefetch companion thumbnails for visible video cards in batch
+  useEffect(() => {
+    if (thumbKey && files.length > 0) {
+      videoThumbnailRepairManager.prefetchBatch(files);
+    }
+  }, [thumbKey, files]);
 
   // Detect duplicate files in current view (by hash or identical size + normalized base name)
   const viewDuplicates = useMemo(() => detectDuplicatesInView(files), [files]);
@@ -995,6 +1005,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                         item={file}
                         allItems={allItems}
                         thumbKey={thumbKey}
+                        masterKey={masterKey}
                         isSelected={selectedIds.has(file.id)}
                         selectedItemIds={Array.from(selectedIds)}
                         onSelect={(e) => onToggleSelect(file.id, e)}
@@ -1038,6 +1049,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       item={file}
                       allItems={allItems}
                       thumbKey={thumbKey}
+                      masterKey={masterKey}
                       isSelected={selectedIds.has(file.id)}
                       selectedItemIds={Array.from(selectedIds)}
                       onSelect={(e) => onToggleSelect(file.id, e)}

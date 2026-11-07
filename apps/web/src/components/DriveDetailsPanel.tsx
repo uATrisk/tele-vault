@@ -21,6 +21,7 @@ interface DriveDetailsPanelProps {
   currentFolder: ItemManifest | null;
   allItems: ItemManifest[];
   thumbKey: CryptoKey | null;
+  masterKey?: CryptoKey | null;
 }
 
 export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
@@ -30,6 +31,7 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
   currentFolder,
   allItems,
   thumbKey,
+  masterKey,
 }) => {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [exifData, setExifData] = useState<ExifData | null>(null);

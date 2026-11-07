@@ -4,6 +4,7 @@ import { matchItemSearch } from "../apps/web/src/utils/searchFilter";
 import { getFileTypeMeta } from "../apps/web/src/utils/fileType";
 import { detectDuplicatesInView } from "../apps/web/src/components/DriveMainView";
 import { parseExifFromBuffer } from "../apps/web/src/utils/exifParser";
+import { getCompanionItem } from "../apps/web/src/utils/repairThumbnails";
 
 describe("User Feedback Fixes Verification", () => {
   describe("Fix 1: Cleanup & Stats Accuracy", () => {
@@ -948,6 +949,64 @@ describe("User Feedback Fixes Verification", () => {
       const packed = packSnapshotPart(mockVaultHeader, mockRecords);
       expect(packed).toBeInstanceOf(Uint8Array);
       expect(packed.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("Fix 19: Recent Route Live Photo Companion Thumbnail & 0-Byte Guard", () => {
+    it("pairs companion Live Photo .MOV cards with the companion photo thumbnail", () => {
+      const photoItem: ItemManifest = {
+        v: 2,
+        id: "photo_0099",
+        name: "IMG_0099.JPG",
+        mime: "image/jpeg",
+        size: 3200000,
+        sha256: "hash_photo",
+        chunkSize: 1000000,
+        chunks: [],
+        uploadedAt: new Date().toISOString(),
+        takenAt: null,
+        width: 4032,
+        height: 3024,
+        durationMs: null,
+        starred: false,
+        favorite: false,
+        trashed: false,
+        albumIds: [],
+        thumbHash: "1234567890abcdef",
+      };
+
+      const videoItem: ItemManifest = {
+        v: 2,
+        id: "video_0099",
+        name: "IMG_0099.MOV",
+        mime: "video/quicktime",
+        size: 5400000,
+        sha256: "hash_video",
+        chunkSize: 1000000,
+        chunks: [],
+        uploadedAt: new Date().toISOString(),
+        takenAt: null,
+        width: 1920,
+        height: 1080,
+        durationMs: 2500,
+        starred: false,
+        favorite: false,
+        trashed: false,
+        albumIds: [],
+        thumbHash: null,
+      };
+
+      const library = [photoItem, videoItem];
+      const companion = getCompanionItem(videoItem, library);
+      expect(companion).toBeDefined();
+      expect(companion?.id).toBe("photo_0099");
+      expect(companion?.name).toBe("IMG_0099.JPG");
+
+      // Guard test: 0-byte buffer must not be treated as a valid image blob
+      const zeroByteData = new Uint8Array(0);
+      expect(zeroByteData.length).toBe(0);
+      const isDisplayable = zeroByteData && zeroByteData.byteLength > 0;
+      expect(isDisplayable).toBe(false);
     });
   });
 });

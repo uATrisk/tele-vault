@@ -31,6 +31,7 @@ import {
 } from "./utils/folderTree";
 import { getFileTypeMeta } from "./utils/fileType";
 import { matchItemSearch } from "./utils/searchFilter";
+import { videoThumbnailRepairManager } from "./utils/repairThumbnails";
 
 const LoginScreen = React.lazy(() =>
   import("./components/LoginScreen").then((m) => ({ default: m.LoginScreen })),
@@ -432,6 +433,19 @@ export const App: React.FC = () => {
   // Keep uploadManager existing items continuously synchronized for zero-duplicate uploads
   useEffect(() => {
     uploadManager.setExistingItems(items);
+  }, [items]);
+
+  // Synchronize keys and vault items with videoThumbnailRepairManager across all routes
+  useEffect(() => {
+    if (masterKey && thumbKey) {
+      videoThumbnailRepairManager.setKeys(masterKey, thumbKey);
+    }
+  }, [masterKey, thumbKey]);
+
+  useEffect(() => {
+    if (items.length > 0) {
+      videoThumbnailRepairManager.setAllItems(items);
+    }
   }, [items]);
 
   // 6. Auto-lock Idle Timer
@@ -1903,6 +1917,7 @@ export const App: React.FC = () => {
                 }
               }}
               thumbKey={thumbKey}
+              masterKey={masterKey}
               isDetailsOpen={isDetailsOpen}
               onToggleDetails={() => setIsDetailsOpen(!isDetailsOpen)}
               onOpenNewFolderDialog={() => setIsNewFolderOpen(true)}
@@ -1936,6 +1951,7 @@ export const App: React.FC = () => {
               currentFolder={currentFolder}
               allItems={items}
               thumbKey={thumbKey}
+              masterKey={masterKey}
             />
           </div>
         )}
