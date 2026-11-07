@@ -823,7 +823,6 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       key={item.id}
                       role="button"
                       tabIndex={0}
-                      title={item.name}
                       data-filename={item.name}
                       data-item-id={item.id}
                       onClick={() => onItemClick(item)}
@@ -917,10 +916,10 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         </div>
                       )}
 
-                      {/* Live Photo badge or Video duration badge */}
+                      {/* Live Photo badge or Video duration badge - clean & anchored at bottom-right */}
                       {isLive ? (
                         <div
-                          className={`absolute bottom-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full backdrop-blur-md text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border transition-all duration-150 group-hover:bottom-8 ${
+                          className={`absolute bottom-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full backdrop-blur-md text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border transition-all ${
                             activeLiveHoverId === item.id
                               ? "bg-amber-400 text-black border-amber-300 scale-105 font-semibold"
                               : "bg-black/60 text-white border-white/15"
@@ -935,8 +934,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                           <span>LIVE</span>
                         </div>
                       ) : isVideo ? (
-                        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none group-hover:bottom-8 transition-all duration-150">
-                          <Icon name="play_arrow" size={12} />
+                        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none shadow-sm">
+                          <Icon name="play_arrow" size={11} />
                           {item.durationMs
                             ? `${Math.floor(item.durationMs / 60000)}:${Math.floor(
                                 (item.durationMs % 60000) / 1000,
@@ -946,36 +945,6 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                             : "Video"}
                         </div>
                       ) : null}
-
-                      {/* Hover Filename & Quick Rename pill */}
-                      <div
-                        className="absolute bottom-1.5 left-1.5 right-1.5 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-black/75 backdrop-blur-md text-white text-[11px] shadow-sm"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span
-                          className="truncate font-medium cursor-pointer hover:underline"
-                          title={`Click to rename ${item.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onRenameItem?.(item);
-                          }}
-                        >
-                          {item.name}
-                        </span>
-                        {onRenameItem && (
-                          <button
-                            type="button"
-                            title="Rename photo (F2)"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRenameItem(item);
-                            }}
-                            className="p-0.5 rounded hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer shrink-0"
-                          >
-                            <Icon name="edit" size={12} />
-                          </button>
-                        )}
-                      </div>
                     </div>
                   );
                 })}
