@@ -58,6 +58,13 @@ class ThumbnailQueue {
   }
 
   /**
+   * Get immediately cached thumbnail objectURL if already decrypted in memory
+   */
+  public getCachedUrl(id: string): string | null {
+    return this.cache.get(id) || null;
+  }
+
+  /**
    * Request full thumbnail decryption. Returns unsubscribe function.
    * Supports both batched network fetching and direct byte/fetcher passing.
    * If already cached (memory or IndexedDB), listener is resolved rapidly.

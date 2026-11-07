@@ -1268,5 +1268,31 @@ describe("User Feedback Fixes Verification", () => {
       const speeds = [2, 3.5, 5, 8];
       expect(speeds).toContain(3.5);
     });
+
+    it("verifies thumbnailQueue getCachedUrl and instant blur placeholder for timeline cards", async () => {
+      const { thumbnailQueue } = await import(
+        "../apps/web/src/utils/thumbnailQueue"
+      );
+
+      // Verify getCachedUrl returns null when not present
+      expect(thumbnailQueue.getCachedUrl("non-existent-id")).toBeNull();
+
+      // Verify ThumbHash blur placeholder generation
+      // Standard ThumbHash test vector (32-bit float converted to base64)
+      const validThumbHash = "1QcSHQRnh493V4dIh4eXh1h4kJUI";
+      const blurDataUrl = thumbnailQueue.getBlurPlaceholder(
+        "photo-1",
+        validThumbHash,
+      );
+      expect(blurDataUrl).not.toBeNull();
+      expect(blurDataUrl).toMatch(/^data:image\/png;base64,/);
+
+      // Verify cached blur placeholder is returned synchronously in 0ms
+      const secondCall = thumbnailQueue.getBlurPlaceholder(
+        "photo-1",
+        validThumbHash,
+      );
+      expect(secondCall).toBe(blurDataUrl);
+    });
   });
 });

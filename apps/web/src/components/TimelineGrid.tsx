@@ -2,24 +2,21 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ItemManifest,
-  decryptThumbnail,
   hexToBytes,
   deriveSubkey,
   decryptChunk,
 } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { api } from "../api";
-import { idb } from "../db";
 import { DriveEmptyState } from "./DriveEmptyState";
 import { DriveUploadingCard, isMediaUpload } from "./DriveMainView";
 import type { UploadQueueItem } from "../upload/uploader";
-import { StarRatingButton } from "./StarRatingButton";
+import { TimelinePhotoCard } from "./TimelinePhotoCard";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import {
   videoThumbnailRepairManager,
   isVideoItem,
   needsThumbnailRepair,
-  isLivePhotoItem,
   getCompanionItem,
 } from "../utils/repairThumbnails";
 
@@ -68,9 +65,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   onDownloadItem,
   onTrashItem,
 }) => {
-  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
   const parentRef = useRef<HTMLDivElement>(null);
-  const inFlightOrLoadedIdsRef = useRef(new Set<string>());
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -509,170 +504,33 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     .map((v) => v.index)
     .join(",");
 
-  // Batch load thumbnails in viewport and auto-repair video thumbnails if needed
+  // Prefetch companion photos & queue video frame repairs for items in the virtual viewport
   useEffect(() => {
-    if (!thumbKey || virtualRows.length === 0) return;
+    if (!masterKey || !thumbKey || virtualRows.length === 0) return;
 
-    let active = true;
+    videoThumbnailRepairManager.setKeys(masterKey, thumbKey);
+    videoThumbnailRepairManager.setAllItems(allLibraryItems || items);
+
     const visibleRows = rowVirtualizer.getVirtualItems();
-    const visibleIds: string[] = [];
     const visibleItems: ItemManifest[] = [];
-
     for (const vRow of visibleRows) {
       const row = virtualRows[vRow.index];
       if (row && row.type === "grid" && row.items) {
         for (const item of row.items) {
-          if (!inFlightOrLoadedIdsRef.current.has(item.id)) {
-            visibleItems.push(item);
-            visibleIds.push(item.id);
-            inFlightOrLoadedIdsRef.current.add(item.id);
-          }
+          visibleItems.push(item);
         }
       }
     }
 
-    // Auto-repair missing or placeholder video thumbnails in the background
-    if (masterKey && thumbKey) {
-      videoThumbnailRepairManager.setKeys(masterKey, thumbKey);
-      videoThumbnailRepairManager.setAllItems(allLibraryItems || items);
-
-      // Fast parallel companion prefetch: fetches companion thumbnails in a single request and resolves UI instantly
-      videoThumbnailRepairManager.prefetchBatch(visibleItems, (id, repairedUrl) => {
-        setThumbUrls((prev) => ({ ...prev, [id]: repairedUrl }));
-      });
-
+    if (visibleItems.length > 0) {
+      videoThumbnailRepairManager.prefetchBatch(visibleItems);
       for (const item of visibleItems) {
         if (needsThumbnailRepair(item)) {
-          videoThumbnailRepairManager.queueItem(item, (repairedUrl) => {
-            setThumbUrls((prev) => ({ ...prev, [item.id]: repairedUrl }));
-          });
+          videoThumbnailRepairManager.queueItem(item);
         }
       }
     }
-
-    if (visibleIds.length === 0) return;
-
-    async function loadBatch() {
-      const toFetchFromApi: string[] = [];
-      const newUrls: Record<string, string> = {};
-
-      await Promise.all(
-        visibleIds.map(async (id) => {
-          if (videoThumbnailRepairManager.isRepaired(id)) {
-            newUrls[id] = videoThumbnailRepairManager.getRepairedUrl(id)!;
-            return;
-          }
-
-          const item = visibleItems.find((it) => it.id === id);
-          const isVideo = item ? isVideoItem(item) : false;
-          const needsRepair = item ? needsThumbnailRepair(item) : false;
-
-          // If it's a video that needs repair, verify whether IndexedDB has a verified real frame
-          if (isVideo && needsRepair) {
-            const isReal = await idb.get("verified_real_frame_v3_" + id).catch(() => null);
-            if (isReal) {
-              const cachedBytes = await idb.getCachedThumb(id);
-              if (cachedBytes) {
-                const u8 = new Uint8Array(cachedBytes as any);
-                const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
-                newUrls[id] = URL.createObjectURL(
-                  new Blob([cachedBytes as BlobPart], {
-                    type: isJpeg ? "image/jpeg" : "image/webp",
-                  }),
-                );
-                return;
-              }
-            }
-            // Not yet verified as real frame: do NOT show the stale fallback placeholder.
-            // videoThumbnailRepairManager will fetch the real companion photo or frame and populate thumbUrls[id].
-            return;
-          }
-
-          const cachedBytes = await idb.getCachedThumb(id);
-          if (cachedBytes) {
-            const u8 = new Uint8Array(cachedBytes as any);
-            const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
-            newUrls[id] = URL.createObjectURL(
-              new Blob([cachedBytes as BlobPart], {
-                type: isJpeg ? "image/jpeg" : "image/webp",
-              }),
-            );
-          } else {
-            toFetchFromApi.push(id);
-          }
-        }),
-      );
-
-      if (toFetchFromApi.length > 0) {
-        try {
-          const fetchedHex = await api.getThumbs(toFetchFromApi);
-          for (const [id, hex] of Object.entries(fetchedHex)) {
-            try {
-              const cipherBytes = hexToBytes(hex);
-              const plainBytes = await decryptThumbnail(
-                thumbKey!,
-                hexToBytes(id),
-                cipherBytes,
-              );
-              const isJpeg =
-                plainBytes.length >= 2 &&
-                plainBytes[0] === 0xff &&
-                plainBytes[1] === 0xd8;
-              const blob = new Blob([plainBytes as BlobPart], {
-                type: isJpeg ? "image/jpeg" : "image/webp",
-              });
-              await idb.setCachedThumb(id, plainBytes);
-              newUrls[id] = URL.createObjectURL(blob);
-            } catch (err) {
-              console.error(`Failed to decrypt thumb for ${id}:`, err);
-            }
-          }
-        } catch (err) {
-          console.error("Batch thumb fetch failed:", err);
-        }
-      }
-
-      if (active && Object.keys(newUrls).length > 0) {
-        setThumbUrls((prev) => {
-          const updated = { ...prev, ...newUrls };
-          // Memory safety: if cache exceeds 300 thumbnails, revoke and evict oldest off-screen items
-          const keys = Object.keys(updated);
-          if (keys.length > 300) {
-            const evictCount = keys.length - 250;
-            const toEvict = keys.slice(0, evictCount);
-            for (const evictId of toEvict) {
-              try {
-                URL.revokeObjectURL(updated[evictId]);
-              } catch {}
-              delete updated[evictId];
-            }
-          }
-          return updated;
-        });
-      }
-    }
-
-    loadBatch();
-
-    return () => {
-      active = false;
-    };
-  }, [virtualRows, visibleIndicesKey, thumbKey]);
-
-  // Clean up all object URLs when TimelineGrid unmounts
-  useEffect(() => {
-    return () => {
-      inFlightOrLoadedIdsRef.current.clear();
-      setThumbUrls((prev) => {
-        Object.values(prev).forEach((url) => {
-          try {
-            URL.revokeObjectURL(url);
-          } catch {}
-        });
-        return {};
-      });
-    };
-  }, []);
+  }, [virtualRows, visibleIndicesKey, masterKey, thumbKey, allLibraryItems, items]);
 
   // Marquee Drag-to-Select State & Listeners
   const [marqueeRect, setMarqueeRect] = useState<{
@@ -944,143 +802,35 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                 }}
                 className="px-1"
               >
-                {rowData.items?.map((item) => {
-                  const isSelected = selectedIds.has(item.id);
-                  const isVideo = isVideoItem(item);
-                  const isLive = isLivePhotoItem(item, allLibraryItems || items);
-                  const isStarred = item.starred || item.favorite;
-                  const url = videoThumbnailRepairManager.getRepairedUrl(item.id) || thumbUrls[item.id];
-
-                  return (
-                    <div
-                      key={item.id}
-                      role="button"
-                      tabIndex={0}
-                      data-filename={item.name}
-                      data-item-id={item.id}
-                      onClick={() => onItemClick(item)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setContextMenu({ x: e.clientX, y: e.clientY, item });
-                      }}
-                      onMouseEnter={() => {
-                        if (isLive) handleLiveCardMouseEnter(item);
-                      }}
-                      onMouseLeave={() => {
-                        if (isLive) handleLiveCardMouseLeave();
-                      }}
-                      className={`group relative aspect-square rounded-lg overflow-hidden bg-card cursor-pointer border-2 transition-all duration-150 ${
-                        isSelected
-                          ? "border-accent shadow-md"
-                          : "border-transparent hover:border-divider"
-                      }`}
-                    >
-                      {/* Hidden text for screen readers & Playwright accessibility tests */}
-                      <span className="sr-only">{item.name}</span>
-
-                      {/* Checkbox overlay on hover */}
-                      <button
-                        type="button"
-                        aria-label={`Select ${item.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleSelect(item.id, {
-                            isCheckbox: true,
-                            shiftKey: e.shiftKey,
-                            ctrlKey: e.ctrlKey,
-                            metaKey: e.metaKey,
-                          } as any);
-                        }}
-                        className={`absolute top-2 left-2 z-10 p-1 rounded-full transition-opacity ${
-                          isSelected
-                            ? "opacity-100 text-accent bg-surface shadow"
-                            : "opacity-0 group-hover:opacity-100 text-white bg-black/40 hover:bg-black/60"
-                        }`}
-                      >
-                        <Icon
-                          name={isSelected ? "check_circle" : ("circle" as any)}
-                          size={20}
-                        />
-                      </button>
-
-                      {/* Star Rating on Corner */}
-                      <div
-                        className="absolute top-2 right-2 z-10"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <StarRatingButton
-                          item={item}
-                          onToggleStar={() => onToggleStarItem?.(item)}
-                          onRate={(rating) => onRateItem?.(item, rating)}
-                        />
-                      </div>
-
-                      {/* Image / Video thumbnail or Live motion loop on hover */}
-                      {activeLiveHoverId === item.id && liveHoverUrls[item.id] ? (
-                        <video
-                          src={liveHoverUrls[item.id]}
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
-                          className="w-full h-full object-cover"
-                        />
-                      ) : url ? (
-                        <img
-                          src={url}
-                          alt={item.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                        />
-                      ) : isVideo ? (
-                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#1e1b4b] to-[#312e81] text-white relative">
-                          <div className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30 shadow">
-                            <Icon name="play_arrow" size={20} className="text-white ml-0.5" />
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center bg-surface-secondary/40 animate-pulse text-text-secondary/60">
-                          <Icon
-                            name="image"
-                            size={28}
-                            className="opacity-40"
-                          />
-                        </div>
-                      )}
-
-                      {/* Live Photo badge or Video duration badge - clean & anchored at bottom-right */}
-                      {isLive ? (
-                        <div
-                          className={`absolute bottom-2 right-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full backdrop-blur-md text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border transition-all ${
-                            activeLiveHoverId === item.id
-                              ? "bg-amber-400 text-black border-amber-300 scale-105 font-semibold"
-                              : "bg-black/60 text-white border-white/15"
-                          }`}
-                          title="Apple Live Photo"
-                        >
-                          <Icon
-                            name="live_photo"
-                            size={11}
-                            className={activeLiveHoverId === item.id ? "animate-spin text-black" : "text-white"}
-                          />
-                          <span>LIVE</span>
-                        </div>
-                      ) : isVideo ? (
-                        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono pointer-events-none shadow-sm">
-                          <Icon name="play_arrow" size={11} />
-                          {item.durationMs
-                            ? `${Math.floor(item.durationMs / 60000)}:${Math.floor(
-                                (item.durationMs % 60000) / 1000,
-                              )
-                                .toString()
-                                .padStart(2, "0")}`
-                            : "Video"}
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                {rowData.items?.map((item) => (
+                  <TimelinePhotoCard
+                    key={item.id}
+                    item={item}
+                    allLibraryItems={allLibraryItems || items}
+                    thumbKey={thumbKey}
+                    isSelected={selectedIds.has(item.id)}
+                    onItemClick={onItemClick}
+                    onContextMenu={(e, it) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setContextMenu({ x: e.clientX, y: e.clientY, item: it });
+                    }}
+                    onToggleSelect={(id, e) => {
+                      onToggleSelect(id, {
+                        isCheckbox: true,
+                        shiftKey: e.shiftKey,
+                        ctrlKey: e.ctrlKey,
+                        metaKey: e.metaKey,
+                      } as any);
+                    }}
+                    onToggleStarItem={onToggleStarItem}
+                    onRateItem={onRateItem}
+                    activeLiveHoverId={activeLiveHoverId}
+                    liveHoverUrl={liveHoverUrls[item.id]}
+                    onMouseEnterLive={handleLiveCardMouseEnter}
+                    onMouseLeaveLive={handleLiveCardMouseLeave}
+                  />
+                ))}
               </div>
             </div>
           );
