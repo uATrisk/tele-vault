@@ -218,6 +218,8 @@ class ThumbnailQueue {
           }
         }),
       );
+      // Auto-trim IndexedDB thumbnail cache in background to prevent unbounded growth
+      idb.trimThumbCache(1000).catch(() => {});
     } catch (err) {
       console.error("[thumbnailQueue] Batch thumbnail fetch failed:", err);
       for (const id of idsToFetch) {

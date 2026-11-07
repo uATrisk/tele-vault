@@ -31,11 +31,18 @@ function parseBytesString(sizeStr: string): number | null {
  * supporting both free-text search and power search tokens:
  * - is:starred / is:star / is:fav
  * - is:image / is:photo / is:video / is:pdf / is:doc / is:audio / is:archive / is:folder / is:file
+ * - is:duplicate / is:dup (flags duplicates or copy suffixes)
+ * - is:live (Apple Live Photos)
  * - ext:<extension> (e.g. ext:pdf, ext:png, ext:mp4)
  * - rating:<number> or rating:>=<number> or rating:<number>+
  * - size:><bytes> or size:<<bytes> (e.g. size:>10mb, size:<1mb)
+ * - year:<yyyy> or date:<yyyy-mm-dd>
  */
-export function matchItemSearch(item: ItemManifest, rawQuery: string): boolean {
+export function matchItemSearch(
+  item: ItemManifest,
+  rawQuery: string,
+  options?: { duplicateIds?: Set<string> | string[] },
+): boolean {
   const query = rawQuery.trim();
   if (!query) return true;
 
@@ -81,7 +88,28 @@ export function matchItemSearch(item: ItemManifest, rawQuery: string): boolean {
         if (!/\.(heic|heif)$/i.test(item.name)) return false;
       } else if (directive === "raw" || directive === "dng") {
         if (!/\.(dng|raw|cr2|nef|arw|tiff?)$/i.test(item.name)) return false;
+      } else if (directive === "duplicate" || directive === "dup") {
+        if (options?.duplicateIds) {
+          const dupSet =
+            options.duplicateIds instanceof Set
+              ? options.duplicateIds
+              : new Set(options.duplicateIds);
+          if (!dupSet.has(item.id)) return false;
+        } else {
+          const isCopy =
+            /\s*\(\d+\)\.[^.]+$/i.test(item.name) ||
+            /\s*-\s*copy\.[^.]+$/i.test(item.name);
+          if (!isCopy) return false;
+        }
       }
+      continue;
+    }
+
+    // 2. year:<yyyy> or date:<yyyy-mm-dd>
+    if (raw.startsWith("year:") || raw.startsWith("date:")) {
+      const val = raw.slice(raw.indexOf(":") + 1).trim();
+      const itemDate = item.takenAt || item.uploadedAt || "";
+      if (!itemDate.startsWith(val)) return false;
       continue;
     }
 

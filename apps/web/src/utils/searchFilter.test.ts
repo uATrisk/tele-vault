@@ -105,4 +105,27 @@ describe("matchItemSearch", () => {
     expect(matchItemSearch(target, "report is:pdf rating:5")).toBe(true);
     expect(matchItemSearch(nonTarget, "report is:pdf rating:5")).toBe(false);
   });
+
+  it("supports is:duplicate / is:dup with explicit duplicateIds or name heuristic", () => {
+    const dup1 = makeItem({ id: "dup1", name: "IMG_0051 (1).DNG" });
+    const original = makeItem({ id: "orig1", name: "IMG_0051.DNG" });
+
+    // With explicit duplicate IDs map
+    expect(matchItemSearch(dup1, "is:duplicate", { duplicateIds: new Set(["dup1"]) })).toBe(true);
+    expect(matchItemSearch(original, "is:duplicate", { duplicateIds: new Set(["dup1"]) })).toBe(false);
+
+    // Heuristic fallback without duplicateIds map
+    expect(matchItemSearch(dup1, "is:duplicate")).toBe(true);
+    expect(matchItemSearch(original, "is:duplicate")).toBe(false);
+    expect(matchItemSearch(dup1, "is:dup")).toBe(true);
+  });
+
+  it("supports year and date filters (e.g. year:2026, date:2026-10)", () => {
+    const item2026 = makeItem({ name: "photo1.jpg", takenAt: "2026-10-15T10:00:00.000Z" });
+    const item2025 = makeItem({ name: "photo2.jpg", takenAt: "2025-05-20T10:00:00.000Z" });
+
+    expect(matchItemSearch(item2026, "year:2026")).toBe(true);
+    expect(matchItemSearch(item2025, "year:2026")).toBe(false);
+    expect(matchItemSearch(item2026, "date:2026-10")).toBe(true);
+  });
 });

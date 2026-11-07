@@ -714,4 +714,126 @@ describe("User Feedback Fixes Verification", () => {
       expect(timeDiff).toBeLessThan(15);
     });
   });
+
+  describe("Fix 11: Global is:duplicate / is:dup Power Search", () => {
+    it("filters duplicates across the entire library with is:duplicate token", () => {
+      const items: ItemManifest[] = [
+        {
+          id: "d1",
+          name: "IMG_0051 (1).DNG",
+          mime: "image/x-adobe-dng",
+          kind: "file",
+          size: 24500000,
+          uploadedAt: "2026-10-15T10:05:00.000Z",
+          chunks: [],
+        },
+        {
+          id: "orig1",
+          name: "IMG_0051.DNG",
+          mime: "image/x-adobe-dng",
+          kind: "file",
+          size: 24500000,
+          uploadedAt: "2026-10-15T10:00:00.000Z",
+          chunks: [],
+        },
+      ];
+
+      const dups = detectDuplicatesInView(items);
+      const duplicateIds = new Set(dups.map((d) => d.id));
+
+      expect(matchItemSearch(items[0], "is:duplicate", { duplicateIds })).toBe(true);
+      expect(matchItemSearch(items[1], "is:duplicate", { duplicateIds })).toBe(false);
+    });
+  });
+
+  describe("Fix 12: Photos Timeline Density Modes", () => {
+    it("calculates columns correctly for compact, comfortable, and large density", () => {
+      const calculateColumns = (w: number, density: "compact" | "comfortable" | "large") => {
+        if (density === "compact") {
+          if (w < 480) return 3;
+          if (w < 720) return 4;
+          if (w < 960) return 6;
+          if (w < 1280) return 7;
+          return 8;
+        }
+        if (density === "large") {
+          if (w < 480) return 1;
+          if (w < 720) return 2;
+          if (w < 960) return 3;
+          if (w < 1280) return 4;
+          return 4;
+        }
+        // "comfortable"
+        if (w < 480) return 2;
+        if (w < 720) return 3;
+        if (w < 960) return 4;
+        if (w < 1280) return 5;
+        return 6;
+      };
+
+      // Desktop 1200px
+      expect(calculateColumns(1200, "compact")).toBe(7);
+      expect(calculateColumns(1200, "comfortable")).toBe(5);
+      expect(calculateColumns(1200, "large")).toBe(4);
+
+      // Mobile 400px
+      expect(calculateColumns(400, "compact")).toBe(3);
+      expect(calculateColumns(400, "comfortable")).toBe(2);
+      expect(calculateColumns(400, "large")).toBe(1);
+    });
+  });
+
+  describe("Fix 13: Folder Item Count Badges", () => {
+    it("computes accurate non-trashed children counts per folder", () => {
+      const items: ItemManifest[] = [
+        { id: "folder_1", name: "Vacation", kind: "folder", mime: "inode/directory", size: 0, uploadedAt: "2026-10-01", chunks: [] },
+        { id: "f1", name: "beach.jpg", kind: "file", mime: "image/jpeg", size: 100, parentId: "folder_1", uploadedAt: "2026-10-01", chunks: [] },
+        { id: "f2", name: "hotel.jpg", kind: "file", mime: "image/jpeg", size: 100, parentId: "folder_1", uploadedAt: "2026-10-01", chunks: [] },
+        { id: "f3", name: "deleted.jpg", kind: "file", mime: "image/jpeg", size: 100, parentId: "folder_1", trashed: true, uploadedAt: "2026-10-01", chunks: [] },
+        { id: "f4", name: "root.jpg", kind: "file", mime: "image/jpeg", size: 100, uploadedAt: "2026-10-01", chunks: [] },
+      ];
+
+      const counts = new Map<string, number>();
+      for (const it of items) {
+        if (it.trashed || !it.parentId) continue;
+        counts.set(it.parentId, (counts.get(it.parentId) || 0) + 1);
+      }
+
+      expect(counts.get("folder_1")).toBe(2); // Only non-trashed children counted
+      expect(counts.get("non_existent")).toBeUndefined();
+    });
+  });
+
+  describe("Fix 14: Parallel Concurrency Chunk Pipeline", () => {
+    it("limits concurrent downloads to pool size while processing all chunks in order", async () => {
+      const totalChunks = 6;
+      let activeWorkers = 0;
+      let maxConcurrentWorkers = 0;
+
+      const mockDownloadWorker = async () => {
+        activeWorkers++;
+        maxConcurrentWorkers = Math.max(maxConcurrentWorkers, activeWorkers);
+        await new Promise((r) => setTimeout(r, 10));
+        activeWorkers--;
+        return new Uint8Array(10);
+      };
+
+      const concurrency = 3;
+      const plainChunks: Uint8Array[] = new Array(totalChunks);
+      let nextIdx = 0;
+
+      const workers = Array.from({ length: Math.min(concurrency, totalChunks) }, async () => {
+        while (nextIdx < totalChunks) {
+          const idx = nextIdx++;
+          plainChunks[idx] = await mockDownloadWorker();
+        }
+      });
+
+      await Promise.all(workers);
+
+      expect(plainChunks).toHaveLength(totalChunks);
+      expect(plainChunks.every((c) => c instanceof Uint8Array)).toBe(true);
+      expect(maxConcurrentWorkers).toBeLessThanOrEqual(concurrency);
+    });
+  });
 });

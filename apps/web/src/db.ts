@@ -145,8 +145,46 @@ export const idb = {
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("thumbCache", "readwrite");
-      tx.objectStore("thumbCache").put({ itemId, bytes });
+      tx.objectStore("thumbCache").put({ itemId, bytes, cachedAt: Date.now() });
       tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  /**
+   * Enforces an LRU eviction policy on IndexedDB thumbnail cache.
+   * If cache exceeds maxEntries (default 1,000), deletes the oldest thumbnails based on cachedAt.
+   */
+  async trimThumbCache(maxEntries = 1000): Promise<number> {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("thumbCache", "readwrite");
+      const store = tx.objectStore("thumbCache");
+      const countReq = store.count();
+
+      countReq.onsuccess = () => {
+        const count = countReq.result;
+        if (count <= maxEntries) {
+          resolve(0);
+          return;
+        }
+        const toDeleteCount = count - maxEntries;
+        const getAllReq = store.getAll();
+
+        getAllReq.onsuccess = () => {
+          const items = getAllReq.result || [];
+          items.sort((a, b) => (a.cachedAt || 0) - (b.cachedAt || 0));
+          const toRemove = items.slice(0, toDeleteCount);
+          for (const item of toRemove) {
+            store.delete(item.itemId);
+          }
+          resolve(toRemove.length);
+        };
+        getAllReq.onerror = () => resolve(0);
+      };
+
+      countReq.onerror = () => resolve(0);
+      tx.oncomplete = () => {};
       tx.onerror = () => reject(tx.error);
     });
   },

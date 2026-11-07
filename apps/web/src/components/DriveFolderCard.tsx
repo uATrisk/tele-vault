@@ -17,6 +17,7 @@ interface DriveFolderCardProps {
   onRestore?: () => void;
   onDeleteForever?: () => void;
   onOpenDetails?: () => void;
+  itemCount?: number;
 }
 
 export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
@@ -33,6 +34,7 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
   onRestore,
   onDeleteForever,
   onOpenDetails,
+  itemCount,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -157,8 +159,8 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
             : "bg-[#F0F4F9] dark:bg-[#1E1F20] text-text-primary border-transparent hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
       }`}
     >
-      {/* Left: Folder Icon & Name */}
-      <div className="flex items-center gap-3 overflow-hidden mr-2">
+      {/* Left: Folder Icon & Name with item count */}
+      <div className="flex items-center gap-3 overflow-hidden mr-2 min-w-0">
         <Icon
           name="folder"
           size={20}
@@ -168,22 +170,37 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
               : "text-[#444746] dark:text-[#C4C7C5] shrink-0"
           }
         />
-        <span
-          className={`text-[13px] font-medium truncate tracking-tight ${
-            isSelected
-              ? "text-[#001D35] dark:text-[#C2E7FF]"
-              : "text-[#1F1F1F] dark:text-[#E3E3E3]"
-          }`}
-        >
-          {folder.name}
-        </span>
-        {(folder.starred || folder.favorite) && (
-          <Icon
-            name="star_filled"
-            size={14}
-            className="text-amber-500 shrink-0"
-          />
-        )}
+        <div className="flex flex-col min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`text-[13px] font-medium truncate tracking-tight ${
+                isSelected
+                  ? "text-[#001D35] dark:text-[#C2E7FF]"
+                  : "text-[#1F1F1F] dark:text-[#E3E3E3]"
+              }`}
+            >
+              {folder.name}
+            </span>
+            {(folder.starred || folder.favorite) && (
+              <Icon
+                name="star_filled"
+                size={13}
+                className="text-amber-500 shrink-0"
+              />
+            )}
+          </div>
+          {typeof itemCount === "number" && (
+            <span
+              className={`text-[10px] font-mono leading-none ${
+                isSelected
+                  ? "text-[#001D35]/70 dark:text-[#C2E7FF]/70"
+                  : "text-text-secondary/70"
+              }`}
+            >
+              {itemCount} {itemCount === 1 ? "item" : "items"}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Right: Hover ⋮ Menu Button */}

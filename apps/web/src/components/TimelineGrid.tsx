@@ -1,6 +1,12 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ItemManifest, decryptThumbnail, hexToBytes } from "@televault/crypto";
+import {
+  ItemManifest,
+  decryptThumbnail,
+  hexToBytes,
+  deriveSubkey,
+  decryptChunk,
+} from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { api } from "../api";
 import { idb } from "../db";
@@ -14,7 +20,10 @@ import {
   isVideoItem,
   needsThumbnailRepair,
   isLivePhotoItem,
+  getCompanionItem,
 } from "../utils/repairThumbnails";
+
+export type PhotosDensity = "compact" | "comfortable" | "large";
 
 interface TimelineGridProps {
   items: ItemManifest[];
@@ -66,6 +75,120 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     y: number;
     item: ItemManifest;
   } | null>(null);
+
+  // Density switcher state (compact / comfortable / large)
+  const [density, setDensity] = useState<PhotosDensity>(() => {
+    try {
+      const saved = localStorage.getItem("tv_photos_density") as PhotosDensity;
+      if (saved === "compact" || saved === "comfortable" || saved === "large") return saved;
+    } catch {}
+    return "comfortable";
+  });
+
+  const handleDensityChange = (newDensity: PhotosDensity) => {
+    setDensity(newDensity);
+    try {
+      localStorage.setItem("tv_photos_density", newDensity);
+    } catch {}
+  };
+
+  // Live Photo hover playback state
+  const [activeLiveHoverId, setActiveLiveHoverId] = useState<string | null>(null);
+  const [liveHoverUrls, setLiveHoverUrls] = useState<Record<string, string>>({});
+  const hoverTimerRef = useRef<any>(null);
+  const liveHoverCacheRef = useRef<Map<string, string>>(new Map());
+
+  const handleLiveCardMouseEnter = useCallback(
+    (item: ItemManifest) => {
+      if (!masterKey) return;
+      const companion = getCompanionItem(item, allLibraryItems || items);
+      if (!companion || !isVideoItem(companion)) return;
+
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = setTimeout(async () => {
+        // If already in memory cache, display immediately
+        if (liveHoverCacheRef.current.has(companion.id)) {
+          const cachedUrl = liveHoverCacheRef.current.get(companion.id)!;
+          setLiveHoverUrls((prev) => ({ ...prev, [item.id]: cachedUrl }));
+          setActiveLiveHoverId(item.id);
+          return;
+        }
+
+        try {
+          const shouldLoadPreview = Boolean(
+            companion.preview &&
+              companion.preview.chunks &&
+              companion.preview.chunks.length > 0,
+          );
+          const chunksToLoad = shouldLoadPreview
+            ? companion.preview!.chunks
+            : companion.chunks;
+          const totalChunks = chunksToLoad.length;
+          const subkeyLabel = shouldLoadPreview
+            ? `file/${companion.id}/preview`
+            : `file/${companion.id}`;
+          const fileKey = await deriveSubkey(masterKey, subkeyLabel);
+          const fileIdBytes = hexToBytes(companion.id);
+
+          const decryptedChunks = await Promise.all(
+            chunksToLoad.map(async (c, idx) => {
+              const cipherBytes = await api.downloadChunk(c.fileId);
+              return await decryptChunk(
+                fileKey,
+                fileIdBytes,
+                idx,
+                totalChunks,
+                cipherBytes,
+              );
+            }),
+          );
+
+          const totalBytes = decryptedChunks.reduce(
+            (acc, c) => acc + c.byteLength,
+            0,
+          );
+          const fullBuffer = new Uint8Array(totalBytes);
+          let offset = 0;
+          for (const chunk of decryptedChunks) {
+            fullBuffer.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+
+          const isChromium =
+            typeof navigator !== "undefined" &&
+            /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
+          const mime = isChromium ? "video/mp4" : "video/quicktime";
+          const blob = new Blob([fullBuffer as BlobPart], { type: mime });
+          const objUrl = URL.createObjectURL(blob);
+          liveHoverCacheRef.current.set(companion.id, objUrl);
+          setLiveHoverUrls((prev) => ({ ...prev, [item.id]: objUrl }));
+          setActiveLiveHoverId(item.id);
+        } catch (err) {
+          console.error("Live photo hover playback failed:", err);
+        }
+      }, 250);
+    },
+    [masterKey, allLibraryItems, items],
+  );
+
+  const handleLiveCardMouseLeave = useCallback(() => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setActiveLiveHoverId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      for (const url of liveHoverCacheRef.current.values()) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    };
+  }, []);
 
   // Update repair manager with full library items to enable Live Photo companion image pairing
   useEffect(() => {
@@ -151,15 +274,30 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Compute column count to match viewport width
+  // Compute column count to match viewport width and density setting
   const columns = useMemo(() => {
     const w = containerWidth || 1000;
+    if (density === "compact") {
+      if (w < 480) return 3;
+      if (w < 720) return 4;
+      if (w < 960) return 6;
+      if (w < 1280) return 7;
+      return 8;
+    }
+    if (density === "large") {
+      if (w < 480) return 1;
+      if (w < 720) return 2;
+      if (w < 960) return 3;
+      if (w < 1280) return 4;
+      return 4;
+    }
+    // "comfortable" (default)
     if (w < 480) return 2;
     if (w < 720) return 3;
     if (w < 960) return 4;
     if (w < 1280) return 5;
     return 6;
-  }, [containerWidth]);
+  }, [containerWidth, density]);
 
   // Compute row height for aspect-square items + gap
   const rowHeight = useMemo(() => {
@@ -437,6 +575,57 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
         }
       }}
     >
+      {/* Top Density Toolbar */}
+      {items.length > 0 && (
+        <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-divider/40">
+          <span className="text-xs text-text-secondary font-medium">
+            {items.length} photo{items.length === 1 ? "" : "s"} & video{items.length === 1 ? "" : "s"}
+          </span>
+          <div
+            className="flex items-center gap-1 bg-surface-secondary/70 p-0.5 rounded-lg border border-divider/40"
+            role="group"
+            aria-label="Grid layout density"
+          >
+            <button
+              type="button"
+              onClick={() => handleDensityChange("compact")}
+              title="Compact Grid"
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                density === "compact"
+                  ? "bg-surface text-text-primary shadow-xs font-semibold"
+                  : "text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              Compact
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDensityChange("comfortable")}
+              title="Comfortable Grid"
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                density === "comfortable"
+                  ? "bg-surface text-text-primary shadow-xs font-semibold"
+                  : "text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDensityChange("large")}
+              title="Large Grid"
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                density === "large"
+                  ? "bg-surface text-text-primary shadow-xs font-semibold"
+                  : "text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              Large
+            </button>
+          </div>
+        </div>
+      )}
+
       {activeMediaUploads.length > 0 && (
         <div className="mb-6 space-y-3">
           <h3 className="text-sm font-semibold text-text-primary px-1">
@@ -537,6 +726,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         e.stopPropagation();
                         setContextMenu({ x: e.clientX, y: e.clientY, item });
                       }}
+                      onMouseEnter={() => {
+                        if (isLive) handleLiveCardMouseEnter(item);
+                      }}
+                      onMouseLeave={() => {
+                        if (isLive) handleLiveCardMouseLeave();
+                      }}
                       className={`group relative aspect-square rounded-lg overflow-hidden bg-card cursor-pointer border-2 transition-all duration-150 ${
                         isSelected
                           ? "border-accent shadow-md"
@@ -583,8 +778,17 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         />
                       </div>
 
-                      {/* Image / Video thumbnail */}
-                      {url ? (
+                      {/* Image / Video thumbnail or Live motion loop on hover */}
+                      {activeLiveHoverId === item.id && liveHoverUrls[item.id] ? (
+                        <video
+                          src={liveHoverUrls[item.id]}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="w-full h-full object-cover"
+                        />
+                      ) : url ? (
                         <img
                           src={url}
                           alt={item.name}
@@ -604,10 +808,18 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       {/* Live Photo badge or Video duration badge */}
                       {isLive ? (
                         <div
-                          className="absolute top-2 right-12 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border border-white/15"
+                          className={`absolute top-2 right-12 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full backdrop-blur-md text-[10px] font-medium tracking-wide shadow-sm pointer-events-none border transition-all ${
+                            activeLiveHoverId === item.id
+                              ? "bg-amber-400 text-black border-amber-300 scale-105 font-semibold"
+                              : "bg-black/60 text-white border-white/15"
+                          }`}
                           title="Apple Live Photo"
                         >
-                          <Icon name="live_photo" size={11} className="text-white" />
+                          <Icon
+                            name="live_photo"
+                            size={11}
+                            className={activeLiveHoverId === item.id ? "animate-spin text-black" : "text-white"}
+                          />
                           <span>LIVE</span>
                         </div>
                       ) : isVideo ? (

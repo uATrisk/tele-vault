@@ -432,6 +432,17 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   // Detect duplicate files in current view (by hash or identical size + normalized base name)
   const viewDuplicates = useMemo(() => detectDuplicatesInView(files), [files]);
 
+  // Pre-calculate non-trashed children counts for all folders
+  const itemCountByFolderId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!allItems) return map;
+    for (const it of allItems) {
+      if (it.trashed || !it.parentId) continue;
+      map.set(it.parentId, (map.get(it.parentId) || 0) + 1);
+    }
+    return map;
+  }, [allItems]);
+
   // Group Starred items into separate sections by star rating (5★, 4★, 3★, 2★, 1★)
   const starredTierGroups = useMemo(() => {
     if (currentRoute !== "starred") return null;
@@ -829,6 +840,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                       onRestore={() => onRestoreItems([folder])}
                       onDeleteForever={() => onDeleteForeverItems([folder])}
                       onOpenDetails={onToggleDetails}
+                      itemCount={itemCountByFolderId.get(folder.id) ?? 0}
                     />
                   ))}
                 </div>

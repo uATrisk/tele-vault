@@ -39,6 +39,7 @@ import {
   calculatePointerCenteredPan,
   clampPanToViewport,
 } from "../utils/imageZoom";
+import { thumbnailQueue } from "../utils/thumbnailQueue";
 import { api } from "../api";
 import { motion } from "motion/react";
 import { useDrag, usePinch } from "@use-gesture/react";
@@ -59,6 +60,66 @@ interface DrivePreviewProps {
   onRestore?: (item: ItemManifest) => void;
   onDeleteForever?: (item: ItemManifest) => void;
   onSelectItem?: (item: ItemManifest) => void;
+}
+
+/**
+ * Downloads and decrypts an array of chunks in parallel with a bounded concurrency pool.
+ * Significantly faster than serial chunk downloading for multi-chunk media.
+ */
+async function fetchAndDecryptChunksParallel(
+  chunks: Array<{ fileId: string; size: number }>,
+  fileKey: CryptoKey,
+  fileIdBytes: Uint8Array,
+  isActive: () => boolean,
+  onProgress?: (completed: number, total: number) => void,
+  concurrency = 3,
+): Promise<Uint8Array | null> {
+  const total = chunks.length;
+  if (total === 0) return new Uint8Array(0);
+
+  const plainChunks: Uint8Array[] = new Array(total);
+  let completed = 0;
+  let nextIdx = 0;
+
+  const workers = Array.from(
+    { length: Math.min(concurrency, total) },
+    async () => {
+      while (nextIdx < total) {
+        if (!isActive()) return;
+        const idx = nextIdx++;
+        const c = chunks[idx];
+        const cipherBytes = await api.downloadChunk(c.fileId);
+        if (!isActive()) return;
+        const plainBytes = await decryptChunk(
+          fileKey,
+          fileIdBytes,
+          idx,
+          total,
+          cipherBytes,
+        );
+        plainChunks[idx] = plainBytes;
+        completed++;
+        onProgress?.(completed, total);
+      }
+    },
+  );
+
+  await Promise.all(workers);
+  if (!isActive()) return null;
+
+  let totalLength = 0;
+  for (let i = 0; i < total; i++) {
+    if (!plainChunks[i]) return null;
+    totalLength += plainChunks[i].byteLength;
+  }
+
+  const fullBuffer = new Uint8Array(totalLength);
+  let offset = 0;
+  for (let i = 0; i < total; i++) {
+    fullBuffer.set(plainChunks[i], offset);
+    offset += plainChunks[i].byteLength;
+  }
+  return fullBuffer;
 }
 
 export const DrivePreview: React.FC<DrivePreviewProps> = ({
@@ -233,7 +294,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               }
             }
 
-            // 1. If target item has a video/RAW preview, preload the preview chunk
+            // 1. If target item has a video/RAW preview, preload the preview chunks in parallel
             if (
               targetItem.preview &&
               targetItem.preview.chunks &&
@@ -244,30 +305,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 `file/${targetItem.id}/preview`,
               );
               const fileIdBytes = hexToBytes(targetItem.id);
-              const chunks = targetItem.preview.chunks;
-              const decryptedChunks: Uint8Array[] = [];
-              let totalBytes = 0;
-
-              for (let idx = 0; idx < chunks.length; idx++) {
-                const c = chunks[idx];
-                const cipherBytes = await api.downloadChunk(c.fileId);
-                const plainBytes = await decryptChunk(
-                  fileKey,
-                  fileIdBytes,
-                  idx,
-                  chunks.length,
-                  cipherBytes,
-                );
-                decryptedChunks.push(plainBytes);
-                totalBytes += plainBytes.byteLength;
-              }
-
-              const fullBuffer = new Uint8Array(totalBytes);
-              let offset = 0;
-              for (const chunk of decryptedChunks) {
-                fullBuffer.set(chunk, offset);
-                offset += chunk.byteLength;
-              }
+              const fullBuffer = await fetchAndDecryptChunksParallel(
+                targetItem.preview.chunks,
+                fileKey,
+                fileIdBytes,
+                () => true,
+                undefined,
+                3,
+              );
+              if (!fullBuffer) return;
 
               if (
                 targetItem.preview.sha256 &&
@@ -276,7 +322,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 return;
               }
 
-              const blob = new Blob([fullBuffer], {
+              const blob = new Blob([fullBuffer as BlobPart], {
                 type: targetItem.preview.mime,
               });
               const u = URL.createObjectURL(blob);
@@ -284,7 +330,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               return;
             }
 
-            // 2. If target item is a photo, preload its decrypted thumbnail/preview
+            // 2. If target item is a photo, preload its decrypted thumbnail/preview via coalesced queue
             const targetMeta = getFileTypeMeta(targetItem.mime, targetItem.kind, targetItem.name);
             if (targetMeta.category === "image" || targetItem.mime.startsWith("image/")) {
               const cached = await idb.getCachedThumb(targetItem.id);
@@ -299,24 +345,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               }
 
               const thumbKey = await deriveSubkey(masterKey, "thumb");
-              const thumbs = await api.getThumbs([targetItem.id]);
-              if (thumbs[targetItem.id]) {
-                const cipherBytes = hexToBytes(thumbs[targetItem.id]);
-                const decrypted = await decryptThumbnail(
-                  thumbKey,
-                  hexToBytes(targetItem.id),
-                  cipherBytes,
-                );
-                const isJpeg =
-                  decrypted.length >= 2 &&
-                  decrypted[0] === 0xff &&
-                  decrypted[1] === 0xd8;
-                const blob = new Blob([new Uint8Array(decrypted)], {
-                  type: isJpeg ? "image/jpeg" : "image/webp",
-                });
-                preloadedBlobsRef.current.set(targetItem.id, URL.createObjectURL(blob));
-                idb.setCachedThumb(targetItem.id, new Uint8Array(decrypted)).catch(() => {});
-              }
+              thumbnailQueue.request(targetItem.id, thumbKey, (blobUrl) => {
+                preloadedBlobsRef.current.set(targetItem.id, blobUrl);
+              });
             }
           } catch {}
         })();
@@ -417,30 +448,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 `file/${item.id}/preview`,
               );
               const fileIdBytes = hexToBytes(item.id);
-              const decryptedChunks: Uint8Array[] = [];
-              let totalBytes = 0;
-              for (let idx = 0; idx < item.preview.chunks.length; idx++) {
-                if (!active) return;
-                const c = item.preview.chunks[idx];
-                const cipherBytes = await api.downloadChunk(c.fileId);
-                const plainBytes = await decryptChunk(
-                  fileKey,
-                  fileIdBytes,
-                  idx,
-                  item.preview.chunks.length,
-                  cipherBytes,
-                );
-                decryptedChunks.push(plainBytes);
-                totalBytes += plainBytes.byteLength;
-              }
-              if (!active) return;
-              const fullBuffer = new Uint8Array(totalBytes);
-              let offset = 0;
-              for (const chunk of decryptedChunks) {
-                fullBuffer.set(chunk, offset);
-                offset += chunk.byteLength;
-              }
-              const blob = new Blob([fullBuffer], {
+              const fullBuffer = await fetchAndDecryptChunksParallel(
+                item.preview.chunks,
+                fileKey,
+                fileIdBytes,
+                () => active,
+                undefined,
+                3,
+              );
+              if (!active || !fullBuffer) return;
+              const blob = new Blob([fullBuffer as BlobPart], {
                 type: item.preview.mime || "image/jpeg",
               });
               mediaBlobRef.current = blob;
@@ -494,34 +511,23 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
         const fileKey = await deriveSubkey(masterKey, subkeyLabel);
         const fileIdBytes = hexToBytes(item.id);
-        const decryptedChunks: Uint8Array[] = [];
-        let totalBytes = 0;
 
-        for (let idx = 0; idx < totalChunks; idx++) {
-          if (!active) return;
-          const labelPrefix = shouldLoadPreview
-            ? "Decrypting preview part"
-            : "Decrypting part";
-          setLoadProgress(`${labelPrefix} ${idx + 1}/${totalChunks}...`);
-          const c = chunksToLoad[idx];
-          const cipherBytes = await api.downloadChunk(c.fileId);
-          const plainBytes = await decryptChunk(
-            fileKey,
-            fileIdBytes,
-            idx,
-            totalChunks,
-            cipherBytes,
-          );
-          decryptedChunks.push(plainBytes);
-          totalBytes += plainBytes.byteLength;
-        }
+        const labelPrefix = shouldLoadPreview
+          ? "Decrypting preview part"
+          : "Decrypting part";
 
-        const fullBuffer = new Uint8Array(totalBytes);
-        let offset = 0;
-        for (const chunk of decryptedChunks) {
-          fullBuffer.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
+        const fullBuffer = await fetchAndDecryptChunksParallel(
+          chunksToLoad,
+          fileKey,
+          fileIdBytes,
+          () => active,
+          (completed, total) => {
+            setLoadProgress(`${labelPrefix} ${completed}/${total}...`);
+          },
+          3,
+        );
+
+        if (!active || !fullBuffer) return;
 
         // Integrity verification for preview chunk(s)
         if (shouldLoadPreview && item.preview?.sha256) {
@@ -536,7 +542,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         const parsed = parseExifFromBuffer(fullBuffer);
         if (parsed) setExifData(parsed);
 
-        const blob = new Blob([fullBuffer], { type: targetMime });
+        const blob = new Blob([fullBuffer as BlobPart], { type: targetMime });
         // Only set mediaBlobRef if this is the original file, so Download original never downloads the preview
         mediaBlobRef.current = shouldLoadPreview ? null : blob;
         objectUrl = URL.createObjectURL(blob);
@@ -1127,19 +1133,25 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     };
   }, [isImg, clampPan]);
 
-  // Multi-touch pinch-to-zoom support for touchscreens
+  // Multi-touch pinch-to-zoom & single-touch swipe gestures for touchscreens
   useEffect(() => {
     const root = previewContainerRef.current;
-    if (!root || !isImg) return;
+    if (!root) return;
 
     let initialTouchDist = 0;
     let initialTouchZoom = 1;
     let initialTouchPan = { x: 0, y: 0 };
     let touchMidpoint = { x: 0, y: 0 };
 
+    let singleTouchStartX = 0;
+    let singleTouchStartY = 0;
+    let singleTouchStartTime = 0;
+    let isTrackingSwipe = false;
+
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
+      if (e.touches.length === 2 && isImg) {
         e.preventDefault();
+        isTrackingSwipe = false;
         const t1 = e.touches[0];
         const t2 = e.touches[1];
         initialTouchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -1149,11 +1161,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           x: (t1.clientX + t2.clientX) / 2,
           y: (t1.clientY + t2.clientY) / 2,
         };
+      } else if (e.touches.length === 1 && zoomRef.current <= 1.05) {
+        const t = e.touches[0];
+        singleTouchStartX = t.clientX;
+        singleTouchStartY = t.clientY;
+        singleTouchStartTime = Date.now();
+        isTrackingSwipe = true;
       }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 2 && initialTouchDist > 0) {
+      if (e.touches.length === 2 && initialTouchDist > 0 && isImg) {
         e.preventDefault();
         const t1 = e.touches[0];
         const t2 = e.touches[1];
@@ -1184,12 +1202,46 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           );
           setPan(clampPan(newPan, nextZoom));
         }
+      } else if (e.touches.length === 1 && isTrackingSwipe && zoomRef.current <= 1.05) {
+        const t = e.touches[0];
+        const dx = t.clientX - singleTouchStartX;
+        const dy = t.clientY - singleTouchStartY;
+        // Intercept horizontal swipe or downward pull
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+          e.preventDefault();
+        } else if (dy > 15 && dy > Math.abs(dx)) {
+          e.preventDefault();
+        }
       }
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
       if (e.touches.length < 2) {
         initialTouchDist = 0;
+      }
+      if (isTrackingSwipe && zoomRef.current <= 1.05) {
+        const touch = e.changedTouches[0];
+        if (touch) {
+          const dx = touch.clientX - singleTouchStartX;
+          const dy = touch.clientY - singleTouchStartY;
+          const dt = Date.now() - singleTouchStartTime;
+
+          // 1. Pull down to dismiss: dy > 85 and mostly vertical within 450ms
+          if (dy > 85 && dy > Math.abs(dx) * 1.3 && dt < 450) {
+            onClose();
+          }
+          // 2. Horizontal swipe left/right: |dx| > 50 and mostly horizontal within 500ms
+          else if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 500) {
+            if (dx < 0 && allItems.length > 1) {
+              onNext();
+            } else if (dx > 0 && allItems.length > 1) {
+              onPrev();
+            }
+          }
+        }
+        isTrackingSwipe = false;
+        singleTouchStartX = 0;
+        singleTouchStartY = 0;
       }
     };
 
@@ -1201,7 +1253,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       root.removeEventListener("touchmove", handleTouchMove);
       root.removeEventListener("touchend", handleTouchEnd);
     };
-  }, [isImg, clampPan]);
+  }, [isImg, clampPan, allItems.length, onNext, onPrev, onClose]);
 
   const handleImagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;

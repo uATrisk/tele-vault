@@ -41,7 +41,7 @@ const SetupWizard = React.lazy(() =>
 import { UnlockScreen } from "./components/UnlockScreen";
 import { DriveHeader } from "./components/DriveHeader";
 import { DriveSidebar, NavRoute } from "./components/DriveSidebar";
-import { DriveMainView } from "./components/DriveMainView";
+import { DriveMainView, detectDuplicatesInView } from "./components/DriveMainView";
 import { TimelineGrid } from "./components/TimelineGrid";
 import { DriveDetailsPanel } from "./components/DriveDetailsPanel";
 import { UploadProgressBanner } from "./components/UploadProgressBanner";
@@ -543,9 +543,14 @@ export const App: React.FC = () => {
       }
     }
 
-    // Filter by Search Query (with power search token support: is:starred, ext:pdf, rating:5, size:>10mb)
+    // Filter by Search Query (with power search token support: is:starred, is:duplicate, ext:pdf, rating:5, size:>10mb)
     if (searchQuery.trim()) {
-      result = result.filter((i) => matchItemSearch(i, searchQuery));
+      let duplicateIds: Set<string> | undefined;
+      if (/\bis:(?:duplicate|dup)\b/i.test(searchQuery)) {
+        const dups = detectDuplicatesInView(items);
+        duplicateIds = new Set(dups.map((d) => d.id));
+      }
+      result = result.filter((i) => matchItemSearch(i, searchQuery, { duplicateIds }));
     }
 
     // Filter by Category Chip

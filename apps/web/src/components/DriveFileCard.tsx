@@ -283,10 +283,10 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
         {/* Live Photo badge or Video duration badge */}
         {isLivePhotoItem(item, allItems) ? (
           <div
-            className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-medium tracking-wide shadow-sm border border-white/15"
+            className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-medium tracking-wide shadow-sm border border-white/15 transition-all group-hover:border-amber-400/50 group-hover:bg-black/80 group-hover:text-amber-300"
             title="Apple Live Photo"
           >
-            <Icon name="live_photo" size={11} className="text-white" />
+            <Icon name="live_photo" size={11} className="text-white group-hover:text-amber-300 transition-colors" />
             <span>LIVE</span>
           </div>
         ) : meta.category === "video" ? (

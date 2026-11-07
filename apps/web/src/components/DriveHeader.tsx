@@ -424,7 +424,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             )}
 
             {/* Words / Item name */}
-            <div className="space-y-1.5 mb-5">
+            <div className="space-y-1.5 mb-4">
               <label className="block text-xs font-medium text-text-secondary">
                 Item name contains
               </label>
@@ -435,6 +435,37 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 placeholder="Search by name or extension"
                 className="w-full bg-card border border-divider/40 rounded-lg px-3 py-2 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
               />
+            </div>
+
+            {/* Smart Power Filter Shortcuts */}
+            <div className="space-y-2 mb-5">
+              <label className="block text-xs font-medium text-text-secondary">
+                Quick power filters
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: "Live Photos", token: "is:live" },
+                  { label: "Duplicates", token: "is:duplicate" },
+                  { label: "Starred", token: "is:starred" },
+                  { label: "Large (>20MB)", token: "size:>20mb" },
+                  { label: "RAW/DNG", token: "is:raw" },
+                ].map((s) => (
+                  <button
+                    key={s.token}
+                    type="button"
+                    onClick={() => {
+                      const trimmed = searchQuery.trim();
+                      if (!trimmed.includes(s.token)) {
+                        onSearchChange(trimmed ? `${trimmed} ${s.token}` : s.token);
+                      }
+                      setIsSearchOptionsOpen(false);
+                    }}
+                    className="px-2.5 py-1 rounded-md text-xs font-mono bg-surface-secondary/70 hover:bg-hover text-text-primary border border-divider/40 transition-colors cursor-pointer"
+                  >
+                    {s.label} ({s.token})
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Actions */}
