@@ -40,6 +40,7 @@ export type IconName =
   | "zoom_out"
   | "play_arrow"
   | "pause"
+  | "slideshow"
   | "refresh"
   | "shield"
   | "cloud"
@@ -69,7 +70,8 @@ export type IconName =
   | "fullscreen_exit"
   | "volume_up"
   | "volume_off"
-  | "live_photo";
+  | "live_photo"
+  | "location_on";
 
 interface IconProps extends React.SVGProps<SVGSVGElement> {
   name: IconName;
@@ -352,6 +354,13 @@ export const Icon: React.FC<IconProps> = ({
         return <path d="M8 5v14l11-7z" fill="currentColor" />;
       case "pause":
         return <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor" />;
+      case "slideshow":
+        return (
+          <path
+            d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM10 8v8l6-4z"
+            fill="currentColor"
+          />
+        );
       case "refresh":
         return (
           <path
@@ -575,6 +584,13 @@ export const Icon: React.FC<IconProps> = ({
               fill="none"
             />
           </g>
+        );
+      case "location_on":
+        return (
+          <path
+            d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"
+            fill="currentColor"
+          />
         );
       default:
         return <circle cx="12" cy="12" r="10" fill="currentColor" />;

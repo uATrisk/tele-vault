@@ -45,6 +45,7 @@ import { DriveSidebar, NavRoute } from "./components/DriveSidebar";
 import { DriveMainView, detectDuplicatesInView } from "./components/DriveMainView";
 import { TimelineGrid } from "./components/TimelineGrid";
 import { DriveDetailsPanel } from "./components/DriveDetailsPanel";
+import { MultiSelectActionDock } from "./components/MultiSelectActionDock";
 import { UploadProgressBanner } from "./components/UploadProgressBanner";
 import {
   FlyUploadAnimation,
@@ -1956,6 +1957,55 @@ export const App: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Floating Multi-Select Action Dock (Visible across Photos, Videos, Drive, Recent, Starred) */}
+      {!previewItem && selectedIds.size >= 2 && (
+        <MultiSelectActionDock
+          selectedCount={selectedIds.size}
+          onClearSelection={() => setSelectedIds(new Set())}
+          onDownloadZip={handleBulkDownloadZip}
+          isStarred={
+            items.filter((i) => selectedIds.has(i.id)).length > 0 &&
+            items
+              .filter((i) => selectedIds.has(i.id))
+              .every((i) => i.starred || i.favorite)
+          }
+          onToggleStar={() =>
+            handleToggleStarItems(items.filter((i) => selectedIds.has(i.id)))
+          }
+          onRate={(rating) =>
+            handleRateItems(
+              items.filter((i) => selectedIds.has(i.id)),
+              rating,
+            )
+          }
+          onMoveTo={
+            currentRoute !== "trash"
+              ? () => setMoveTargets(items.filter((i) => selectedIds.has(i.id)))
+              : undefined
+          }
+          onTrash={
+            currentRoute !== "trash"
+              ? () => handleTrashItems(items.filter((i) => selectedIds.has(i.id)))
+              : undefined
+          }
+          onRestore={
+            currentRoute === "trash"
+              ? () => handleRestoreItems(items.filter((i) => selectedIds.has(i.id)))
+              : undefined
+          }
+          onDeleteForever={
+            currentRoute === "trash"
+              ? () =>
+                  setConfirmDeleteTargets({
+                    items: items.filter((i) => selectedIds.has(i.id)),
+                  })
+              : undefined
+          }
+          onOpenDetails={() => setIsDetailsOpen((prev) => !prev)}
+          isTrashView={currentRoute === "trash"}
+        />
+      )}
 
       {/* 3. Full-Screen Preview Viewer */}
       {previewItem && masterKey && (

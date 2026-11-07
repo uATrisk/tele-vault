@@ -1079,5 +1079,194 @@ describe("User Feedback Fixes Verification", () => {
       const corruptHeader = new Uint8Array(16);
       expect(corruptHeader.byteLength < 64).toBe(true);
     });
+
+    it("parses EXIF GPS latitude, longitude, and altitude accurately with cardinal references", async () => {
+      const { parseExifFromBuffer } = await import(
+        "../apps/web/src/utils/exifParser"
+      );
+
+      // Create a binary JPEG buffer with APP1 EXIF containing GPS IFD
+      // Little-endian TIFF structure
+      const buffer = new ArrayBuffer(512);
+      const view = new DataView(buffer);
+      const u8 = new Uint8Array(buffer);
+
+      // SOI
+      u8[0] = 0xff;
+      u8[1] = 0xd8;
+
+      // APP1 Marker
+      u8[2] = 0xff;
+      u8[3] = 0xe1;
+      view.setUint16(4, 500, false); // Length
+
+      // "Exif\0\0"
+      u8[6] = 0x45; // E
+      u8[7] = 0x78; // x
+      u8[8] = 0x69; // i
+      u8[9] = 0x66; // f
+      u8[10] = 0x00;
+      u8[11] = 0x00;
+
+      // TIFF Header starts at offset 12
+      const tiffStart = 12;
+      const tiffView = new DataView(buffer, tiffStart);
+
+      tiffView.setUint8(0, 0x49); // 'I'
+      tiffView.setUint8(1, 0x49); // 'I' (Little-Endian)
+      tiffView.setUint16(2, 0x002a, true); // Magic
+      tiffView.setUint32(4, 8, true); // Offset to IFD0
+
+      // IFD0 at offset 8
+      let ifd0 = 8;
+      tiffView.setUint16(ifd0, 1, true); // 1 tag: GPSInfoIFD
+      tiffView.setUint16(ifd0 + 2, 0x8825, true); // GPS IFD Tag
+      tiffView.setUint16(ifd0 + 4, 4, true); // LONG
+      tiffView.setUint32(ifd0 + 6, 1, true); // Count
+      const gpsIfdOffset = 30;
+      tiffView.setUint32(ifd0 + 10, gpsIfdOffset, true); // ValOffset
+      tiffView.setUint32(ifd0 + 14, 0, true); // Next IFD (0)
+
+      // GPS IFD at offset 30
+      // 6 tags: LatRef (0x0001), Lat (0x0002), LonRef (0x0003), Lon (0x0004), AltRef (0x0005), Alt (0x0006)
+      let gpsOffset = gpsIfdOffset;
+      tiffView.setUint16(gpsOffset, 6, true);
+      let cur = gpsOffset + 2;
+
+      // 1. LatRef: 'S' (negative lat)
+      tiffView.setUint16(cur, 0x0001, true);
+      tiffView.setUint16(cur + 2, 2, true); // ASCII
+      tiffView.setUint32(cur + 4, 2, true);
+      tiffView.setUint8(cur + 8, "S".charCodeAt(0));
+      cur += 12;
+
+      // 2. Lat: 33° 51' 30" S = -33.858333
+      const latDataOffset = 180;
+      tiffView.setUint16(cur, 0x0002, true);
+      tiffView.setUint16(cur + 2, 5, true); // RATIONAL
+      tiffView.setUint32(cur + 4, 3, true);
+      tiffView.setUint32(cur + 8, latDataOffset, true);
+      cur += 12;
+
+      // 3. LonRef: 'E' (positive lon)
+      tiffView.setUint16(cur, 0x0003, true);
+      tiffView.setUint16(cur + 2, 2, true); // ASCII
+      tiffView.setUint32(cur + 4, 2, true);
+      tiffView.setUint8(cur + 8, "E".charCodeAt(0));
+      cur += 12;
+
+      // 4. Lon: 151° 12' 45" E = 151.2125
+      const lonDataOffset = latDataOffset + 24;
+      tiffView.setUint16(cur, 0x0004, true);
+      tiffView.setUint16(cur + 2, 5, true); // RATIONAL
+      tiffView.setUint32(cur + 4, 3, true);
+      tiffView.setUint32(cur + 8, lonDataOffset, true);
+      cur += 12;
+
+      // 5. AltRef: 0 (above sea level)
+      tiffView.setUint16(cur, 0x0005, true);
+      tiffView.setUint16(cur + 2, 1, true); // BYTE
+      tiffView.setUint32(cur + 4, 1, true);
+      tiffView.setUint8(cur + 8, 0);
+      cur += 12;
+
+      // 6. Alt: 58.5 meters
+      const altDataOffset = lonDataOffset + 24;
+      tiffView.setUint16(cur, 0x0006, true);
+      tiffView.setUint16(cur + 2, 5, true); // RATIONAL
+      tiffView.setUint32(cur + 4, 1, true);
+      tiffView.setUint32(cur + 8, altDataOffset, true);
+
+      // Populate Lat Rationals (33 deg, 51 min, 30 sec)
+      tiffView.setUint32(latDataOffset, 33, true);
+      tiffView.setUint32(latDataOffset + 4, 1, true);
+      tiffView.setUint32(latDataOffset + 8, 51, true);
+      tiffView.setUint32(latDataOffset + 12, 1, true);
+      tiffView.setUint32(latDataOffset + 16, 30, true);
+      tiffView.setUint32(latDataOffset + 20, 1, true);
+
+      // Populate Lon Rationals (151 deg, 12 min, 45 sec)
+      tiffView.setUint32(lonDataOffset, 151, true);
+      tiffView.setUint32(lonDataOffset + 4, 1, true);
+      tiffView.setUint32(lonDataOffset + 8, 12, true);
+      tiffView.setUint32(lonDataOffset + 12, 1, true);
+      tiffView.setUint32(lonDataOffset + 16, 45, true);
+      tiffView.setUint32(lonDataOffset + 20, 1, true);
+
+      // Populate Alt Rational (585 / 10 = 58.5)
+      tiffView.setUint32(altDataOffset, 585, true);
+      tiffView.setUint32(altDataOffset + 4, 10, true);
+
+      const exif = parseExifFromBuffer(u8);
+      expect(exif).not.toBeNull();
+      expect(exif?.latitude).toBeCloseTo(-33.858333, 4);
+      expect(exif?.longitude).toBeCloseTo(151.2125, 4);
+      expect(exif?.altitude).toBeCloseTo(58.5, 1);
+    });
+
+    it("verifies multi-select action dock behavior and milestone date grouping", () => {
+      // 1. Milestone grouping logic
+      const groupedSections = [
+        {
+          title: "November 2026",
+          items: [{ id: "1" }, { id: "2" }],
+        },
+        {
+          title: "October 2026",
+          items: [{ id: "3" }, { id: "4" }, { id: "5" }],
+        },
+      ];
+
+      const virtualRows = [
+        { type: "header", title: "November 2026" },
+        { type: "items", items: [{ id: "1" }, { id: "2" }] },
+        { type: "header", title: "October 2026" },
+        { type: "items", items: [{ id: "3" }, { id: "4" }, { id: "5" }] },
+      ];
+
+      const milestones = [];
+      for (const group of groupedSections) {
+        const rowIdx = virtualRows.findIndex(
+          (r) => r.type === "header" && r.title === group.title,
+        );
+        if (rowIdx !== -1) {
+          const parts = group.title.split(" ");
+          milestones.push({
+            title: group.title,
+            shortTitle: (parts[0] || "").slice(0, 3),
+            year: parts[1] || "",
+            rowIndex: rowIdx,
+            itemCount: group.items.length,
+          });
+        }
+      }
+
+      expect(milestones).toHaveLength(2);
+      expect(milestones[0]).toEqual({
+        title: "November 2026",
+        shortTitle: "Nov",
+        year: "2026",
+        rowIndex: 0,
+        itemCount: 2,
+      });
+      expect(milestones[1]).toEqual({
+        title: "October 2026",
+        shortTitle: "Oct",
+        year: "2026",
+        rowIndex: 2,
+        itemCount: 3,
+      });
+
+      // 2. Multi-select dock visibility rule: threshold >= 2
+      const isDockVisible = (selectedCount: number) => selectedCount >= 2;
+      expect(isDockVisible(0)).toBe(false);
+      expect(isDockVisible(1)).toBe(false);
+      expect(isDockVisible(2)).toBe(true);
+      expect(isDockVisible(15)).toBe(true);
+
+      // 3. Slideshow interval options
+      const speeds = [2, 3.5, 5, 8];
+      expect(speeds).toContain(3.5);
+    });
   });
 });

@@ -372,6 +372,138 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     overscan: 4,
   });
 
+  // Distinct month milestones for timeline scrubbing & fast jumps
+  const monthMilestones = useMemo(() => {
+    const milestones: Array<{
+      title: string;
+      shortTitle: string;
+      year: string;
+      rowIndex: number;
+      itemCount: number;
+    }> = [];
+
+    for (const group of groupedSections) {
+      const rowIdx = virtualRows.findIndex(
+        (r) => r.type === "header" && r.title === group.title,
+      );
+      if (rowIdx !== -1) {
+        const parts = group.title.split(" ");
+        const month = parts[0] || "";
+        const year = parts[1] || "";
+        milestones.push({
+          title: group.title,
+          shortTitle: month.slice(0, 3),
+          year,
+          rowIndex: rowIdx,
+          itemCount: group.items.length,
+        });
+      }
+    }
+    return milestones;
+  }, [groupedSections, virtualRows]);
+
+  const [activeMonthTitle, setActiveMonthTitle] = useState<string>("");
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubberYPercent, setScrubberYPercent] = useState<number | null>(null);
+  const [hoveredScrubMilestone, setHoveredScrubMilestone] = useState<{
+    title: string;
+    itemCount: number;
+  } | null>(null);
+  const [isScrollingFast, setIsScrollingFast] = useState(false);
+  const [isScrubberHovered, setIsScrubberHovered] = useState(false);
+  const scrollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const scrubberTrackRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+
+    const handleScroll = () => {
+      setIsScrollingFast(true);
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = setTimeout(() => {
+        setIsScrollingFast(false);
+      }, 1500);
+
+      const visibleItems = rowVirtualizer.getVirtualItems();
+      if (visibleItems.length > 0) {
+        const topRow = virtualRows[visibleItems[0].index];
+        if (topRow) {
+          if (topRow.type === "header" && topRow.title) {
+            setActiveMonthTitle(topRow.title);
+          } else if (topRow.items && topRow.items.length > 0) {
+            const d = new Date(topRow.items[0].takenAt || topRow.items[0].uploadedAt);
+            const title = d.toLocaleDateString(undefined, {
+              year: "numeric",
+              month: "long",
+            });
+            setActiveMonthTitle(title);
+          }
+        }
+      }
+    };
+
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", handleScroll);
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, [virtualRows, rowVirtualizer]);
+
+  const handleScrubPointer = useCallback(
+    (clientY: number) => {
+      const track = scrubberTrackRef.current;
+      if (!track || monthMilestones.length === 0) return;
+      const rect = track.getBoundingClientRect();
+      const relativeY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      setScrubberYPercent(relativeY);
+      const targetIndex = Math.min(
+        monthMilestones.length - 1,
+        Math.floor(relativeY * monthMilestones.length),
+      );
+      const milestone = monthMilestones[targetIndex];
+      if (milestone) {
+        setHoveredScrubMilestone({
+          title: milestone.title,
+          itemCount: milestone.itemCount,
+        });
+        setActiveMonthTitle(milestone.title);
+        rowVirtualizer.scrollToIndex(milestone.rowIndex, {
+          align: "start",
+          behavior: "auto",
+        });
+      }
+    },
+    [monthMilestones, rowVirtualizer],
+  );
+
+  const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsScrubbing(true);
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    handleScrubPointer(e.clientY);
+  };
+
+  const handleScrubberPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isScrubbing) {
+      handleScrubPointer(e.clientY);
+    }
+  };
+
+  const handleScrubberPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isScrubbing) {
+      setIsScrubbing(false);
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+      setTimeout(() => {
+        setHoveredScrubMilestone(null);
+        setScrubberYPercent(null);
+      }, 1200);
+    }
+  };
+
   const visibleIndicesKey = rowVirtualizer
     .getVirtualItems()
     .map((v) => v.index)
@@ -665,21 +797,22 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   }
 
   return (
-    <div
-      ref={parentRef}
-      onPointerDown={handleGridPointerDown}
-      className="flex-1 h-full bg-surface rounded-panel overflow-y-auto p-4 sm:p-6 border border-divider/40 select-none shadow-sm relative"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault();
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          onDropFiles(e.dataTransfer.files, {
-            x: e.clientX,
-            y: e.clientY,
-          });
-        }
-      }}
-    >
+    <div className="relative flex-1 h-full min-h-0 flex flex-col group/timeline overflow-hidden">
+      <div
+        ref={parentRef}
+        onPointerDown={handleGridPointerDown}
+        className="flex-1 h-full bg-surface rounded-panel overflow-y-auto p-4 sm:p-6 border border-divider/40 select-none shadow-sm relative"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            onDropFiles(e.dataTransfer.files, {
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }
+        }}
+      >
       {/* Top Density Toolbar */}
       {items.length > 0 && (
         <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-divider/40">
@@ -975,6 +1108,92 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           items={contextMenuItems}
           anchorPoint={{ x: contextMenu.x, y: contextMenu.y }}
         />
+      )}
+      </div>
+
+      {/* Floating Timeline Date Scrubber Track */}
+      {monthMilestones.length > 1 && (
+        <div
+          className={`absolute right-3 top-1/2 -translate-y-1/2 z-30 flex items-center transition-all duration-300 pointer-events-auto ${
+            isScrollingFast || isScrubbing || isScrubberHovered
+              ? "opacity-100 translate-x-0"
+              : "opacity-0 translate-x-3 pointer-events-none group-hover/timeline:opacity-40 group-hover/timeline:translate-x-0 group-hover/timeline:pointer-events-auto"
+          }`}
+          onMouseEnter={() => setIsScrubberHovered(true)}
+          onMouseLeave={() => {
+            setIsScrubberHovered(false);
+            if (!isScrubbing) {
+              setHoveredScrubMilestone(null);
+              setScrubberYPercent(null);
+            }
+          }}
+        >
+          {/* Floating month bubble */}
+          {(isScrubbing || hoveredScrubMilestone || isScrubberHovered) && (
+            <div
+              className="absolute right-9 flex items-center gap-2 px-3 py-1.5 rounded-full bg-neutral-900/90 dark:bg-neutral-800/95 text-white border border-white/20 shadow-2xl backdrop-blur-xl whitespace-nowrap select-none pointer-events-none transition-all duration-150"
+              style={{
+                top:
+                  scrubberYPercent !== null
+                    ? `${Math.round(scrubberYPercent * 100)}%`
+                    : "50%",
+                transform: "translateY(-50%)",
+              }}
+            >
+              <Icon name="schedule" size={13} className="text-amber-400" />
+              <span className="text-xs font-semibold">
+                {hoveredScrubMilestone?.title || activeMonthTitle || monthMilestones[0]?.title}
+              </span>
+              <span className="text-[10px] text-white/70 font-mono bg-white/15 px-1.5 py-0.5 rounded-full">
+                {hoveredScrubMilestone?.itemCount ??
+                  groupedSections.find(
+                    (g) => g.title === (activeMonthTitle || monthMilestones[0]?.title),
+                  )?.items.length ??
+                  0}
+              </span>
+            </div>
+          )}
+
+          {/* Vertical Track with Milestone dots */}
+          <div
+            ref={scrubberTrackRef}
+            onPointerDown={handleScrubberPointerDown}
+            onPointerMove={handleScrubberPointerMove}
+            onPointerUp={handleScrubberPointerUp}
+            onPointerCancel={handleScrubberPointerUp}
+            className="w-5 py-3 px-1 flex flex-col justify-between items-center rounded-full bg-neutral-900/70 dark:bg-neutral-800/80 backdrop-blur-md border border-white/15 shadow-lg cursor-ns-resize transition-all hover:w-6 hover:bg-neutral-900/85 touch-none"
+            style={{
+              height: `${Math.min(360, Math.max(140, monthMilestones.length * 28))}px`,
+            }}
+            title="Drag or click to jump by month"
+          >
+            {monthMilestones.map((m) => {
+              const isActive = (activeMonthTitle || monthMilestones[0]?.title) === m.title;
+              return (
+                <div
+                  key={m.title}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    rowVirtualizer.scrollToIndex(m.rowIndex, { align: "start" });
+                    setActiveMonthTitle(m.title);
+                  }}
+                  className={`w-full flex items-center justify-center py-0.5 transition-all cursor-pointer ${
+                    isActive ? "scale-125" : "hover:scale-110 opacity-70 hover:opacity-100"
+                  }`}
+                  title={`${m.title} (${m.itemCount} items)`}
+                >
+                  <div
+                    className={`rounded-full transition-all ${
+                      isActive
+                        ? "w-2.5 h-2.5 bg-amber-400 shadow-sm ring-2 ring-amber-400/40"
+                        : "w-1.5 h-1.5 bg-white/60 hover:bg-white"
+                    }`}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -392,6 +392,48 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                 </div>
               )}
 
+            {/* GPS Location & Maps Section */}
+            {exifData && typeof exifData.latitude === "number" && typeof exifData.longitude === "number" && (
+              <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-text-primary font-medium text-xs">
+                    <Icon name="location_on" size={14} className="text-rose-500 dark:text-rose-400" />
+                    <span>Location</span>
+                  </div>
+                  {exifData.altitude !== undefined && (
+                    <span className="text-[10px] text-text-secondary font-mono">
+                      {exifData.altitude}m alt
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-xs font-mono text-text-primary bg-surface/80 px-2.5 py-1.5 rounded-lg border border-divider/30">
+                  {exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <a
+                    href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary/80 hover:bg-surface-secondary text-text-primary text-[11px] font-medium border border-divider/40 transition-colors"
+                  >
+                    <span>Google Maps</span>
+                    <Icon name="open_in_new" size={12} className="text-text-secondary" />
+                  </a>
+                  <a
+                    href={`https://maps.apple.com/?q=${exifData.latitude},${exifData.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary/80 hover:bg-surface-secondary text-text-primary text-[11px] font-medium border border-divider/40 transition-colors"
+                  >
+                    <span>Apple Maps</span>
+                    <Icon name="open_in_new" size={12} className="text-text-secondary" />
+                  </a>
+                </div>
+              </div>
+            )}
+
             {/* SHA-256 Fingerprint */}
             {activeItem.sha256 && (
               <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-1.5">

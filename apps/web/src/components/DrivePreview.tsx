@@ -190,6 +190,49 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [liveMotionUrl, setLiveMotionUrl] = useState<string | null>(null);
   const [isLoadingLiveMotion, setIsLoadingLiveMotion] = useState(false);
 
+  const [isSlideshow, setIsSlideshow] = useState(false);
+  const [slideshowSpeed, setSlideshowSpeed] = useState<number>(3.5);
+  const [isChromeHidden, setIsChromeHidden] = useState(false);
+
+  // Auto-hide chrome during slideshow on mouse inactivity
+  useEffect(() => {
+    if (!isSlideshow) {
+      setIsChromeHidden(false);
+      return;
+    }
+    let idleTimer: NodeJS.Timeout;
+    const reportActivity = () => {
+      setIsChromeHidden(false);
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        setIsChromeHidden(true);
+      }, 2500);
+    };
+
+    window.addEventListener("pointermove", reportActivity);
+    window.addEventListener("mousemove", reportActivity);
+    window.addEventListener("keydown", reportActivity);
+    idleTimer = setTimeout(() => {
+      setIsChromeHidden(true);
+    }, 2500);
+
+    return () => {
+      window.removeEventListener("pointermove", reportActivity);
+      window.removeEventListener("mousemove", reportActivity);
+      window.removeEventListener("keydown", reportActivity);
+      clearTimeout(idleTimer);
+    };
+  }, [isSlideshow]);
+
+  // Slideshow auto-advance interval
+  useEffect(() => {
+    if (!isSlideshow || allItems.length <= 1) return;
+    const interval = setInterval(() => {
+      onNext();
+    }, slideshowSpeed * 1000);
+    return () => clearInterval(interval);
+  }, [isSlideshow, slideshowSpeed, onNext, allItems.length]);
+
   useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -874,7 +917,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
       if (e.key === "Escape") {
         e.preventDefault();
-        if (showInfo) {
+        if (isSlideshow) {
+          setIsSlideshow(false);
+        } else if (showInfo) {
           setShowInfo(false);
         } else if (zoom > 1.05) {
           // If zoomed in, first Escape resets zoom to 100%
@@ -883,6 +928,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         } else {
           onClose();
         }
+      } else if (e.key === "p" || e.key === "P") {
+        e.preventDefault();
+        setIsSlideshow((prev) => !prev);
       } else if (e.key === "0" && (e.metaKey || e.ctrlKey)) {
         // Cmd+0 / Ctrl+0 resets zoom
         e.preventDefault();
@@ -945,6 +993,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         e.preventDefault();
         if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
         else playLiveMotion();
+      } else if (e.key === " " && isSlideshow) {
+        e.preventDefault();
+        setIsSlideshow(false);
       } else if (e.key === " " && !isVideoActive) {
         e.preventDefault();
         onClose();
@@ -986,6 +1037,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     isTrashView,
     zoom,
     clampPan,
+    isSlideshow,
   ]);
 
   const zoomRef = useRef(zoom);
@@ -1357,7 +1409,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }}
     >
       {/* Top Bar */}
-      <div className="flex items-center justify-between h-16 px-4 bg-neutral-950 border-b border-white/10 shrink-0">
+      <div
+        className={`flex items-center justify-between h-16 px-4 bg-neutral-950 border-b border-white/10 shrink-0 transition-transform duration-300 z-30 ${
+          isSlideshow && isChromeHidden ? "-translate-y-full" : "translate-y-0"
+        }`}
+      >
         <div className="flex items-center gap-3 overflow-hidden">
           <IconButton
             variant="dark"
@@ -1551,6 +1607,24 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </Button>
           )}
 
+          {allItems.length > 1 && (
+            <Tooltip text={isSlideshow ? "Pause Slideshow (p)" : "Slideshow (p)"}>
+              <IconButton
+                variant="dark"
+                size="md"
+                aria-label={isSlideshow ? "Pause Slideshow" : "Slideshow"}
+                onClick={() => setIsSlideshow((prev) => !prev)}
+                className={
+                  isSlideshow
+                    ? "bg-amber-400 text-black hover:bg-amber-300 font-semibold ring-2 ring-amber-400/40"
+                    : "text-white hover:text-white hover:bg-white/15"
+                }
+              >
+                <Icon name={isSlideshow ? "pause" : "slideshow"} size={20} />
+              </IconButton>
+            </Tooltip>
+          )}
+
           <Tooltip text={isFullscreen ? "Exit full screen (f)" : "Full screen (f)"}>
             <IconButton
               variant="dark"
@@ -1657,7 +1731,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             type="button"
             aria-label="Previous item"
             onClick={onPrev}
-            className="absolute left-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-transform hover:scale-110 focus:outline-none cursor-pointer"
+            className={`absolute left-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-all duration-200 hover:scale-110 focus:outline-none cursor-pointer ${
+              isSlideshow && isChromeHidden ? "opacity-0 pointer-events-none" : "opacity-100"
+            }`}
           >
             <Icon name="chevron_left" size={28} />
           </button>
@@ -1669,10 +1745,62 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             type="button"
             aria-label="Next item"
             onClick={onNext}
-            className="absolute right-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-transform hover:scale-110 focus:outline-none cursor-pointer"
+            className={`absolute right-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-all duration-200 hover:scale-110 focus:outline-none cursor-pointer ${
+              isSlideshow && isChromeHidden ? "opacity-0 pointer-events-none" : "opacity-100"
+            }`}
           >
             <Icon name="chevron_right" size={28} />
           </button>
+        )}
+
+        {/* Floating Slideshow Controller */}
+        {isSlideshow && (
+          <div
+            className={`absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 px-4 py-2 rounded-full bg-neutral-900/90 dark:bg-black/90 text-white border border-white/20 shadow-2xl backdrop-blur-xl transition-all duration-300 ${
+              isChromeHidden ? "opacity-0 pointer-events-none translate-y-4" : "opacity-100 translate-y-0"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setIsSlideshow(false)}
+              className="p-1 rounded-full hover:bg-white/15 text-amber-400 transition-colors cursor-pointer flex items-center justify-center"
+              title="Pause Slideshow (p)"
+            >
+              <Icon name="pause" size={18} />
+            </button>
+            <div className="h-4 w-px bg-white/20" />
+            <div className="flex items-center gap-1 text-[11px] font-mono text-white/80 select-none">
+              <span className="font-semibold text-white">{currentIndex + 1}</span>
+              <span className="opacity-50">/</span>
+              <span>{allItems.length}</span>
+            </div>
+            <div className="h-4 w-px bg-white/20" />
+            <div className="flex items-center gap-1">
+              {[2, 3.5, 5, 8].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setSlideshowSpeed(sec)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-medium transition-all cursor-pointer ${
+                    slideshowSpeed === sec
+                      ? "bg-amber-400 text-black font-semibold shadow-xs"
+                      : "text-white/70 hover:text-white hover:bg-white/10"
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
+            <div className="h-4 w-px bg-white/20" />
+            <button
+              type="button"
+              onClick={() => setIsSlideshow(false)}
+              className="p-1 rounded-full hover:bg-white/15 text-white/70 hover:text-white transition-colors cursor-pointer flex items-center justify-center"
+              title="Close Slideshow (Esc)"
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
         )}
 
         {/* Info banner for RAW camera images in original view mode */}
@@ -1997,7 +2125,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       </div>
 
       {/* Bottom Controls Bar (Counter & Zoom & Metadata) */}
-      <div className="flex items-center justify-between h-14 px-6 bg-black/40 backdrop-blur-md border-t border-white/10 shrink-0">
+      <div
+        className={`flex items-center justify-between h-14 px-6 bg-black/40 backdrop-blur-md border-t border-white/10 shrink-0 transition-all duration-300 z-30 ${
+          isSlideshow && isChromeHidden ? "translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
+        }`}
+      >
         {/* Counter */}
         <div className="text-xs text-white/70 font-medium">
           {currentIndex !== -1
@@ -2227,6 +2359,46 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   {exifData.focalLength && (
                     <span className="bg-white/10 px-2 py-0.5 rounded">{exifData.focalLength}mm</span>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* GPS Location & Maps */}
+            {exifData && typeof exifData.latitude === "number" && typeof exifData.longitude === "number" && (
+              <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/60">
+                    <Icon name="location_on" size={14} className="text-rose-400" />
+                    <span>Location</span>
+                  </div>
+                  {exifData.altitude !== undefined && (
+                    <span className="text-[10px] text-white/50 font-mono">
+                      {exifData.altitude}m alt
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-mono text-white/90">
+                  {exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°
+                </p>
+                <div className="flex items-center gap-2 pt-1">
+                  <a
+                    href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium border border-white/10 transition-colors"
+                  >
+                    <span>Google Maps</span>
+                    <Icon name="open_in_new" size={12} className="text-white/60" />
+                  </a>
+                  <a
+                    href={`https://maps.apple.com/?q=${exifData.latitude},${exifData.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium border border-white/10 transition-colors"
+                  >
+                    <span>Apple Maps</span>
+                    <Icon name="open_in_new" size={12} className="text-white/60" />
+                  </a>
                 </div>
               </div>
             )}

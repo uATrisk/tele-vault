@@ -13,6 +13,9 @@ export interface ExifData {
   exposureTime?: string;
   focalLength?: number;
   dateTimeOriginal?: string;
+  latitude?: number;
+  longitude?: number;
+  altitude?: number;
 }
 
 export function parseExifFromBuffer(buffer: ArrayBuffer | Uint8Array): ExifData | null {
@@ -83,6 +86,7 @@ function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null 
 
     const result: ExifData = {};
     let exifSubIfdOffset: number | null = null;
+    let gpsSubIfdOffset: number | null = null;
 
     // Parse IFD0
     const parseIfd = (ifdOffset: number, isSubIfd = false) => {
@@ -133,6 +137,7 @@ function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null 
           if (tag === 0x010f) result.make = readString();
           else if (tag === 0x0110) result.model = readString();
           else if (tag === 0x8769) exifSubIfdOffset = valOffset;
+          else if (tag === 0x8825) gpsSubIfdOffset = valOffset;
         } else {
           // Exif Sub-IFD Tags
           if (tag === 0x829d) {
@@ -169,9 +174,87 @@ function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null 
       }
     };
 
+    const parseGpsIfd = (ifdOffset: number) => {
+      if (ifdOffset + 2 > view.byteLength) return;
+      const entryCount = view.getUint16(ifdOffset, isLE);
+      let curOffset = ifdOffset + 2;
+
+      let latRef = "N";
+      let lonRef = "E";
+      let rawLat: number | null = null;
+      let rawLon: number | null = null;
+      let altRef = 0;
+      let rawAlt: number | null = null;
+
+      const readGpsCoordinate = (coordOffset: number): number | null => {
+        if (coordOffset + 24 > view.byteLength) return null;
+        const degNum = view.getUint32(coordOffset, isLE);
+        const degDen = view.getUint32(coordOffset + 4, isLE);
+        const minNum = view.getUint32(coordOffset + 8, isLE);
+        const minDen = view.getUint32(coordOffset + 12, isLE);
+        const secNum = view.getUint32(coordOffset + 16, isLE);
+        const secDen = view.getUint32(coordOffset + 20, isLE);
+
+        if (degDen === 0 || minDen === 0 || secDen === 0) return null;
+        const deg = degNum / degDen;
+        const min = minNum / minDen;
+        const sec = secNum / secDen;
+        return deg + min / 60 + sec / 3600;
+      };
+
+      for (let i = 0; i < entryCount && curOffset + 12 <= view.byteLength; i++, curOffset += 12) {
+        const tag = view.getUint16(curOffset, isLE);
+        const valOffset = view.getUint32(curOffset + 8, isLE);
+
+        if (tag === 0x0001) {
+          // GPSLatitudeRef ('N' or 'S')
+          const ch = String.fromCharCode(view.getUint8(curOffset + 8)).toUpperCase();
+          if (ch === "N" || ch === "S") latRef = ch;
+        } else if (tag === 0x0002) {
+          // GPSLatitude
+          rawLat = readGpsCoordinate(valOffset);
+        } else if (tag === 0x0003) {
+          // GPSLongitudeRef ('E' or 'W')
+          const ch = String.fromCharCode(view.getUint8(curOffset + 8)).toUpperCase();
+          if (ch === "E" || ch === "W") lonRef = ch;
+        } else if (tag === 0x0004) {
+          // GPSLongitude
+          rawLon = readGpsCoordinate(valOffset);
+        } else if (tag === 0x0005) {
+          // GPSAltitudeRef (0 = above sea level, 1 = below sea level)
+          altRef = view.getUint8(curOffset + 8);
+        } else if (tag === 0x0006) {
+          // GPSAltitude
+          if (valOffset + 8 <= view.byteLength) {
+            const num = view.getUint32(valOffset, isLE);
+            const den = view.getUint32(valOffset + 4, isLE);
+            if (den !== 0) {
+              rawAlt = num / den;
+            }
+          }
+        }
+      }
+
+      if (rawLat !== null) {
+        const sign = latRef === "S" ? -1 : 1;
+        result.latitude = Math.round(rawLat * sign * 1000000) / 1000000;
+      }
+      if (rawLon !== null) {
+        const sign = lonRef === "W" ? -1 : 1;
+        result.longitude = Math.round(rawLon * sign * 1000000) / 1000000;
+      }
+      if (rawAlt !== null) {
+        const sign = altRef === 1 ? -1 : 1;
+        result.altitude = Math.round(rawAlt * sign * 10) / 10;
+      }
+    };
+
     parseIfd(firstIfdOffset, false);
     if (exifSubIfdOffset !== null && exifSubIfdOffset < view.byteLength) {
       parseIfd(exifSubIfdOffset, true);
+    }
+    if (gpsSubIfdOffset !== null && gpsSubIfdOffset < view.byteLength) {
+      parseGpsIfd(gpsSubIfdOffset);
     }
 
     return Object.keys(result).length > 0 ? result : null;
