@@ -179,6 +179,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
     <div
       data-testid="drive-file-card"
       data-filename={item.name}
+      data-item-id={item.id}
       draggable
       onDragStart={(e) => {
         const ids =

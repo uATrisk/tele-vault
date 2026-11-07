@@ -1917,6 +1917,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   TeleVault derives encryption keys using PBKDF2 with 600,000 rounds of SHA-256 and HKDF-SHA256. Passphrases never leave your local device and cannot be reset if lost.
                 </p>
               </div>
+
+              {/* Encrypted Vault Backup (.tvbackup) Export */}
+              <div className="border-t border-divider/30 pt-6 space-y-3">
+                <div>
+                  <h4 className="text-xs font-semibold text-text-primary">
+                    Encrypted Vault Backup (.tvbackup)
+                  </h4>
+                  <p className="text-xs text-text-secondary leading-relaxed max-w-lg mt-0.5">
+                    Export an offline AES-256-GCM encrypted snapshot containing your complete vault folder tree, file manifests, and Telegram chunk mappings.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDownloadTvBackup}
+                    disabled={downloadingTvBackup}
+                    icon={
+                      downloadingTvBackup ? (
+                        <Icon name="refresh" size={14} className="animate-spin" />
+                      ) : (
+                        <Icon name="download" size={14} />
+                      )
+                    }
+                    className="h-9 px-4 text-xs font-medium cursor-pointer"
+                  >
+                    {downloadingTvBackup ? "Generating Backup..." : "Download .tvbackup file"}
+                  </Button>
+                  {recoveryFileManager.getLastDownloadTime() && (
+                    <span className="text-[11px] text-text-secondary">
+                      Last exported: {new Date(recoveryFileManager.getLastDownloadTime()!).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 

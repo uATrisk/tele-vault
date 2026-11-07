@@ -31,6 +31,7 @@ interface TimelineGridProps {
   thumbKey: CryptoKey | null;
   masterKey?: CryptoKey | null;
   selectedIds: Set<string>;
+  onSetSelection?: (ids: Set<string>) => void;
   onToggleSelect: (id: string, e?: React.MouseEvent) => void;
   onItemClick: (item: ItemManifest) => void;
   onDropFiles: (
@@ -55,6 +56,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   thumbKey,
   masterKey,
   selectedIds,
+  onSetSelection,
   onToggleSelect,
   onItemClick,
   onDropFiles,
@@ -540,6 +542,108 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     };
   }, []);
 
+  // Marquee Drag-to-Select State & Listeners
+  const [marqueeRect, setMarqueeRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const marqueeDragRef = useRef<{
+    startX: number;
+    startY: number;
+    isDragging: boolean;
+    initialSelected: Set<string>;
+  } | null>(null);
+  const justMarqueeSelectedRef = useRef(false);
+
+  const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest(
+        '[data-item-id], button, [role="button"], input, a, select, textarea',
+      )
+    ) {
+      return;
+    }
+
+    const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const initialSelected = isAdditive ? new Set(selectedIds) : new Set<string>();
+
+    marqueeDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      isDragging: false,
+      initialSelected,
+    };
+  };
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!marqueeDragRef.current) return;
+
+      const dx = e.clientX - marqueeDragRef.current.startX;
+      const dy = e.clientY - marqueeDragRef.current.startY;
+
+      if (!marqueeDragRef.current.isDragging) {
+        if (Math.hypot(dx, dy) > 5) {
+          marqueeDragRef.current.isDragging = true;
+        } else {
+          return;
+        }
+      }
+
+      const left = Math.min(marqueeDragRef.current.startX, e.clientX);
+      const top = Math.min(marqueeDragRef.current.startY, e.clientY);
+      const width = Math.abs(dx);
+      const height = Math.abs(dy);
+
+      setMarqueeRect({ left, top, width, height });
+
+      if (parentRef.current) {
+        const elements =
+          parentRef.current.querySelectorAll<HTMLElement>("[data-item-id]");
+        const nextSelected = new Set<string>(marqueeDragRef.current.initialSelected);
+        for (const el of elements) {
+          const id = el.getAttribute("data-item-id");
+          if (!id) continue;
+          const rect = el.getBoundingClientRect();
+          const hit = !(
+            rect.right < left ||
+            rect.left > left + width ||
+            rect.bottom < top ||
+            rect.top > top + height
+          );
+          if (hit) {
+            nextSelected.add(id);
+          }
+        }
+        if (onSetSelection) {
+          onSetSelection(nextSelected);
+        }
+      }
+    };
+
+    const handlePointerUp = () => {
+      if (marqueeDragRef.current?.isDragging) {
+        justMarqueeSelectedRef.current = true;
+        setTimeout(() => {
+          justMarqueeSelectedRef.current = false;
+        }, 80);
+      }
+      marqueeDragRef.current = null;
+      setMarqueeRect(null);
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [onSetSelection]);
+
   const activeMediaUploads = useMemo(() => {
     return (uploadQueue || []).filter(
       (u) =>
@@ -563,7 +667,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   return (
     <div
       ref={parentRef}
-      className="flex-1 h-full bg-surface rounded-panel overflow-y-auto p-4 sm:p-6 border border-divider/40 select-none shadow-sm"
+      onPointerDown={handleGridPointerDown}
+      className="flex-1 h-full bg-surface rounded-panel overflow-y-auto p-4 sm:p-6 border border-divider/40 select-none shadow-sm relative"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -720,6 +825,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       tabIndex={0}
                       title={item.name}
                       data-filename={item.name}
+                      data-item-id={item.id}
                       onClick={() => onItemClick(item)}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -872,6 +978,19 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           );
         })}
       </div>
+      )}
+
+      {/* Marquee Selection Rectangle Overlay */}
+      {marqueeRect && (
+        <div
+          className="fixed pointer-events-none z-50 bg-accent/20 border border-accent/60 rounded backdrop-blur-[0.5px]"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+        />
       )}
 
       {contextMenu && (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { ItemManifest } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
@@ -9,7 +9,10 @@ import {
   getBreadcrumbs,
 } from "../utils/folderTree";
 import { api } from "../api";
+import { idb } from "../db";
 import { decryptThumbnail, hexToBytes } from "@televault/crypto";
+import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
+import { getCompanionItem, isLivePhotoItem } from "../utils/repairThumbnails";
 
 interface DriveDetailsPanelProps {
   isOpen: boolean;
@@ -29,10 +32,21 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
   thumbKey,
 }) => {
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const [exifData, setExifData] = useState<ExifData | null>(null);
+  const [copiedSha, setCopiedSha] = useState(false);
 
   // If exactly one item selected, show that; otherwise if 0, show current folder
   const activeItem = selectedItems.length === 1 ? selectedItems[0] : null;
   const isMulti = selectedItems.length > 1;
+
+  const companionItem = useMemo(() => {
+    if (!activeItem) return null;
+    return getCompanionItem(activeItem, allItems);
+  }, [activeItem, allItems]);
+
+  const isLive = Boolean(
+    activeItem && (companionItem || isLivePhotoItem(activeItem, allItems)),
+  );
 
   useEffect(() => {
     let active = true;
@@ -40,6 +54,7 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
 
     async function loadThumb() {
       setThumbUrl(null);
+      setExifData(null);
       if (!activeItem || !thumbKey) return;
       const meta = getFileTypeMeta(
         activeItem.mime,
@@ -49,6 +64,20 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
       if (!meta.previewable) return;
 
       try {
+        const cached = await idb.getCachedThumb(activeItem.id);
+        if (cached && active) {
+          const u8 = new Uint8Array(cached as any);
+          const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+          const parsed = parseExifFromBuffer(u8);
+          if (parsed && active) setExifData(parsed);
+          const blob = new Blob([cached as BlobPart], {
+            type: isJpeg ? "image/jpeg" : "image/webp",
+          });
+          url = URL.createObjectURL(blob);
+          setThumbUrl(url);
+          return;
+        }
+
         const thumbs = await api.getThumbs([activeItem.id]);
         if (!thumbs[activeItem.id] || !active) return;
         const cipherBytes = hexToBytes(thumbs[activeItem.id]);
@@ -57,9 +86,17 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
           hexToBytes(activeItem.id),
           cipherBytes,
         );
-        const blob = new Blob([plainBytes as BlobPart], { type: "image/webp" });
+        const u8 = new Uint8Array(plainBytes);
+        const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+        const parsed = parseExifFromBuffer(u8);
+        if (parsed && active) setExifData(parsed);
+
+        const blob = new Blob([plainBytes as BlobPart], {
+          type: isJpeg ? "image/jpeg" : "image/webp",
+        });
         url = URL.createObjectURL(blob);
         if (active) setThumbUrl(url);
+        idb.setCachedThumb(activeItem.id, plainBytes).catch(() => {});
       } catch {}
     }
 
@@ -245,6 +282,143 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                 in Telegram.
               </p>
             </div>
+
+            {/* Live Photo Companion Link */}
+            {isLive && (
+              <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-1.5">
+                <div className="flex items-center gap-2 text-text-primary font-medium text-xs">
+                  <span className="flex items-center justify-center w-4 h-4 rounded-full bg-accent/20 text-accent">
+                    <Icon name="play_arrow" size={10} />
+                  </span>
+                  <span>Apple Live Photo</span>
+                </div>
+                <p className="text-[11px] text-text-secondary leading-normal">
+                  {companionItem ? (
+                    <>
+                      Paired with{" "}
+                      <span className="font-mono text-text-primary">
+                        {companionItem.name}
+                      </span>
+                    </>
+                  ) : (
+                    "Interactive motion clip attached"
+                  )}
+                </p>
+              </div>
+            )}
+
+            {/* Camera & Optical EXIF Section */}
+            {exifData &&
+              (exifData.make ||
+                exifData.model ||
+                exifData.lensModel ||
+                exifData.fNumber ||
+                exifData.exposureTime ||
+                exifData.iso ||
+                exifData.focalLength) && (
+                <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-2">
+                  <div className="flex items-center gap-2 text-text-primary font-medium text-xs">
+                    <Icon name="info" size={14} className="text-accent" />
+                    <span>Camera & Optics</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                    {(exifData.make || exifData.model) && (
+                      <div className="col-span-2">
+                        <span className="text-text-secondary block text-[10px] uppercase tracking-wider">
+                          Camera
+                        </span>
+                        <span className="font-medium text-text-primary">
+                          {[exifData.make, exifData.model]
+                            .filter(Boolean)
+                            .join(" ")}
+                        </span>
+                      </div>
+                    )}
+                    {exifData.lensModel && (
+                      <div className="col-span-2">
+                        <span className="text-text-secondary block text-[10px] uppercase tracking-wider">
+                          Lens
+                        </span>
+                        <span className="font-medium text-text-primary truncate block">
+                          {exifData.lensModel}
+                        </span>
+                      </div>
+                    )}
+                    {exifData.focalLength && (
+                      <div>
+                        <span className="text-text-secondary block text-[10px] uppercase tracking-wider">
+                          Focal Length
+                        </span>
+                        <span className="font-medium text-text-primary">
+                          {exifData.focalLength} mm
+                        </span>
+                      </div>
+                    )}
+                    {exifData.fNumber && (
+                      <div>
+                        <span className="text-text-secondary block text-[10px] uppercase tracking-wider">
+                          Aperture
+                        </span>
+                        <span className="font-medium text-text-primary">
+                          ƒ/{exifData.fNumber}
+                        </span>
+                      </div>
+                    )}
+                    {exifData.exposureTime && (
+                      <div>
+                        <span className="text-text-secondary block text-[10px] uppercase tracking-wider">
+                          Shutter
+                        </span>
+                        <span className="font-medium text-text-primary">
+                          {exifData.exposureTime.endsWith("s")
+                            ? exifData.exposureTime
+                            : `${exifData.exposureTime}s`}
+                        </span>
+                      </div>
+                    )}
+                    {exifData.iso && (
+                      <div>
+                        <span className="text-text-secondary block text-[10px] uppercase tracking-wider">
+                          ISO
+                        </span>
+                        <span className="font-medium text-text-primary">
+                          {exifData.iso}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+            {/* SHA-256 Fingerprint */}
+            {activeItem.sha256 && (
+              <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-text-secondary font-medium text-[11px]">
+                    SHA-256 Fingerprint
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!activeItem.sha256) return;
+                      navigator.clipboard.writeText(activeItem.sha256);
+                      setCopiedSha(true);
+                      setTimeout(() => setCopiedSha(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline cursor-pointer"
+                  >
+                    <Icon
+                      name={copiedSha ? "check" : "copy"}
+                      size={12}
+                    />
+                    <span>{copiedSha ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
+                <div className="font-mono text-[10px] text-text-secondary break-all bg-surface/50 p-1.5 rounded border border-divider/30 select-all">
+                  {activeItem.sha256}
+                </div>
+              </div>
+            )}
           </>
         )}
 

@@ -126,6 +126,7 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
     <div
       data-filename={folder.name}
       data-testid="drive-folder-card"
+      data-item-id={folder.id}
       onClick={handleClick}
       onDoubleClick={onOpen}
       onContextMenu={(e) => {

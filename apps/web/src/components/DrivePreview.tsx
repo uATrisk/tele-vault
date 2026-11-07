@@ -945,6 +945,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         e.preventDefault();
         if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
         else playLiveMotion();
+      } else if (e.key === " " && !isVideoActive) {
+        e.preventDefault();
+        onClose();
       } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
         e.preventDefault();
         const rating = parseInt(e.key, 10);

@@ -196,6 +196,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
             return (
               <tr
                 key={item.id}
+                data-item-id={item.id}
                 data-filename={item.name}
                 role="row"
                 tabIndex={0}

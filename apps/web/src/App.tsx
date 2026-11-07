@@ -429,6 +429,11 @@ export const App: React.FC = () => {
     };
   }, [items]);
 
+  // Keep uploadManager existing items continuously synchronized for zero-duplicate uploads
+  useEffect(() => {
+    uploadManager.setExistingItems(items);
+  }, [items]);
+
   // 6. Auto-lock Idle Timer
   useEffect(() => {
     if (appState !== "unlocked" || autoLockMinutes <= 0) return;
@@ -790,7 +795,25 @@ export const App: React.FC = () => {
           const target = items.find((i) => selectedIds.has(i.id));
           if (target) setRenameTarget(target);
         }
-      } else if (e.key === " " || e.key === "Enter") {
+      } else if (e.key === " ") {
+        if (previewItem) {
+          const isMediaElement =
+            document.activeElement?.tagName === "VIDEO" ||
+            document.activeElement?.tagName === "AUDIO";
+          if (!isMediaElement) {
+            e.preventDefault();
+            setPreviewItem(null);
+            return;
+          }
+        } else if (selectedIds.size === 1) {
+          e.preventDefault();
+          const target = items.find((i) => selectedIds.has(i.id));
+          if (target && target.kind !== "folder") {
+            setPreviewItem(target);
+            return;
+          }
+        }
+      } else if (e.key === "Enter") {
         if (selectedIds.size === 1) {
           e.preventDefault();
           const target = items.find((i) => selectedIds.has(i.id));
@@ -837,15 +860,28 @@ export const App: React.FC = () => {
         const isGrid =
           currentRoute === "photos" ||
           currentRoute === "videos" ||
-          localStorage.getItem("televault_view_mode") !== "list";
+          (localStorage.getItem("tv_view_mode") ||
+            localStorage.getItem("televault_view_mode")) !== "list";
 
         let cols = 1;
         if (isGrid) {
           const w = window.innerWidth;
-          if (w >= 1280) cols = 5;
-          else if (w >= 1024) cols = 4;
-          else if (w >= 640) cols = 3;
-          else cols = 2;
+          if (currentRoute === "photos") {
+            const density =
+              localStorage.getItem("tv_photos_density") || "comfortable";
+            if (density === "compact") {
+              cols = w < 480 ? 3 : w < 720 ? 4 : w < 960 ? 6 : w < 1280 ? 7 : 8;
+            } else if (density === "large") {
+              cols = w < 480 ? 1 : w < 720 ? 2 : w < 960 ? 3 : 4;
+            } else {
+              cols = w < 480 ? 2 : w < 720 ? 3 : w < 960 ? 4 : w < 1280 ? 5 : 6;
+            }
+          } else {
+            if (w >= 1280) cols = 5;
+            else if (w >= 1024) cols = 4;
+            else if (w >= 640) cols = 3;
+            else cols = 2;
+          }
         }
 
         const activeId =
@@ -1812,6 +1848,7 @@ export const App: React.FC = () => {
               thumbKey={thumbKey}
               masterKey={masterKey}
               selectedIds={selectedIds}
+              onSetSelection={setSelectedIds}
               onToggleSelect={handleToggleSelect}
               onItemClick={(item) => setPreviewItem(item)}
               onDropFiles={handleDropFiles}
@@ -1839,6 +1876,7 @@ export const App: React.FC = () => {
                 setIsSettingsOpen(true);
               }}
               selectedIds={selectedIds}
+              onSetSelection={setSelectedIds}
               onToggleSelect={handleToggleSelect}
               onSelectAll={handleSelectAll}
               onClearSelection={() => setSelectedIds(new Set())}

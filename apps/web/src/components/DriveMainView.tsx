@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ItemManifest } from "@televault/crypto";
 import { DriveBreadcrumbRow } from "./DriveBreadcrumbRow";
 import { DriveSelectionToolbar } from "./DriveSelectionToolbar";
@@ -34,6 +34,7 @@ interface DriveMainViewProps {
   onCancelUpload?: (id: string) => void;
   onOpenCleanup?: () => void;
   selectedIds: Set<string>;
+  onSetSelection?: (ids: Set<string>) => void;
   onToggleSelect: (id: string, e?: React.MouseEvent) => void;
   onSelectAll: () => void;
   onClearSelection: () => void;
@@ -278,6 +279,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   onCancelUpload,
   onOpenCleanup,
   selectedIds,
+  onSetSelection,
   onToggleSelect,
   onSelectAll,
   onClearSelection,
@@ -542,6 +544,125 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     y: number;
   } | null>(null);
 
+  // Canvas Marquee Drag-to-Select State & Refs
+  const contentContainerRef = useRef<HTMLDivElement>(null);
+  const [marqueeRect, setMarqueeRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const marqueeDragRef = useRef<{
+    startX: number;
+    startY: number;
+    isDragging: boolean;
+    initialSelected: Set<string>;
+  } | null>(null);
+  const justMarqueeSelectedRef = useRef(false);
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Only primary button (left click) and not on interactive targets
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest(
+        '[data-testid="drive-file-card"], [data-testid="drive-folder-card"], [data-item-id], tr, button, [role="menu"], [role="dialog"], input, a, select, textarea',
+      )
+    ) {
+      return;
+    }
+
+    const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const initialSelected = isAdditive ? new Set(selectedIds) : new Set<string>();
+
+    marqueeDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      isDragging: false,
+      initialSelected,
+    };
+  };
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!marqueeDragRef.current) return;
+
+      const dx = e.clientX - marqueeDragRef.current.startX;
+      const dy = e.clientY - marqueeDragRef.current.startY;
+
+      if (!marqueeDragRef.current.isDragging) {
+        if (Math.hypot(dx, dy) > 5) {
+          marqueeDragRef.current.isDragging = true;
+        } else {
+          return;
+        }
+      }
+
+      const left = Math.min(marqueeDragRef.current.startX, e.clientX);
+      const top = Math.min(marqueeDragRef.current.startY, e.clientY);
+      const width = Math.abs(dx);
+      const height = Math.abs(dy);
+
+      setMarqueeRect({ left, top, width, height });
+
+      if (contentContainerRef.current) {
+        const elements =
+          contentContainerRef.current.querySelectorAll<HTMLElement>(
+            "[data-item-id]",
+          );
+        const nextSelected = new Set<string>(marqueeDragRef.current.initialSelected);
+        for (const el of elements) {
+          const id = el.getAttribute("data-item-id");
+          if (!id) continue;
+          const rect = el.getBoundingClientRect();
+          const hit = !(
+            rect.right < left ||
+            rect.left > left + width ||
+            rect.bottom < top ||
+            rect.top > top + height
+          );
+          if (hit) {
+            nextSelected.add(id);
+          }
+        }
+        if (onSetSelection) {
+          onSetSelection(nextSelected);
+        }
+      }
+    };
+
+    const handlePointerUp = () => {
+      if (marqueeDragRef.current?.isDragging) {
+        justMarqueeSelectedRef.current = true;
+        setTimeout(() => {
+          justMarqueeSelectedRef.current = false;
+        }, 80);
+      }
+      marqueeDragRef.current = null;
+      setMarqueeRect(null);
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [onSetSelection]);
+
+  const handleCanvasClick = (e: React.MouseEvent) => {
+    if (justMarqueeSelectedRef.current) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest(
+        '[data-testid="drive-file-card"], [data-testid="drive-folder-card"], [data-item-id], tr, button, [role="menu"], input, a',
+      )
+    ) {
+      return;
+    }
+    onClearSelection();
+  };
+
   const handleCanvasContextMenu = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     if (
@@ -804,8 +925,11 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
       {/* 4. Main Scrollable Content */}
       <div
+        ref={contentContainerRef}
+        onPointerDown={handleCanvasPointerDown}
+        onClick={handleCanvasClick}
         onContextMenu={handleCanvasContextMenu}
-        className="flex-1 overflow-y-auto p-4 pb-28 sm:p-6 lg:p-7 space-y-7"
+        className="flex-1 overflow-y-auto p-4 pb-28 sm:p-6 lg:p-7 space-y-7 relative select-none"
       >
         {!hasContent ? (
           <DriveEmptyState
@@ -1061,6 +1185,19 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           </p>
         </div>
       )}
+      {/* Marquee Selection Box Overlay */}
+      {marqueeRect && (
+        <div
+          className="fixed pointer-events-none z-50 bg-accent/20 border border-accent/60 rounded backdrop-blur-[0.5px]"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+        />
+      )}
+
       {/* 6. Canvas Background Context Menu */}
       <Menu
         isOpen={Boolean(contextMenuAnchor)}

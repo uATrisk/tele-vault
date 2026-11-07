@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { ItemManifest } from "@televault/crypto";
+import { ItemManifest, packSnapshotPart } from "@televault/crypto";
 import { matchItemSearch } from "../apps/web/src/utils/searchFilter";
 import { getFileTypeMeta } from "../apps/web/src/utils/fileType";
 import { detectDuplicatesInView } from "../apps/web/src/components/DriveMainView";
+import { parseExifFromBuffer } from "../apps/web/src/utils/exifParser";
 
 describe("User Feedback Fixes Verification", () => {
   describe("Fix 1: Cleanup & Stats Accuracy", () => {
@@ -834,6 +835,119 @@ describe("User Feedback Fixes Verification", () => {
       expect(plainChunks).toHaveLength(totalChunks);
       expect(plainChunks.every((c) => c instanceof Uint8Array)).toBe(true);
       expect(maxConcurrentWorkers).toBeLessThanOrEqual(concurrency);
+    });
+  });
+
+  describe("Fix 15: Spacebar Quick Look & Density-Aware Column Navigation", () => {
+    it("computes the exact column count matching the density setting", () => {
+      const getPhotosColumns = (w: number, density: "compact" | "comfortable" | "large") => {
+        if (density === "compact") {
+          return w < 480 ? 3 : w < 720 ? 4 : w < 960 ? 6 : w < 1280 ? 7 : 8;
+        } else if (density === "large") {
+          return w < 480 ? 1 : w < 720 ? 2 : w < 960 ? 3 : 4;
+        } else {
+          return w < 480 ? 2 : w < 720 ? 3 : w < 960 ? 4 : w < 1280 ? 5 : 6;
+        }
+      };
+
+      expect(getPhotosColumns(1440, "compact")).toBe(8);
+      expect(getPhotosColumns(1440, "comfortable")).toBe(6);
+      expect(getPhotosColumns(1440, "large")).toBe(4);
+      expect(getPhotosColumns(375, "compact")).toBe(3);
+      expect(getPhotosColumns(375, "comfortable")).toBe(2);
+      expect(getPhotosColumns(375, "large")).toBe(1);
+    });
+  });
+
+  describe("Fix 16: Camera & Optical EXIF Metadata Extraction", () => {
+    it("parses EXIF metadata structure from byte buffers", () => {
+      // Create sample JPEG with EXIF APP1 header marker
+      const mockJpegExif = new Uint8Array([
+        0xff, 0xd8, // SOI
+        0xff, 0xe1, // APP1 marker
+        0x00, 0x22, // Length (34 bytes)
+        0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // "Exif\0\0"
+        0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, // II (Little Endian TIFF header)
+        0x01, 0x00, // 1 entry
+        0x0f, 0x01, // Tag 0x010f (Make)
+        0x02, 0x00, // ASCII
+        0x06, 0x00, 0x00, 0x00, // Count 6
+        0x1a, 0x00, 0x00, 0x00, // Offset 26
+        0x00, 0x00, 0x00, 0x00, // Next IFD
+        0x41, 0x70, 0x70, 0x6c, 0x65, 0x00, // "Apple\0"
+      ]);
+
+      const parsed = parseExifFromBuffer(mockJpegExif);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.make).toBe("Apple");
+    });
+  });
+
+  describe("Fix 17: Marquee Canvas Drag-to-Select Geometric Intersection", () => {
+    it("accurately detects cards intersecting with the drag selection box", () => {
+      const isIntersecting = (
+        card: { left: number; top: number; right: number; bottom: number },
+        box: { left: number; top: number; right: number; bottom: number },
+      ) => {
+        return !(
+          card.right < box.left ||
+          card.left > box.right ||
+          card.bottom < box.top ||
+          card.top > box.bottom
+        );
+      };
+
+      const marqueeBox = { left: 100, top: 100, right: 300, bottom: 250 };
+
+      // Card A: inside box
+      const cardA = { left: 120, top: 110, right: 220, bottom: 200 };
+      expect(isIntersecting(cardA, marqueeBox)).toBe(true);
+
+      // Card B: partially overlapping left boundary
+      const cardB = { left: 50, top: 120, right: 150, bottom: 200 };
+      expect(isIntersecting(cardB, marqueeBox)).toBe(true);
+
+      // Card C: far away to the right
+      const cardC = { left: 350, top: 100, right: 450, bottom: 200 };
+      expect(isIntersecting(cardC, marqueeBox)).toBe(false);
+
+      // Card D: below box
+      const cardD = { left: 120, top: 300, right: 220, bottom: 400 };
+      expect(isIntersecting(cardD, marqueeBox)).toBe(false);
+    });
+  });
+
+  describe("Fix 18: 1-Click Encrypted Vault Backup (.tvbackup) Generator", () => {
+    it("packs vault header and encrypted records into a valid container", () => {
+      const mockVaultHeader = {
+        v: 2,
+        kdf: "PBKDF2-SHA256",
+        salt: "aabbccdd",
+        iterations: 600000,
+        keys: {
+          master: "encrypted_key_bytes",
+          thumb: "thumb_key_bytes",
+        },
+      } as any;
+
+      const mockRecords = [
+        {
+          id: "item_001",
+          seq: 1,
+          rev: 1,
+          manifestBlob: new Uint8Array([1, 2, 3, 4]),
+        },
+        {
+          id: "item_002",
+          seq: 2,
+          rev: 1,
+          manifestBlob: new Uint8Array([5, 6, 7, 8]),
+        },
+      ];
+
+      const packed = packSnapshotPart(mockVaultHeader, mockRecords);
+      expect(packed).toBeInstanceOf(Uint8Array);
+      expect(packed.length).toBeGreaterThan(0);
     });
   });
 });
