@@ -183,13 +183,19 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
 
   const folderPathMap = useMemo(() => {
     const map = new Map<string, string>();
-    const getPath = (fId: string | null): string => {
+    const getPath = (
+      fId: string | null,
+      visited = new Set<string>(),
+    ): string => {
       if (!fId) return "My Drive";
       const cached = map.get(fId);
       if (cached) return cached;
+      if (visited.has(fId) || visited.size > 30) return "My Drive";
+      visited.add(fId);
       const f = allItems.find((i) => i.id === fId);
       if (!f) return "My Drive";
-      const p = `${getPath(f.parentId || null)} / ${f.name}`;
+      const parentPath = getPath(f.parentId || null, visited);
+      const p = `${parentPath} / ${f.name}`;
       map.set(fId, p);
       return p;
     };
@@ -338,7 +344,11 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
                       <Icon
                         name="folder"
                         size={18}
-                        className={isCurrent ? "text-accent" : "text-[#5F6368] dark:text-[#9AA0A6]"}
+                        className={
+                          isCurrent
+                            ? "text-accent"
+                            : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        }
                       />
                       <span className="font-medium text-xs">{folder.name}</span>
                     </div>
@@ -509,9 +519,7 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
         </p>
 
         {/* Part A: One small grey note: "This can't be undone." */}
-        <p className="text-xs text-text-secondary/80">
-          This can't be undone.
-        </p>
+        <p className="text-xs text-text-secondary/80">This can't be undone.</p>
 
         {isDeleting && (
           <div className="pt-2 animate-in fade-in duration-150">

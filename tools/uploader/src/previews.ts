@@ -117,7 +117,10 @@ export class PreviewGenerator {
     const generateSampledSummary = () => {
       isSampled = true;
       generator = "ffmpeg-sampled-summary";
-      const tmpDir = path.join(os.tmpdir(), `tv-sample-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      const tmpDir = path.join(
+        os.tmpdir(),
+        `tv-sample-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      );
       fs.mkdirSync(tmpDir, { recursive: true });
 
       try {
@@ -171,16 +174,24 @@ export class PreviewGenerator {
     // Calculate target bitrate for 11 MB target (hard cap 14 MB)
     const targetBits = 11 * 8 * 1024 * 1024;
     const audioBits = 64_000 * durationSec;
-    const calculatedVideoBitrate = Math.floor((targetBits - audioBits) / durationSec);
+    const calculatedVideoBitrate = Math.floor(
+      (targetBits - audioBits) / durationSec,
+    );
 
     if (isLongVideo || calculatedVideoBitrate < 150_000) {
       generateSampledSummary();
     } else {
-      const targetVBitrate = Math.max(150_000, Math.min(800_000, calculatedVideoBitrate));
+      const targetVBitrate = Math.max(
+        150_000,
+        Math.min(800_000, calculatedVideoBitrate),
+      );
       generateContinuous(targetVBitrate);
 
       // Verify file size fits under the 20 MB cap
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size > HARD_CAP_BYTES) {
+      if (
+        fs.existsSync(outPath) &&
+        fs.statSync(outPath).size > HARD_CAP_BYTES
+      ) {
         // Fallback to sampled summary if continuous exceeded 20 MB
         generateSampledSummary();
       }
@@ -191,7 +202,9 @@ export class PreviewGenerator {
     }
 
     if (fs.statSync(outPath).size > HARD_CAP_BYTES) {
-      throw new Error(`Video preview exceeded 14 MB hard cap (${fs.statSync(outPath).size} bytes)`);
+      throw new Error(
+        `Video preview exceeded 14 MB hard cap (${fs.statSync(outPath).size} bytes)`,
+      );
     }
 
     // Query dimensions with ffprobe

@@ -51,6 +51,38 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
     activeItem && (companionItem || isLivePhotoItem(activeItem, allItems)),
   );
 
+  const folderStats = useMemo(() => {
+    if (!activeItem || activeItem.kind !== "folder") return null;
+    let count = 0;
+    let totalBytes = 0;
+    const directChildren = allItems.filter(
+      (i) => (i.parentId ?? null) === activeItem.id && !i.trashed,
+    );
+    const queue = [activeItem.id];
+    const visited = new Set<string>(queue);
+    while (queue.length > 0) {
+      const parentId = queue.shift()!;
+      for (const item of allItems) {
+        if (!item.trashed && (item.parentId ?? null) === parentId) {
+          if (item.kind === "folder") {
+            if (!visited.has(item.id)) {
+              visited.add(item.id);
+              queue.push(item.id);
+            }
+          } else {
+            count++;
+            totalBytes += item.size || 0;
+          }
+        }
+      }
+    }
+    return {
+      directItems: directChildren.length,
+      totalFiles: count,
+      totalBytes,
+    };
+  }, [activeItem, allItems]);
+
   useEffect(() => {
     let active = true;
     let url: string | null = null;
@@ -207,7 +239,23 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                 </span>
               </div>
 
-              {activeItem.kind !== "folder" && (
+              {activeItem.kind === "folder" && folderStats ? (
+                <>
+                  <div className="flex justify-between py-1.5 border-b border-divider/30">
+                    <span className="text-text-secondary">Contains</span>
+                    <span className="font-medium text-text-primary">
+                      {folderStats.directItems}{" "}
+                      {folderStats.directItems === 1 ? "item" : "items"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-divider/30">
+                    <span className="text-text-secondary">Folder size</span>
+                    <span className="font-medium text-text-primary">
+                      {formatBytes(folderStats.totalBytes)}
+                    </span>
+                  </div>
+                </>
+              ) : (
                 <div className="flex justify-between py-1.5 border-b border-divider/30">
                   <span className="text-text-secondary">Size</span>
                   <span className="font-medium text-text-primary">
@@ -394,68 +442,87 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
               )}
 
             {/* GPS Location & Maps Section */}
-            {exifData && typeof exifData.latitude === "number" && typeof exifData.longitude === "number" && (
-              <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-text-primary font-medium text-xs">
-                    <Icon name="location_on" size={14} className="text-rose-500 dark:text-rose-400" />
-                    <span>Location</span>
+            {exifData &&
+              typeof exifData.latitude === "number" &&
+              typeof exifData.longitude === "number" && (
+                <div className="p-3.5 rounded-xl bg-card border border-divider/40 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-text-primary font-medium text-xs">
+                      <Icon
+                        name="location_on"
+                        size={14}
+                        className="text-rose-500 dark:text-rose-400"
+                      />
+                      <span>Location</span>
+                    </div>
+                    {exifData.altitude !== undefined && (
+                      <span className="text-[10px] text-text-secondary font-mono">
+                        {exifData.altitude}m alt
+                      </span>
+                    )}
                   </div>
-                  {exifData.altitude !== undefined && (
-                    <span className="text-[10px] text-text-secondary font-mono">
-                      {exifData.altitude}m alt
+
+                  {/* Embedded OpenStreetMap Preview Tile */}
+                  <div className="relative w-full h-28 rounded-lg overflow-hidden border border-divider/40 bg-surface select-none">
+                    <iframe
+                      title="Location preview"
+                      width="100%"
+                      height="100%"
+                      loading="lazy"
+                      className="border-0 pointer-events-none opacity-90"
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${exifData.longitude - 0.008}%2C${exifData.latitude - 0.005}%2C${exifData.longitude + 0.008}%2C${exifData.latitude + 0.005}&layer=mapnik&marker=${exifData.latitude}%2C${exifData.longitude}`}
+                    />
+                  </div>
+
+                  <div className="text-xs font-mono text-text-primary bg-surface/80 px-2.5 py-1.5 rounded-lg border border-divider/30 flex items-center justify-between">
+                    <span>
+                      {exifData.latitude.toFixed(6)}°,{" "}
+                      {exifData.longitude.toFixed(6)}°
                     </span>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(
+                          `${exifData.latitude!.toFixed(6)}, ${exifData.longitude!.toFixed(6)}`,
+                        );
+                        toast.success("Coordinates copied to clipboard");
+                      }}
+                      className="text-[10px] text-accent hover:underline font-sans cursor-pointer"
+                    >
+                      Copy
+                    </button>
+                  </div>
 
-                {/* Embedded OpenStreetMap Preview Tile */}
-                <div className="relative w-full h-28 rounded-lg overflow-hidden border border-divider/40 bg-surface select-none">
-                  <iframe
-                    title="Location preview"
-                    width="100%"
-                    height="100%"
-                    loading="lazy"
-                    className="border-0 pointer-events-none opacity-90"
-                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${exifData.longitude - 0.008}%2C${exifData.latitude - 0.005}%2C${exifData.longitude + 0.008}%2C${exifData.latitude + 0.005}&layer=mapnik&marker=${exifData.latitude}%2C${exifData.longitude}`}
-                  />
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <a
+                      href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary/80 hover:bg-surface-secondary text-text-primary text-[11px] font-medium border border-divider/40 transition-colors"
+                    >
+                      <span>Google Maps</span>
+                      <Icon
+                        name="open_in_new"
+                        size={12}
+                        className="text-text-secondary"
+                      />
+                    </a>
+                    <a
+                      href={`https://maps.apple.com/?q=${exifData.latitude},${exifData.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary/80 hover:bg-surface-secondary text-text-primary text-[11px] font-medium border border-divider/40 transition-colors"
+                    >
+                      <span>Apple Maps</span>
+                      <Icon
+                        name="open_in_new"
+                        size={12}
+                        className="text-text-secondary"
+                      />
+                    </a>
+                  </div>
                 </div>
-
-                <div className="text-xs font-mono text-text-primary bg-surface/80 px-2.5 py-1.5 rounded-lg border border-divider/30 flex items-center justify-between">
-                  <span>{exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(`${exifData.latitude!.toFixed(6)}, ${exifData.longitude!.toFixed(6)}`);
-                      toast.success("Coordinates copied to clipboard");
-                    }}
-                    className="text-[10px] text-accent hover:underline font-sans cursor-pointer"
-                  >
-                    Copy
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2 pt-0.5">
-                  <a
-                    href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary/80 hover:bg-surface-secondary text-text-primary text-[11px] font-medium border border-divider/40 transition-colors"
-                  >
-                    <span>Google Maps</span>
-                    <Icon name="open_in_new" size={12} className="text-text-secondary" />
-                  </a>
-                  <a
-                    href={`https://maps.apple.com/?q=${exifData.latitude},${exifData.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary/80 hover:bg-surface-secondary text-text-primary text-[11px] font-medium border border-divider/40 transition-colors"
-                  >
-                    <span>Apple Maps</span>
-                    <Icon name="open_in_new" size={12} className="text-text-secondary" />
-                  </a>
-                </div>
-              </div>
-            )}
+              )}
 
             {/* SHA-256 Fingerprint */}
             {activeItem.sha256 && (
@@ -474,10 +541,7 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                     }}
                     className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline cursor-pointer"
                   >
-                    <Icon
-                      name={copiedSha ? "check" : "copy"}
-                      size={12}
-                    />
+                    <Icon name={copiedSha ? "check" : "copy"} size={12} />
                     <span>{copiedSha ? "Copied" : "Copy"}</span>
                   </button>
                 </div>

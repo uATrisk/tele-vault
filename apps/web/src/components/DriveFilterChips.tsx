@@ -13,7 +13,8 @@ export type FilterCategory =
   | "archives"
   | "folders";
 export type FilterModified = "all" | "today" | "7days" | "30days" | "this_year";
-export type FilterRating = "all" | "5" | "4_plus" | "3_plus" | "starred" | "unrated";
+export type FilterRating =
+  "all" | "5" | "4_plus" | "3_plus" | "starred" | "unrated";
 
 interface DriveFilterChipsProps {
   categoryFilter: FilterCategory;
@@ -41,9 +42,10 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
   const [modAnchor, setModAnchor] = useState<{ x: number; y: number } | null>(
     null,
   );
-  const [ratingAnchor, setRatingAnchor] = useState<{ x: number; y: number } | null>(
-    null,
-  );
+  const [ratingAnchor, setRatingAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
 
   const typeLabels: Record<FilterCategory, string> = {
     all: "Type",

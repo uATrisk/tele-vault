@@ -40,7 +40,11 @@ describe("matchItemSearch", () => {
   it("supports is:starred and is:fav directives", () => {
     const starredItem = makeItem({ name: "notes.txt", starred: true });
     const ratedItem = makeItem({ name: "photo.jpg", rating: 4 });
-    const normalItem = makeItem({ name: "budget.xlsx", starred: false, rating: 0 });
+    const normalItem = makeItem({
+      name: "budget.xlsx",
+      starred: false,
+      rating: 0,
+    });
 
     expect(matchItemSearch(starredItem, "is:starred")).toBe(true);
     expect(matchItemSearch(ratedItem, "is:star")).toBe(true);
@@ -111,8 +115,16 @@ describe("matchItemSearch", () => {
     const original = makeItem({ id: "orig1", name: "IMG_0051.DNG" });
 
     // With explicit duplicate IDs map
-    expect(matchItemSearch(dup1, "is:duplicate", { duplicateIds: new Set(["dup1"]) })).toBe(true);
-    expect(matchItemSearch(original, "is:duplicate", { duplicateIds: new Set(["dup1"]) })).toBe(false);
+    expect(
+      matchItemSearch(dup1, "is:duplicate", {
+        duplicateIds: new Set(["dup1"]),
+      }),
+    ).toBe(true);
+    expect(
+      matchItemSearch(original, "is:duplicate", {
+        duplicateIds: new Set(["dup1"]),
+      }),
+    ).toBe(false);
 
     // Heuristic fallback without duplicateIds map
     expect(matchItemSearch(dup1, "is:duplicate")).toBe(true);
@@ -121,8 +133,14 @@ describe("matchItemSearch", () => {
   });
 
   it("supports year and date filters (e.g. year:2026, date:2026-10)", () => {
-    const item2026 = makeItem({ name: "photo1.jpg", takenAt: "2026-10-15T10:00:00.000Z" });
-    const item2025 = makeItem({ name: "photo2.jpg", takenAt: "2025-05-20T10:00:00.000Z" });
+    const item2026 = makeItem({
+      name: "photo1.jpg",
+      takenAt: "2026-10-15T10:00:00.000Z",
+    });
+    const item2025 = makeItem({
+      name: "photo2.jpg",
+      takenAt: "2025-05-20T10:00:00.000Z",
+    });
 
     expect(matchItemSearch(item2026, "year:2026")).toBe(true);
     expect(matchItemSearch(item2025, "year:2026")).toBe(false);

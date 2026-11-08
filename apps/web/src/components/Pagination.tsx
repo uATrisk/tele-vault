@@ -24,7 +24,9 @@ export const Pagination: React.FC<PaginationProps> = ({
 
   const isAll = pageSize >= 10000;
   const startItem = isAll ? 1 : (currentPage - 1) * pageSize + 1;
-  const endItem = isAll ? totalItems : Math.min(currentPage * pageSize, totalItems);
+  const endItem = isAll
+    ? totalItems
+    : Math.min(currentPage * pageSize, totalItems);
 
   // Generate page numbers with ellipses
   const getPageNumbers = () => {
@@ -59,9 +61,11 @@ export const Pagination: React.FC<PaginationProps> = ({
     >
       {/* 1. Item Count Summary */}
       <div className="text-text-secondary font-mono text-[11px] tracking-tight">
-        Showing <span className="font-semibold text-text-primary">{startItem}</span>–
+        Showing{" "}
+        <span className="font-semibold text-text-primary">{startItem}</span>–
         <span className="font-semibold text-text-primary">{endItem}</span> of{" "}
-        <span className="font-semibold text-text-primary">{totalItems}</span> items
+        <span className="font-semibold text-text-primary">{totalItems}</span>{" "}
+        items
       </div>
 
       {/* 2. Page Navigation Buttons (Only if > 1 page) */}
@@ -82,7 +86,10 @@ export const Pagination: React.FC<PaginationProps> = ({
           <div className="hidden sm:flex items-center gap-1">
             {getPageNumbers().map((p, idx) =>
               p === "..." ? (
-                <span key={`dots-${idx}`} className="px-1.5 text-text-secondary/60">
+                <span
+                  key={`dots-${idx}`}
+                  className="px-1.5 text-text-secondary/60"
+                >
                   …
                 </span>
               ) : (

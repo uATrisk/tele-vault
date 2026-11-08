@@ -47,7 +47,16 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
       `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at, file_name)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(pausedUploadId, 0, 1001, "file-1001", twoHoursAgo, 1024 * 1024, twoHoursAgo, "vacation.mp4")
+      .bind(
+        pausedUploadId,
+        0,
+        1001,
+        "file-1001",
+        twoHoursAgo,
+        1024 * 1024,
+        twoHoursAgo,
+        "vacation.mp4",
+      )
       .run();
     mockTelegram.messages.set(1001, { message_id: 1001, text: "chunk0-data" });
 
@@ -70,7 +79,9 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
     expect(keepaliveData.count).toBe(1);
 
     // Verify last_seen_at was updated to ~now
-    const row = await env.DB.prepare("SELECT last_seen_at FROM pending_chunks WHERE upload_id = ?")
+    const row = await env.DB.prepare(
+      "SELECT last_seen_at FROM pending_chunks WHERE upload_id = ?",
+    )
       .bind(pausedUploadId)
       .first<{ last_seen_at: number }>();
     expect(row?.last_seen_at).toBeGreaterThan(now - 5000);
@@ -145,7 +156,12 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
           uploadId: pausedUploadId,
           chunks: [
             { idx: 0, messageId: 1001, fileId: "file-1001", size: 1024 * 1024 },
-            { idx: 1, messageId: upData.messageId, fileId: upData.fileId, size: chunk1Data.length },
+            {
+              idx: 1,
+              messageId: upData.messageId,
+              fileId: upData.fileId,
+              size: chunk1Data.length,
+            },
           ],
         }),
       }),
@@ -156,7 +172,9 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
     expect(commitData.ok).toBe(true);
 
     // Confirm item chunks exist in chunks table
-    const itemChunks = await env.DB.prepare("SELECT COUNT(*) as count FROM chunks WHERE item_id = ?")
+    const itemChunks = await env.DB.prepare(
+      "SELECT COUNT(*) as count FROM chunks WHERE item_id = ?",
+    )
       .bind("item-paused-resumed-ok")
       .first<{ count: number }>();
     expect(itemChunks?.count).toBe(2);
@@ -173,8 +191,22 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
        VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
-        waitingUploadId, 0, 2001, "file-2001", threeHoursAgo, 2048, threeHoursAgo, "big_archive.zip",
-        waitingUploadId, 1, 2002, "file-2002", threeHoursAgo, 2048, threeHoursAgo, "big_archive.zip",
+        waitingUploadId,
+        0,
+        2001,
+        "file-2001",
+        threeHoursAgo,
+        2048,
+        threeHoursAgo,
+        "big_archive.zip",
+        waitingUploadId,
+        1,
+        2002,
+        "file-2002",
+        threeHoursAgo,
+        2048,
+        threeHoursAgo,
+        "big_archive.zip",
       )
       .run();
     mockTelegram.messages.set(2001, { message_id: 2001, text: "chunk0" });
@@ -182,9 +214,12 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
 
     // Client passes waiting upload in exclude list and periodic keepalive
     const scanRes = await worker.fetch(
-      new Request(`http://localhost/api/uploads/orphans?exclude=${waitingUploadId}`, {
-        headers: { Host: "localhost", Cookie: authCookie },
-      }),
+      new Request(
+        `http://localhost/api/uploads/orphans?exclude=${waitingUploadId}`,
+        {
+          headers: { Host: "localhost", Cookie: authCookie },
+        },
+      ),
       env,
     );
     const scanData = (await scanRes.json()) as any;
@@ -205,7 +240,9 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
     // Messages and rows remain 100% intact
     expect(mockTelegram.messages.has(2001)).toBe(true);
     expect(mockTelegram.messages.has(2002)).toBe(true);
-    const remaining = await env.DB.prepare("SELECT COUNT(*) as count FROM pending_chunks WHERE upload_id = ?")
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) as count FROM pending_chunks WHERE upload_id = ?",
+    )
       .bind(waitingUploadId)
       .first<{ count: number }>();
     expect(remaining?.count).toBe(2);
@@ -221,8 +258,22 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
        VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
-        abandonedUploadId, 0, 3001, "file-3001", fortyHoursAgo, 16384, fortyHoursAgo, "abandoned_doc.pdf",
-        abandonedUploadId, 1, 3002, "file-3002", fortyHoursAgo, 16384, fortyHoursAgo, "abandoned_doc.pdf",
+        abandonedUploadId,
+        0,
+        3001,
+        "file-3001",
+        fortyHoursAgo,
+        16384,
+        fortyHoursAgo,
+        "abandoned_doc.pdf",
+        abandonedUploadId,
+        1,
+        3002,
+        "file-3002",
+        fortyHoursAgo,
+        16384,
+        fortyHoursAgo,
+        "abandoned_doc.pdf",
       )
       .run();
     mockTelegram.messages.set(3001, { message_id: 3001, text: "abandoned0" });
@@ -263,7 +314,9 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
     expect(mockTelegram.messages.has(3002)).toBe(false);
 
     // Verified removed from pending_chunks
-    const remaining = await env.DB.prepare("SELECT COUNT(*) as count FROM pending_chunks WHERE upload_id = ?")
+    const remaining = await env.DB.prepare(
+      "SELECT COUNT(*) as count FROM pending_chunks WHERE upload_id = ?",
+    )
       .bind(abandonedUploadId)
       .first<{ count: number }>();
     expect(remaining?.count).toBe(0);
@@ -271,7 +324,10 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
 
   it("4. Committed items and pinned message 255 are NEVER touched", async () => {
     // Pinned snapshot message 255
-    mockTelegram.messages.set(255, { message_id: 255, text: "pinned-snapshot" });
+    mockTelegram.messages.set(255, {
+      message_id: 255,
+      text: "pinned-snapshot",
+    });
 
     // Committed item in chunks table
     const committedItemId = "committed-safe-photo";
@@ -280,7 +336,10 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
     )
       .bind(committedItemId, 0, 4001, "file-4001", 50000)
       .run();
-    mockTelegram.messages.set(4001, { message_id: 4001, text: "committed-photo-data" });
+    mockTelegram.messages.set(4001, {
+      message_id: 4001,
+      text: "committed-photo-data",
+    });
 
     // Even if a stray row with message_id 4001 or 255 were in pending_chunks
     const now = Date.now();
@@ -290,8 +349,22 @@ describe("SAFETY: Protect Paused & Waiting Uploads from Orphan Cleanup (Part A)"
        VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
-        "stray-committed", 0, 4001, "file-4001", oldTime, 50000, oldTime, "photo.jpg",
-        "stray-pinned", 0, 255, "file-255", oldTime, 1024, oldTime, "snapshot",
+        "stray-committed",
+        0,
+        4001,
+        "file-4001",
+        oldTime,
+        50000,
+        oldTime,
+        "photo.jpg",
+        "stray-pinned",
+        0,
+        255,
+        "file-255",
+        oldTime,
+        1024,
+        oldTime,
+        "snapshot",
       )
       .run();
 

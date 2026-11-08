@@ -418,7 +418,8 @@ export async function runUpload(folderArg: string, argv: string[]) {
 export async function runPreviews(argv: string[]) {
   const isMissingOnly = argv.includes("--missing");
   const isDryRun = argv.includes("--dry-run");
-  const isVideosOnly = argv.includes("--videos-only") || argv.includes("--video");
+  const isVideosOnly =
+    argv.includes("--videos-only") || argv.includes("--video");
   let limit: number | null = null;
   const limitIdx = argv.indexOf("--limit");
   if (limitIdx !== -1 && argv[limitIdx + 1]) {
@@ -473,7 +474,9 @@ export async function runPreviews(argv: string[]) {
 
   if (isDryRun) {
     console.log("\n🔍 DRY-RUN MODE (--dry-run specified):");
-    console.log("Analyzing eligible videos and calculating resource requirements...\n");
+    console.log(
+      "Analyzing eligible videos and calculating resource requirements...\n",
+    );
     let totalEstimatedPrevBytes = 0;
     const totalOriginalDownloadBytes = itemsToProcess.reduce(
       (sum, item) => sum + (item.size || 0),
@@ -501,13 +504,23 @@ export async function runPreviews(argv: string[]) {
 
     console.log("\n==================================================");
     console.log(`DRY-RUN SUMMARY:`);
-    console.log(` • Items eligible for preview:   ${eligibleItems.length} (videos only; photos/DNG skipped)`);
+    console.log(
+      ` • Items eligible for preview:   ${eligibleItems.length} (videos only; photos/DNG skipped)`,
+    );
     console.log(` • Items selected for run:       ${itemsToProcess.length}`);
-    console.log(` • True original download size:  ~${formatBytes(totalOriginalDownloadBytes)} (downloaded to transcode)`);
-    console.log(` • Estimated preview upload:     ~${formatBytes(totalEstimatedPrevBytes)}`);
+    console.log(
+      ` • True original download size:  ~${formatBytes(totalOriginalDownloadBytes)} (downloaded to transcode)`,
+    );
+    console.log(
+      ` • Estimated preview upload:     ~${formatBytes(totalEstimatedPrevBytes)}`,
+    );
     console.log(` • Total Telegram messages:      +${itemsToProcess.length}`);
-    console.log(` • Total D1 database writes:     +${itemsToProcess.length * 2}`);
-    console.log(` • Modifications to originals:   0 (originals 100% untouched)`);
+    console.log(
+      ` • Total D1 database writes:     +${itemsToProcess.length * 2}`,
+    );
+    console.log(
+      ` • Modifications to originals:   0 (originals 100% untouched)`,
+    );
     console.log(`✅ Dry-run complete. No changes were made to the vault.`);
     console.log("==================================================");
     return;

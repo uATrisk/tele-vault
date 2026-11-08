@@ -33,6 +33,7 @@ import {
   CryptoSelfTestResult,
 } from "../utils/integrity";
 import { budgetGuard, CloudflarePlan } from "../utils/budgetGuard";
+import { areLivePhotoCompanions } from "../utils/repairThumbnails";
 import { recoveryFileManager } from "../utils/recoveryFile";
 
 interface SettingsModalProps {
@@ -51,11 +52,7 @@ interface SettingsModalProps {
   initialTab?: SettingsTab;
 }
 
-export type SettingsTab =
-  | "general"
-  | "doctor"
-  | "storage"
-  | "passphrase";
+export type SettingsTab = "general" | "doctor" | "storage" | "passphrase";
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
   { id: "general", label: "General", icon: "settings" },
@@ -189,7 +186,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       loadStats();
       setTimeout(() => setSnapshotSuccess(false), 4000);
     } catch {
-      alert("Snapshot creation failed. Please verify Telegram bot admin permissions.");
+      alert(
+        "Snapshot creation failed. Please verify Telegram bot admin permissions.",
+      );
     } finally {
       setSnapshotLoading(false);
     }
@@ -254,10 +253,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         try {
           let plainThumb: Uint8Array | null = null;
           let isReal = false;
-          const isVideo = getFileTypeMeta(item.mime, item.kind, item.name).category === "video";
+          const isVideo =
+            getFileTypeMeta(item.mime, item.kind, item.name).category ===
+            "video";
 
           if (isVideo) {
-            const { areLivePhotoCompanions } = await import("../utils/repairThumbnails");
             const companion = previewable.find(
               (p) =>
                 p.id !== item.id &&
@@ -265,17 +265,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 areLivePhotoCompanions(item.name, p.name),
             );
             if (companion) {
-              const cached = await idb.getCachedThumb(companion.id).catch(() => null);
-              if (cached && cached.byteLength > 0 && companion.thumbHash && companion.thumbHash.length >= 10) {
+              const cached = await idb
+                .getCachedThumb(companion.id)
+                .catch(() => null);
+              if (
+                cached &&
+                cached.byteLength > 0 &&
+                companion.thumbHash &&
+                companion.thumbHash.length >= 10
+              ) {
                 plainThumb = new Uint8Array(cached as any);
                 isReal = true;
               } else if (companion.chunks && companion.chunks.length > 0) {
-                const compKey = await deriveSubkey(masterKey, `file/${companion.id}`);
+                const compKey = await deriveSubkey(
+                  masterKey,
+                  `file/${companion.id}`,
+                );
                 const c0 = await api.downloadChunk(companion.chunks[0].fileId);
-                const p0 = await decryptChunk(compKey, hexToBytes(companion.id), 0, companion.chunks.length, c0);
-                const compFile = new File([p0 as BlobPart], companion.name, { type: companion.mime || "image/jpeg" });
+                const p0 = await decryptChunk(
+                  compKey,
+                  hexToBytes(companion.id),
+                  0,
+                  companion.chunks.length,
+                  c0,
+                );
+                const compFile = new File([p0 as BlobPart], companion.name, {
+                  type: companion.mime || "image/jpeg",
+                });
                 const meta = await processMediaFile(compFile);
-                if (meta.thumbnailBytes && meta.thumbnailBytes.length > 0 && meta.thumbHash) {
+                if (
+                  meta.thumbnailBytes &&
+                  meta.thumbnailBytes.length > 0 &&
+                  meta.thumbHash
+                ) {
                   plainThumb = meta.thumbnailBytes;
                   isReal = true;
                 }
@@ -299,7 +321,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             let lastOffset = 0;
             if (isVideo && item.chunks.length > 1) {
               const lastIdx = item.chunks.length - 1;
-              const cipherLast = await api.downloadChunk(item.chunks[lastIdx].fileId);
+              const cipherLast = await api.downloadChunk(
+                item.chunks[lastIdx].fileId,
+              );
               plainLast = await decryptChunk(
                 fileKey,
                 hexToBytes(item.id),
@@ -311,9 +335,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }
 
             if (isVideo) {
-              const { extractVideoFrameMultiChunk } = await import("../upload/media");
-              const res = await extractVideoFrameMultiChunk(plainBytes, plainLast, lastOffset, item.name);
-              if (res.isRealFrame && res.thumbnailBytes && res.thumbnailBytes.length > 0) {
+              const { extractVideoFrameMultiChunk } =
+                await import("../upload/media");
+              const res = await extractVideoFrameMultiChunk(
+                plainBytes,
+                plainLast,
+                lastOffset,
+                item.name,
+              );
+              if (
+                res.isRealFrame &&
+                res.thumbnailBytes &&
+                res.thumbnailBytes.length > 0
+              ) {
                 plainThumb = res.thumbnailBytes;
                 isReal = true;
               }
@@ -322,7 +356,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type: item.mime,
               });
               const mediaMeta = await processMediaFile(fileObj);
-              if (mediaMeta.thumbnailBytes && mediaMeta.thumbnailBytes.length > 0 && mediaMeta.thumbHash) {
+              if (
+                mediaMeta.thumbnailBytes &&
+                mediaMeta.thumbnailBytes.length > 0 &&
+                mediaMeta.thumbHash
+              ) {
                 plainThumb = mediaMeta.thumbnailBytes;
                 isReal = true;
               }
@@ -337,7 +375,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             );
             await api.uploadThumb(item.id, bytesToHex(cipherThumb));
             await idb.setCachedThumb(item.id, plainThumb);
-            await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
+            await idb
+              .set("verified_real_frame_v3_" + item.id, true)
+              .catch(() => {});
             rebuiltCount++;
           }
         } catch (err) {
@@ -349,7 +389,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         `Successfully rebuilt ${rebuiltCount} of ${missing.length} missing thumbnail(s).`,
       );
     } catch (err: any) {
-      setRebuildResult(`Thumbnail rebuild error: ${err.message || String(err)}`);
+      setRebuildResult(
+        `Thumbnail rebuild error: ${err.message || String(err)}`,
+      );
     } finally {
       setRebuildingThumbs(false);
       setRebuildProgress(null);
@@ -357,14 +399,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   // Integrity verification state & handlers
-  const [integrityMode, setIntegrityMode] = useState<"sample" | "all">("sample");
+  const [integrityMode, setIntegrityMode] = useState<"sample" | "all">(
+    "sample",
+  );
   const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
   const [integrityProgress, setIntegrityProgress] = useState<{
     checked: number;
     total: number;
     currentName: string;
   } | null>(null);
-  const [integrityResult, setIntegrityResult] = useState<IntegrityResult | null>(null);
+  const [integrityResult, setIntegrityResult] =
+    useState<IntegrityResult | null>(null);
   const [integrityCancelController, setIntegrityCancelController] =
     useState<AbortController | null>(null);
 
@@ -414,7 +459,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Cryptographic self-tests state & handler
   const [runningSelfTest, setRunningSelfTest] = useState(false);
-  const [selfTestResult, setSelfTestResult] = useState<CryptoSelfTestResult | null>(null);
+  const [selfTestResult, setSelfTestResult] =
+    useState<CryptoSelfTestResult | null>(null);
 
   const handleRunSelfTest = async () => {
     setRunningSelfTest(true);
@@ -447,7 +493,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   // Orphan cleanup handlers
-  const [over48HoursMessageIds, setOver48HoursMessageIds] = useState<number[]>([]);
+  const [over48HoursMessageIds, setOver48HoursMessageIds] = useState<number[]>(
+    [],
+  );
   const [cleanupProgress, setCleanupProgress] = useState<{
     deleted: number;
     total: number;
@@ -644,7 +692,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Re-check unverified files
   const unverifiedItems = React.useMemo(() => {
     return (allItems || []).filter(
-      (item) => item.kind === "file" && (!item.verifiedAt || item.verifyMethod !== "readback"),
+      (item) =>
+        item.kind === "file" &&
+        (!item.verifiedAt || item.verifyMethod !== "readback"),
     );
   }, [allItems]);
 
@@ -722,11 +772,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             updatedManifest,
           );
 
-          await api.updateItem(
-            item.id,
-            bytesToHex(encManifest),
-            currentRev,
-          );
+          await api.updateItem(item.id, bytesToHex(encManifest), currentRev);
 
           verifiedCount++;
         } catch (err: any) {
@@ -1028,7 +1074,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               data-testid="app-version-badge"
               className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-card border border-divider/40 text-text-secondary font-medium select-all"
             >
-              {typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "v1.0.0"}
+              {typeof __APP_VERSION__ !== "undefined"
+                ? __APP_VERSION__
+                : "v1.0.0"}
             </span>
           </div>
           <IconButton size="sm" aria-label="Close settings" onClick={onClose}>
@@ -1085,14 +1133,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Appearance
                     </h3>
                     <p className="text-xs text-text-secondary mt-0.5">
-                      Choose your preferred theme or match your device system settings.
+                      Choose your preferred theme or match your device system
+                      settings.
                     </p>
                   </div>
                   <div className="inline-flex p-1 bg-card rounded-full border border-divider/40 gap-1">
                     {[
-                      { id: "light" as const, label: "Light", icon: "light_mode" as const },
-                      { id: "dark" as const, label: "Dark", icon: "dark_mode" as const },
-                      { id: "system" as const, label: "Device default", icon: "settings" as const },
+                      {
+                        id: "light" as const,
+                        label: "Light",
+                        icon: "light_mode" as const,
+                      },
+                      {
+                        id: "dark" as const,
+                        label: "Dark",
+                        icon: "dark_mode" as const,
+                      },
+                      {
+                        id: "system" as const,
+                        label: "Device default",
+                        icon: "settings" as const,
+                      },
                     ].map((t) => (
                       <button
                         key={t.id}
@@ -1119,7 +1180,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Auto-Lock & Session
                   </h3>
                   <p className="text-xs text-text-secondary mt-0.5">
-                    Automatically lock the vault after inactivity to clear encryption keys from memory.
+                    Automatically lock the vault after inactivity to clear
+                    encryption keys from memory.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1160,7 +1222,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {clearedDeviceFeedback && (
                   <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 animate-in fade-in">
                     <Icon name="check_circle" size={14} />
-                    Remembered device key cleared. Passphrase will be required next time.
+                    Remembered device key cleared. Passphrase will be required
+                    next time.
                   </p>
                 )}
               </div>
@@ -1173,7 +1236,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       About TeleVault
                     </h3>
                     <p className="text-xs text-text-secondary mt-0.5">
-                      Private, zero-knowledge cloud storage powered by Telegram channel storage.
+                      Private, zero-knowledge cloud storage powered by Telegram
+                      channel storage.
                     </p>
                   </div>
                   <Button
@@ -1189,7 +1253,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="flex flex-wrap gap-2 text-[11px] text-text-secondary">
                   <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
-                    Version {typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "1.0.0"}
+                    Version{" "}
+                    {typeof __APP_VERSION__ !== "undefined"
+                      ? __APP_VERSION__
+                      : "1.0.0"}
                   </span>
                   <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
                     AES-256-GCM Zero-Knowledge
@@ -1225,7 +1292,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           How does encryption work?
                         </h4>
                         <p className="mt-0.5 leading-relaxed">
-                          Files are split into chunks and encrypted on your device with AES-256-GCM before uploading. Telegram only sees encrypted ciphertext chunks.
+                          Files are split into chunks and encrypted on your
+                          device with AES-256-GCM before uploading. Telegram
+                          only sees encrypted ciphertext chunks.
                         </p>
                       </div>
                       <div>
@@ -1233,7 +1302,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           What happens if I forget my passphrase?
                         </h4>
                         <p className="mt-0.5 leading-relaxed">
-                          TeleVault has zero knowledge of your passphrase and cannot recover it. We strongly recommend saving your passphrase in a secure password manager.
+                          TeleVault has zero knowledge of your passphrase and
+                          cannot recover it. We strongly recommend saving your
+                          passphrase in a secure password manager.
                         </p>
                       </div>
                       <div>
@@ -1241,7 +1312,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           What is the Telegram 48-hour limit?
                         </h4>
                         <p className="mt-0.5 leading-relaxed">
-                          Telegram only allows bot deletion of messages sent within the last 48 hours. When you cancel uploads, clean them up within 2 days to reclaim channel space.
+                          Telegram only allows bot deletion of messages sent
+                          within the last 48 hours. When you cancel uploads,
+                          clean them up within 2 days to reclaim channel space.
                         </p>
                       </div>
                       <div>
@@ -1249,7 +1322,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           Lock Vault vs Log Out
                         </h4>
                         <p className="mt-0.5 leading-relaxed">
-                          Locking clears encryption keys from memory while keeping your device authenticated. Logging out destroys this device's session completely.
+                          Locking clears encryption keys from memory while
+                          keeping your device authenticated. Logging out
+                          destroys this device's session completely.
                         </p>
                       </div>
                     </div>
@@ -1272,7 +1347,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Storage Usage
                     </h3>
                     <p className="text-xs text-text-secondary mt-0.5">
-                      Encrypted storage distributed across Telegram channel messages.
+                      Encrypted storage distributed across Telegram channel
+                      messages.
                     </p>
                   </div>
                   <span className="text-sm font-semibold text-text-primary font-mono">
@@ -1323,7 +1399,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">Photos</div>
+                      <div className="text-[11px] text-text-secondary">
+                        Photos
+                      </div>
                       <div className="font-semibold text-text-primary truncate font-mono">
                         {formatBytes(storageBreakdown.photosBytes)}
                       </div>
@@ -1332,7 +1410,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
                     <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">Videos</div>
+                      <div className="text-[11px] text-text-secondary">
+                        Videos
+                      </div>
                       <div className="font-semibold text-text-primary truncate font-mono">
                         {formatBytes(storageBreakdown.videosBytes)}
                       </div>
@@ -1341,7 +1421,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">Other</div>
+                      <div className="text-[11px] text-text-secondary">
+                        Other
+                      </div>
                       <div className="font-semibold text-text-primary truncate font-mono">
                         {formatBytes(storageBreakdown.otherBytes)}
                       </div>
@@ -1350,7 +1432,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">Trash</div>
+                      <div className="text-[11px] text-text-secondary">
+                        Trash
+                      </div>
                       <div className="font-semibold text-text-primary truncate font-mono">
                         {formatBytes(storageBreakdown.trashBytes)}
                       </div>
@@ -1378,7 +1462,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
                     </div>
                     <p className="text-xs text-text-secondary leading-relaxed">
-                      Generate 360p previews in browser to play videos instantly without downloading originals.
+                      Generate 360p previews in browser to play videos instantly
+                      without downloading originals.
                     </p>
                   </div>
 
@@ -1390,7 +1475,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <input
                         type="checkbox"
                         checked={bgPreviewsStatus.isEnabled}
-                        onChange={(e) => handleToggleBackgroundPreviews(e.target.checked)}
+                        onChange={(e) =>
+                          handleToggleBackgroundPreviews(e.target.checked)
+                        }
                         data-testid="bg-previews-switch"
                         className="sr-only peer"
                       />
@@ -1413,19 +1500,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                     <div className="p-2 rounded-lg bg-surface border border-divider/20">
                       <span className="text-text-secondary block">Videos</span>
-                      <span className="font-semibold text-text-primary font-mono">{previewBatchCost.videoCount}</span>
+                      <span className="font-semibold text-text-primary font-mono">
+                        {previewBatchCost.videoCount}
+                      </span>
                     </div>
                     <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">Download</span>
-                      <span className="font-semibold text-text-primary font-mono">{formatBytes(previewBatchCost.totalDownloadBytes)}</span>
+                      <span className="text-text-secondary block">
+                        Download
+                      </span>
+                      <span className="font-semibold text-text-primary font-mono">
+                        {formatBytes(previewBatchCost.totalDownloadBytes)}
+                      </span>
                     </div>
                     <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">Telegram msgs</span>
-                      <span className="font-semibold text-text-primary font-mono">+{previewBatchCost.telegramMessages}</span>
+                      <span className="text-text-secondary block">
+                        Telegram msgs
+                      </span>
+                      <span className="font-semibold text-text-primary font-mono">
+                        +{previewBatchCost.telegramMessages}
+                      </span>
                     </div>
                     <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">D1 writes</span>
-                      <span className="font-semibold text-text-primary font-mono">+{previewBatchCost.d1Writes}</span>
+                      <span className="text-text-secondary block">
+                        D1 writes
+                      </span>
+                      <span className="font-semibold text-text-primary font-mono">
+                        +{previewBatchCost.d1Writes}
+                      </span>
                     </div>
                   </div>
 
@@ -1440,10 +1541,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {bgPreviewsStatus.isPausedByUpload
                             ? "Paused (upload in progress)"
                             : bgPreviewsStatus.isPaused
-                            ? "Paused by user"
-                            : bgPreviewsStatus.currentItemId
-                            ? "Processing next video in background..."
-                            : "Waiting for idle..."}
+                              ? "Paused by user"
+                              : bgPreviewsStatus.currentItemId
+                                ? "Processing next video in background..."
+                                : "Waiting for idle..."}
                         </span>
                       </div>
 
@@ -1453,7 +1554,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           variant="outline"
                           onClick={() => {
                             if (bgPreviewsStatus.isPaused) {
-                              backgroundPreviewManager.resume(allItems || [], masterKey);
+                              backgroundPreviewManager.resume(
+                                allItems || [],
+                                masterKey,
+                              );
                             } else {
                               backgroundPreviewManager.pause();
                             }
@@ -1467,7 +1571,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           variant="outline"
                           onClick={() => {
                             backgroundPreviewManager.cancel();
-                            backgroundPreviewManager.setEnabled(false, allItems || [], masterKey);
+                            backgroundPreviewManager.setEnabled(
+                              false,
+                              allItems || [],
+                              masterKey,
+                            );
                           }}
                           className="text-[11px] h-7 px-2.5 text-danger border-danger/30 hover:bg-danger/10"
                         >
@@ -1483,14 +1591,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="space-y-2 p-3.5 rounded-xl bg-card border border-divider/30 text-xs">
                     <div className="flex items-center justify-between text-[11px] font-medium text-text-primary">
                       <span className="truncate max-w-[260px] sm:max-w-[340px]">
-                        [{batchPreviewProgress.current}/{batchPreviewProgress.total}] {batchPreviewProgress.currentName} — {batchPreviewProgress.stage}
+                        [{batchPreviewProgress.current}/
+                        {batchPreviewProgress.total}]{" "}
+                        {batchPreviewProgress.currentName} —{" "}
+                        {batchPreviewProgress.stage}
                       </span>
-                      <span className="font-mono">{batchPreviewProgress.percent}%</span>
+                      <span className="font-mono">
+                        {batchPreviewProgress.percent}%
+                      </span>
                     </div>
                     <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
                       <div
                         className="bg-accent h-1.5 transition-all duration-200"
-                        style={{ width: `${Math.min(100, Math.max(0, batchPreviewProgress.percent))}%` }}
+                        style={{
+                          width: `${Math.min(100, Math.max(0, batchPreviewProgress.percent))}%`,
+                        }}
                       />
                     </div>
                     <div className="flex items-center justify-end gap-2 pt-1">
@@ -1519,7 +1634,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
                       <span>
-                        Finished: {batchPreviewResult.processed} created, {batchPreviewResult.failed} failed.
+                        Finished: {batchPreviewResult.processed} created,{" "}
+                        {batchPreviewResult.failed} failed.
                       </span>
                     </div>
                   </div>
@@ -1539,7 +1655,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-text-secondary leading-relaxed">
-                      Verifies files byte-by-byte from Telegram against SHA-256 hashes.
+                      Verifies files byte-by-byte from Telegram against SHA-256
+                      hashes.
                     </p>
                   </div>
                   <Button
@@ -1552,8 +1669,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {rechecking
                       ? "Re-checking..."
                       : unverifiedItems.length > 0
-                      ? `Re-check unverified (${unverifiedItems.length})`
-                      : "All verified"}
+                        ? `Re-check unverified (${unverifiedItems.length})`
+                        : "All verified"}
                   </Button>
                 </div>
 
@@ -1561,7 +1678,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {unverifiedItems.length === 0 && !recheckResult ? (
                     <div className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
-                      <span>All vault files are confirmed with read-back verification.</span>
+                      <span>
+                        All vault files are confirmed with read-back
+                        verification.
+                      </span>
                     </div>
                   ) : (
                     <div className="text-text-secondary text-xs">
@@ -1576,10 +1696,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="space-y-1.5 p-3 rounded-xl bg-card border border-divider/30 text-xs">
                     <div className="flex justify-between text-[11px] font-medium text-text-primary">
                       <span className="truncate max-w-[280px]">
-                        Re-checking {recheckProgress.current} of {recheckProgress.total}: {recheckProgress.currentName}
+                        Re-checking {recheckProgress.current} of{" "}
+                        {recheckProgress.total}: {recheckProgress.currentName}
                       </span>
                       <span className="font-mono">
-                        {Math.round((recheckProgress.current / Math.max(1, recheckProgress.total)) * 100)}%
+                        {Math.round(
+                          (recheckProgress.current /
+                            Math.max(1, recheckProgress.total)) *
+                            100,
+                        )}
+                        %
                       </span>
                     </div>
                     <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
@@ -1589,7 +1715,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           width: `${Math.min(
                             100,
                             Math.round(
-                              (recheckProgress.current / Math.max(1, recheckProgress.total)) * 100,
+                              (recheckProgress.current /
+                                Math.max(1, recheckProgress.total)) *
+                                100,
                             ),
                           )}%`,
                         }}
@@ -1603,7 +1731,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
                       <span>
-                        Complete: {recheckResult.verified} verified, {recheckResult.failed} failed.
+                        Complete: {recheckResult.verified} verified,{" "}
+                        {recheckResult.failed} failed.
                       </span>
                     </div>
                   </div>
@@ -1620,7 +1749,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </h3>
                       {totalDuplicatesCount > 0 ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-medium border border-amber-500/20">
-                          {totalDuplicatesCount} duplicate{totalDuplicatesCount === 1 ? "" : "s"}
+                          {totalDuplicatesCount} duplicate
+                          {totalDuplicatesCount === 1 ? "" : "s"}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
@@ -1629,7 +1759,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
                     </div>
                     <p className="text-xs text-text-secondary leading-relaxed">
-                      Matches SHA-256 checksums to safely move redundant copies to Trash.
+                      Matches SHA-256 checksums to safely move redundant copies
+                      to Trash.
                     </p>
                   </div>
                   {totalDuplicatesCount > 0 && (
@@ -1692,7 +1823,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </div>
                             </div>
                             <span className="text-[10px] text-text-secondary whitespace-nowrap">
-                              {new Date(g.original.uploadedAt).toLocaleDateString()}
+                              {new Date(
+                                g.original.uploadedAt,
+                              ).toLocaleDateString()}
                             </span>
                           </div>
 
@@ -1731,13 +1864,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Unfinished Uploads
                     </h3>
                     <p className="text-xs text-text-secondary leading-relaxed">
-                      Interrupted pieces are automatically cleaned from Telegram within 48 hours.
+                      Interrupted pieces are automatically cleaned from Telegram
+                      within 48 hours.
                     </p>
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={orphanLoading || cleaningOrphans || (removableCount === 0 && over48HoursCount === 0)}
+                    disabled={
+                      orphanLoading ||
+                      cleaningOrphans ||
+                      (removableCount === 0 && over48HoursCount === 0)
+                    }
                     onClick={() => setCleanConfirmOpen(true)}
                     className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium"
                   >
@@ -1747,7 +1885,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="text-xs text-text-secondary pt-0.5 space-y-2">
                   {orphanLoading && !orphanScanned ? (
-                    <span className="text-text-secondary/60">Scanning unfinished uploads...</span>
+                    <span className="text-text-secondary/60">
+                      Scanning unfinished uploads...
+                    </span>
                   ) : removableCount === 0 && over48HoursCount === 0 ? (
                     <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
@@ -1757,7 +1897,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="space-y-2">
                       {removableCount > 0 && (
                         <div className="text-text-primary font-medium">
-                          {formatBytes(removableBytes)} of unfinished uploads ({removableCount} piece{removableCount === 1 ? "" : "s"})
+                          {formatBytes(removableBytes)} of unfinished uploads (
+                          {removableCount} piece
+                          {removableCount === 1 ? "" : "s"})
                         </div>
                       )}
 
@@ -1766,7 +1908,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="flex justify-between text-[11px] font-medium text-text-primary">
                             <span>Deleting pieces from Telegram...</span>
                             <span className="font-mono">
-                              {cleanupProgress.deleted} / {cleanupProgress.total}
+                              {cleanupProgress.deleted} /{" "}
+                              {cleanupProgress.total}
                             </span>
                           </div>
                           <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
@@ -1776,7 +1919,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 width: `${Math.min(
                                   100,
                                   Math.round(
-                                    (cleanupProgress.deleted / Math.max(1, cleanupProgress.total)) * 100,
+                                    (cleanupProgress.deleted /
+                                      Math.max(1, cleanupProgress.total)) *
+                                      100,
                                   ),
                                 )}%`,
                               }}
@@ -1790,11 +1935,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
                             <Icon name="warning" size={15} />
                             <span>
-                              {over48HoursCount} piece{over48HoursCount === 1 ? "" : "s"} ({formatBytes(over48HoursBytes)}) older than 48 hours.
+                              {over48HoursCount} piece
+                              {over48HoursCount === 1 ? "" : "s"} (
+                              {formatBytes(over48HoursBytes)}) older than 48
+                              hours.
                             </span>
                           </div>
                           <p className="text-[11px] text-text-secondary leading-relaxed">
-                            Telegram prevents bots from deleting messages older than 48 hours. You can copy the message IDs below to delete manually, or prune records from the database.
+                            Telegram prevents bots from deleting messages older
+                            than 48 hours. You can copy the message IDs below to
+                            delete manually, or prune records from the database.
                           </p>
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             {over48HoursMessageIds.length > 0 && (
@@ -1802,7 +1952,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 size="sm"
                                 variant="outline"
                                 onClick={() => {
-                                  navigator.clipboard.writeText(over48HoursMessageIds.join(", "));
+                                  navigator.clipboard.writeText(
+                                    over48HoursMessageIds.join(", "),
+                                  );
                                   toast.success("Copied Telegram message IDs");
                                 }}
                                 className="text-[11px] h-7 px-2.5 font-medium cursor-pointer"
@@ -1830,7 +1982,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
                       <span>
-                        Removed {cleanResult.deletedCount} piece(s) ({formatBytes(cleanResult.deletedBytes)}) from Telegram.
+                        Removed {cleanResult.deletedCount} piece(s) (
+                        {formatBytes(cleanResult.deletedBytes)}) from Telegram.
                       </span>
                     </div>
                   </div>
@@ -1863,7 +2016,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div className="space-y-2 text-sm">
                   <p className="text-text-primary leading-relaxed">
-                    {removableCount} unfinished pieces ({formatBytes(removableBytes)}) will be deleted from your Telegram storage.
+                    {removableCount} unfinished pieces (
+                    {formatBytes(removableBytes)}) will be deleted from your
+                    Telegram storage.
                   </p>
                 </div>
               </Dialog>
@@ -1893,7 +2048,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div className="space-y-2 text-sm">
                   <p className="text-text-primary leading-relaxed">
-                    Remove {over48HoursCount} stale record{over48HoursCount === 1 ? "" : "s"} from the database? Telegram bot cannot delete messages after 48 hours.
+                    Remove {over48HoursCount} stale record
+                    {over48HoursCount === 1 ? "" : "s"} from the database?
+                    Telegram bot cannot delete messages after 48 hours.
                   </p>
                 </div>
               </Dialog>
@@ -1910,7 +2067,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Change Master Passphrase
                 </h3>
                 <p className="text-xs text-text-secondary mt-0.5">
-                  Update the passphrase used to unlock and decrypt your vault header.
+                  Update the passphrase used to unlock and decrypt your vault
+                  header.
                 </p>
               </div>
 
@@ -1927,7 +2085,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
-              <form onSubmit={handleChangePassphrase} className="space-y-4 max-w-md">
+              <form
+                onSubmit={handleChangePassphrase}
+                className="space-y-4 max-w-md"
+              >
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-text-secondary">
                     Current Passphrase
@@ -1957,7 +2118,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => setShowPassphrase(!showPassphrase)}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-text-primary focus:outline-none cursor-pointer"
-                      aria-label={showPassphrase ? "Hide passphrase" : "Show passphrase"}
+                      aria-label={
+                        showPassphrase ? "Hide passphrase" : "Show passphrase"
+                      }
                     >
                       <Icon
                         name={showPassphrase ? "visibility_off" : "visibility"}
@@ -1986,13 +2149,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     variant="primary"
                     size="sm"
                     disabled={
-                      passphraseLoading ||
-                      !currentPassphrase ||
-                      !newPassphrase
+                      passphraseLoading || !currentPassphrase || !newPassphrase
                     }
                     icon={
                       passphraseLoading ? (
-                        <Icon name="refresh" size={14} className="animate-spin" />
+                        <Icon
+                          name="refresh"
+                          size={14}
+                          className="animate-spin"
+                        />
                       ) : undefined
                     }
                     className="h-10 px-5 text-xs font-medium cursor-pointer"
@@ -2007,7 +2172,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Zero-Knowledge Security Architecture
                 </h4>
                 <p className="text-xs text-text-secondary leading-relaxed max-w-lg">
-                  TeleVault derives encryption keys using PBKDF2 with 600,000 rounds of SHA-256 and HKDF-SHA256. Passphrases never leave your local device and cannot be reset if lost.
+                  TeleVault derives encryption keys using PBKDF2 with 600,000
+                  rounds of SHA-256 and HKDF-SHA256. Passphrases never leave
+                  your local device and cannot be reset if lost.
                 </p>
               </div>
 
@@ -2018,7 +2185,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Encrypted Vault Backup (.tvbackup)
                   </h4>
                   <p className="text-xs text-text-secondary leading-relaxed max-w-lg mt-0.5">
-                    Export an offline AES-256-GCM encrypted snapshot containing your complete vault folder tree, file manifests, and Telegram chunk mappings.
+                    Export an offline AES-256-GCM encrypted snapshot containing
+                    your complete vault folder tree, file manifests, and
+                    Telegram chunk mappings.
                   </p>
                 </div>
                 <div className="flex items-center gap-3 pt-1">
@@ -2029,18 +2198,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     disabled={downloadingTvBackup}
                     icon={
                       downloadingTvBackup ? (
-                        <Icon name="refresh" size={14} className="animate-spin" />
+                        <Icon
+                          name="refresh"
+                          size={14}
+                          className="animate-spin"
+                        />
                       ) : (
                         <Icon name="download" size={14} />
                       )
                     }
                     className="h-9 px-4 text-xs font-medium cursor-pointer"
                   >
-                    {downloadingTvBackup ? "Generating Backup..." : "Download .tvbackup file"}
+                    {downloadingTvBackup
+                      ? "Generating Backup..."
+                      : "Download .tvbackup file"}
                   </Button>
                   {recoveryFileManager.getLastDownloadTime() && (
                     <span className="text-[11px] text-text-secondary">
-                      Last exported: {new Date(recoveryFileManager.getLastDownloadTime()!).toLocaleDateString()}
+                      Last exported:{" "}
+                      {new Date(
+                        recoveryFileManager.getLastDownloadTime()!,
+                      ).toLocaleDateString()}
                     </span>
                   )}
                 </div>
@@ -2061,7 +2239,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Telegram Bot & Storage Health
                     </h3>
                     <p className="text-xs text-text-secondary mt-0.5">
-                      Verify bot token, channel administrator rights, and file upload limits.
+                      Verify bot token, channel administrator rights, and file
+                      upload limits.
                     </p>
                   </div>
                   <Button
@@ -2094,9 +2273,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <Icon
-                              name={isPass ? "check_circle" : isWarn ? "warning" : "cancel"}
+                              name={
+                                isPass
+                                  ? "check_circle"
+                                  : isWarn
+                                    ? "warning"
+                                    : "cancel"
+                              }
                               size={16}
-                              className={isPass ? "text-emerald-500 shrink-0" : isWarn ? "text-amber-500 shrink-0" : "text-danger shrink-0"}
+                              className={
+                                isPass
+                                  ? "text-emerald-500 shrink-0"
+                                  : isWarn
+                                    ? "text-amber-500 shrink-0"
+                                    : "text-danger shrink-0"
+                              }
                             />
                             <span className="font-medium text-text-primary capitalize truncate">
                               {chk.name.replace(/_/g, " ")}
@@ -2176,12 +2367,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     disabled={rebuildingThumbs}
                     icon={
                       rebuildingThumbs ? (
-                        <Icon name="refresh" size={14} className="animate-spin" />
+                        <Icon
+                          name="refresh"
+                          size={14}
+                          className="animate-spin"
+                        />
                       ) : undefined
                     }
                     className="h-9 px-4 text-xs font-medium cursor-pointer"
                   >
-                    {rebuildingThumbs ? "Rebuilding..." : "Rebuild missing thumbnails"}
+                    {rebuildingThumbs
+                      ? "Rebuilding..."
+                      : "Rebuild missing thumbnails"}
                   </Button>
                 </div>
                 {rebuildProgress && (
@@ -2201,7 +2398,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Snapshots & Offline Recovery
                   </h3>
                   <p className="text-xs text-text-secondary mt-0.5">
-                    Save an encrypted cloud snapshot to Telegram or export a .tvbackup file.
+                    Save an encrypted cloud snapshot to Telegram or export a
+                    .tvbackup file.
                   </p>
                 </div>
 
@@ -2213,7 +2411,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     disabled={snapshotLoading}
                     icon={
                       snapshotLoading ? (
-                        <Icon name="refresh" size={14} className="animate-spin" />
+                        <Icon
+                          name="refresh"
+                          size={14}
+                          className="animate-spin"
+                        />
                       ) : undefined
                     }
                     className="h-9 px-4 text-xs font-medium cursor-pointer"
@@ -2228,7 +2430,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     icon={<Icon name="download" size={14} />}
                     className="h-9 px-4 text-xs font-medium cursor-pointer"
                   >
-                    {downloadingTvBackup ? "Generating..." : "Download .tvbackup file"}
+                    {downloadingTvBackup
+                      ? "Generating..."
+                      : "Download .tvbackup file"}
                   </Button>
                 </div>
                 {snapshotSuccess && (
@@ -2246,7 +2450,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Cryptographic Self-Tests & Integrity
                   </h3>
                   <p className="text-xs text-text-secondary mt-0.5">
-                    Verify WebCrypto RFC 5869 HKDF-SHA256, NIST SP 800-38D AES-GCM, and CSPRNG.
+                    Verify WebCrypto RFC 5869 HKDF-SHA256, NIST SP 800-38D
+                    AES-GCM, and CSPRNG.
                   </p>
                 </div>
 
@@ -2258,7 +2463,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     disabled={verifyingIntegrity}
                     className="h-9 px-4 text-xs font-medium cursor-pointer"
                   >
-                    {verifyingIntegrity ? "Verifying..." : "Verify library integrity"}
+                    {verifyingIntegrity
+                      ? "Verifying..."
+                      : "Verify library integrity"}
                   </Button>
                   <Button
                     variant="outline"
@@ -2275,11 +2482,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="p-3 rounded-xl bg-card border border-divider/30 text-xs">
                     {selfTestResult.passed ? (
                       <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                        ✓ All {selfTestResult.testsRun} RFC 5869 & NIST crypto tests passed!
+                        ✓ All {selfTestResult.testsRun} RFC 5869 & NIST crypto
+                        tests passed!
                       </span>
                     ) : (
                       <span className="text-danger font-medium">
-                        ✕ Crypto test failure: {selfTestResult.details.join(", ")}
+                        ✕ Crypto test failure:{" "}
+                        {selfTestResult.details.join(", ")}
                       </span>
                     )}
                   </div>

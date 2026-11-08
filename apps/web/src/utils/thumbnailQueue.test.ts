@@ -3,10 +3,12 @@ import { thumbnailQueue } from "./thumbnailQueue";
 
 // Mock crypto module for thumbnailQueue
 vi.mock("@televault/crypto", () => ({
-  decryptThumbnail: vi.fn(async (_key: CryptoKey, _idBytes: Uint8Array, cipher: Uint8Array) => {
-    // Return mock jpeg or webp
-    return new Uint8Array([0xff, 0xd8, ...Array.from(cipher)]);
-  }),
+  decryptThumbnail: vi.fn(
+    async (_key: CryptoKey, _idBytes: Uint8Array, cipher: Uint8Array) => {
+      // Return mock jpeg or webp
+      return new Uint8Array([0xff, 0xd8, ...Array.from(cipher)]);
+    },
+  ),
   hexToBytes: (hex: string) => new Uint8Array(hex.length / 2),
 }));
 
@@ -17,7 +19,9 @@ describe("ThumbnailQueue", () => {
     thumbnailQueue.clear();
     thumbnailQueue.setMaxCacheSize(500);
     mockKey = {} as CryptoKey;
-    globalThis.URL.createObjectURL = vi.fn((_blob: Blob) => `blob:mock-${Math.random()}`);
+    globalThis.URL.createObjectURL = vi.fn(
+      (_blob: Blob) => `blob:mock-${Math.random()}`,
+    );
     globalThis.URL.revokeObjectURL = vi.fn();
   });
 
@@ -103,7 +107,12 @@ describe("ThumbnailQueue", () => {
 
   it("cancels pending requests cleanly", () => {
     const listener = vi.fn();
-    const cancel = thumbnailQueue.request("f-cancel", () => new Promise(() => {}), mockKey, listener);
+    const cancel = thumbnailQueue.request(
+      "f-cancel",
+      () => new Promise(() => {}),
+      mockKey,
+      listener,
+    );
     cancel();
     // After cancel, should not retain listeners
     expect(listener).not.toHaveBeenCalled();

@@ -279,13 +279,19 @@ describe("folderTree utilities", () => {
 
     it("2. computeDeleteTargetStats calculates exact file count, folder count, and byte size", () => {
       const targetFolder = complexTree.find((i) => i.id === "folder_photos")!;
-      const stats = computeDeleteTargetStats([targetFolder], complexTree, false);
+      const stats = computeDeleteTargetStats(
+        [targetFolder],
+        complexTree,
+        false,
+      );
 
       expect(stats.isSingleFolder).toBe(true);
       expect(stats.targetName).toBe("photos");
       expect(stats.fileCount).toBe(5); // 3 root files + 2 subfolder files (excluding restored file)
       expect(stats.folderCount).toBe(2); // folder_photos + subfolder_vacation
-      expect(stats.totalBytes).toBe(1048576 + 2097152 + 1048576 + 524288 + 524288); // 5 MB
+      expect(stats.totalBytes).toBe(
+        1048576 + 2097152 + 1048576 + 524288 + 524288,
+      ); // 5 MB
 
       // Confirmation message contains folder name, file count, and formatted size
       expect(stats.confirmationMessage).toBe(

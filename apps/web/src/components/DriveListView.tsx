@@ -3,7 +3,11 @@ import { ItemManifest } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { Checkbox } from "./ui/Checkbox";
 import { getFileTypeMeta } from "../utils/fileType";
-import { formatBytes, formatDriveDate, formatRecordedAndUploadedDates } from "../utils/folderTree";
+import {
+  formatBytes,
+  formatDriveDate,
+  formatRecordedAndUploadedDates,
+} from "../utils/folderTree";
 import { isLivePhotoItem } from "../utils/repairThumbnails";
 import { UploadQueueItem } from "../upload/uploader";
 import { StarRatingButton } from "./StarRatingButton";
@@ -75,7 +79,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
         <Icon
           name="chevron_down"
           size={14}
-          className={`inline-block transition-transform duration-150 ${sortOrder === "desc" ? "rotate-180" : ""}`}
+          className={`inline-block transition-transform duration-150 ${sortOrder === "asc" ? "rotate-180" : ""}`}
         />
       </span>
     );
@@ -327,15 +331,14 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                         LIVE
                       </span>
                     )}
-                    {(item.starred || item.favorite || (item.rating && item.rating > 0)) && (
+                    {(item.starred ||
+                      item.favorite ||
+                      (item.rating && item.rating > 0)) && (
                       <span
                         title={item.rating ? `${item.rating} Stars` : "Starred"}
                         className="inline-flex items-center gap-0.5 text-amber-500 shrink-0"
                       >
-                        <Icon
-                          name="star_filled"
-                          size={14}
-                        />
+                        <Icon name="star_filled" size={14} />
                         {item.rating && item.rating > 0 && (
                           <span className="text-[10px] font-bold font-mono text-amber-600 dark:text-amber-400">
                             {item.rating}
@@ -353,7 +356,9 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                       ? `Trashed ${formatDriveDate(item.trashedAt)}`
                       : "In Trash"
                     : formatRecordedAndUploadedDates(item) ||
-                      (item.uploadedAt ? formatDriveDate(item.uploadedAt) : "—")}
+                      (item.uploadedAt
+                        ? formatDriveDate(item.uploadedAt)
+                        : "—")}
                 </td>
 
                 {/* File size column */}

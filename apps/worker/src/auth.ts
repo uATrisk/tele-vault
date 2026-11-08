@@ -223,7 +223,14 @@ export async function checkDailyBudgetLimit(
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10);
   const nextReset = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0),
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1,
+      0,
+      0,
+      0,
+    ),
   );
   const retryAfterSec = Math.max(
     1,
@@ -333,7 +340,12 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
   }
 
   // Allow public health, version, login, and budget diagnostics routes after Origin check
-  if (path === "/api/health" || path === "/api/version" || path === "/api/auth/login" || path === "/api/budget") {
+  if (
+    path === "/api/health" ||
+    path === "/api/version" ||
+    path === "/api/auth/login" ||
+    path === "/api/budget"
+  ) {
     return next();
   }
 
@@ -370,9 +382,15 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
   }
 
   // 4. Global Cloudflare Free Tier Daily Budget Guard (100k requests/day, 85k writes/day)
-  const isStateChanging = ["POST", "PUT", "DELETE", "PATCH"].includes(c.req.method);
+  const isStateChanging = ["POST", "PUT", "DELETE", "PATCH"].includes(
+    c.req.method,
+  );
   const isDev = c.env.ENVIRONMENT === "dev";
-  const budgetCheck = await checkDailyBudgetLimit(c.env.DB, isStateChanging, isDev);
+  const budgetCheck = await checkDailyBudgetLimit(
+    c.env.DB,
+    isStateChanging,
+    isDev,
+  );
   if (!budgetCheck.allowed) {
     c.header("Retry-After", String(budgetCheck.retryAfter || 60));
     return c.json(

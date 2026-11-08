@@ -70,7 +70,11 @@ describe("Part B: Upload View Isolation & Route Filtering Regression Tests", () 
   const mockRootDocUpload: UploadQueueItem = {
     id: "up-doc-1",
     name: "financials.pdf",
-    file: { name: "financials.pdf", size: 1024, type: "application/pdf" } as File,
+    file: {
+      name: "financials.pdf",
+      size: 1024,
+      type: "application/pdf",
+    } as File,
     status: "uploading",
     progress: 35,
     bytesUploaded: 350,
@@ -150,7 +154,11 @@ describe("Part B: Upload View Isolation & Route Filtering Regression Tests", () 
     expect(inTrash).toHaveLength(0);
 
     // In different subfolder
-    const inOtherFolder = filterActiveFolderUploads(queue, "drive", "folder-work");
+    const inOtherFolder = filterActiveFolderUploads(
+      queue,
+      "drive",
+      "folder-work",
+    );
     expect(inOtherFolder).toHaveLength(0);
   });
 
@@ -176,7 +184,8 @@ describe("Part B: Upload View Isolation & Route Filtering Regression Tests", () 
       name: "financials.pdf",
       mime: "application/pdf",
       size: 1024,
-      sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      sha256:
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       chunkSize: 16777216,
       chunks: [{ messageId: 101, fileId: "f101", size: 1024 }],
       takenAt: null,
@@ -216,6 +225,8 @@ describe("Part B: Upload View Isolation & Route Filtering Regression Tests", () 
     expect(filterCommittedItems(items, "photos", null)).toHaveLength(0);
 
     // Does NOT appear in another subfolder
-    expect(filterCommittedItems(items, "drive", "folder-vacation")).toHaveLength(0);
+    expect(
+      filterCommittedItems(items, "drive", "folder-vacation"),
+    ).toHaveLength(0);
   });
 });

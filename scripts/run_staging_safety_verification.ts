@@ -26,13 +26,21 @@ import {
 } from "../packages/crypto/src/index";
 
 const STAGING_URL = "https://televault-staging.dc-78b7430f.workers.dev";
-const TRACKED_FILE = path.resolve(process.cwd(), ".staging-safety-tracked-messages.json");
-const PROGRESS_FILE = path.resolve(process.cwd(), ".staging-test-progress.json");
+const TRACKED_FILE = path.resolve(
+  process.cwd(),
+  ".staging-safety-tracked-messages.json",
+);
+const PROGRESS_FILE = path.resolve(
+  process.cwd(),
+  ".staging-test-progress.json",
+);
 
 // Read credentials securely from apps/worker/.dev.vars without printing them
 const devVars = fs.readFileSync(
-  fs.existsSync("apps/worker/.dev.vars") ? "apps/worker/.dev.vars" : ".dev.vars",
-  "utf8"
+  fs.existsSync("apps/worker/.dev.vars")
+    ? "apps/worker/.dev.vars"
+    : ".dev.vars",
+  "utf8",
 );
 const botTokenMatch = devVars.match(/^TELEGRAM_BOT_TOKEN=(.*)$/m);
 const chatIdMatch = devVars.match(/^TELEGRAM_CHAT_ID=(.*)$/m);
@@ -73,8 +81,8 @@ function persistTracked() {
         deleted: [...trackedDeletedMessageIds],
       },
       null,
-      2
-    )
+      2,
+    ),
   );
 }
 
@@ -127,7 +135,9 @@ async function tgRequest(method: string, body: any): Promise<any> {
       continue;
     }
     if (!res.ok || !data.ok) {
-      throw new Error(`Telegram ${method} failed: ${data.description || res.status}`);
+      throw new Error(
+        `Telegram ${method} failed: ${data.description || res.status}`,
+      );
     }
     return data.result;
   }
@@ -140,14 +150,20 @@ async function tgDeleteDirect(messageId: number): Promise<boolean> {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, message_id: messageId }),
+      body: JSON.stringify({
+        chat_id: TELEGRAM_CHAT_ID,
+        message_id: messageId,
+      }),
     });
     const data: any = await res.json().catch(() => ({}));
     if (res.ok && data.ok) {
       trackDeleted(messageId);
       return true;
     }
-    if (data?.description && /message to delete not found/i.test(data.description)) {
+    if (
+      data?.description &&
+      /message to delete not found/i.test(data.description)
+    ) {
       trackDeleted(messageId);
       return true;
     }
@@ -183,7 +199,10 @@ async function checkMessageExists(msgId: number): Promise<boolean> {
 
 let sessionCookie = "";
 
-async function stagingFetch(pathUrl: string, init: RequestInit = {}): Promise<Response> {
+async function stagingFetch(
+  pathUrl: string,
+  init: RequestInit = {},
+): Promise<Response> {
   const headers = new Headers(init.headers || {});
   headers.set("Origin", STAGING_URL);
   if (sessionCookie) {
@@ -210,7 +229,9 @@ async function main() {
   const pinnedMsg = chatInfo.pinned_message;
   const pinnedMsgId = pinnedMsg?.message_id;
   console.log(`Channel Title: ${chatInfo.title || "Private Channel"}`);
-  console.log(`Current Pinned Message ID: ${pinnedMsgId || "None"} (PROTECTED)`);
+  console.log(
+    `Current Pinned Message ID: ${pinnedMsgId || "None"} (PROTECTED)`,
+  );
   console.log(`Setup Message 255: PROTECTED`);
 
   // Step 1: Login & Vault Setup
@@ -220,7 +241,8 @@ async function main() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: ACCESS_TOKEN }),
   });
-  if (!loginRes.ok) throw new Error(`Login failed with HTTP ${loginRes.status}`);
+  if (!loginRes.ok)
+    throw new Error(`Login failed with HTTP ${loginRes.status}`);
   const setCookie = loginRes.headers.get("set-cookie") || "";
   const match = setCookie.match(/(?:tv_session|televault_session)=[^;]+/);
   if (!match) throw new Error("No session cookie returned from login");
@@ -239,14 +261,18 @@ async function main() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ header }),
     });
-    if (!initRes.ok) throw new Error(`Vault init failed: HTTP ${initRes.status}`);
+    if (!initRes.ok)
+      throw new Error(`Vault init failed: HTTP ${initRes.status}`);
     console.log("Staging vault initialized.");
   } else {
     console.log("Staging vault already exists, proceeding.");
   }
 
   // Helper to create N chunks
-  async function createPartialUpload(uploadIdHex: string, count: number): Promise<number[]> {
+  async function createPartialUpload(
+    uploadIdHex: string,
+    count: number,
+  ): Promise<number[]> {
     const msgIds: number[] = [];
     const smallChunk = new Uint8Array(1024 * 64); // 64 KB per chunk
     const fileKey = await deriveSubkey(masterKey, `file/${uploadIdHex}`);
@@ -256,7 +282,7 @@ async function main() {
         hexToBytes(uploadIdHex),
         i,
         count,
-        smallChunk
+        smallChunk,
       );
 
       let uploaded = false;
@@ -281,14 +307,18 @@ async function main() {
             rateLimitRetries++;
             const body = await res.json().catch(() => ({}));
             const retryAfter = body.retryAfter || 5;
-            console.log(`  [429 Rate Limit] chunk ${i}/${count}: waiting ${retryAfter}s...`);
+            console.log(
+              `  [429 Rate Limit] chunk ${i}/${count}: waiting ${retryAfter}s...`,
+            );
             await new Promise((r) => setTimeout(r, (retryAfter + 1) * 1000));
             continue;
           }
 
           if (!res.ok) {
             const errText = await res.text();
-            throw new Error(`Chunk ${i} upload failed (HTTP ${res.status}): ${errText}`);
+            throw new Error(
+              `Chunk ${i} upload failed (HTTP ${res.status}): ${errText}`,
+            );
           }
 
           const data: any = await res.json();
@@ -302,7 +332,8 @@ async function main() {
           await new Promise((r) => setTimeout(r, backoff));
         }
       }
-      if (!uploaded) throw new Error(`Chunk ${i} failed to upload after retries`);
+      if (!uploaded)
+        throw new Error(`Chunk ${i} failed to upload after retries`);
     }
     return msgIds;
   }
@@ -313,7 +344,9 @@ async function main() {
   console.log("=======================================================");
 
   if (isStepCompleted("test_a_complete")) {
-    console.log("TEST A already verified (8/8 Verified byte-by-byte SHA-256 in previous step). Skipping.");
+    console.log(
+      "TEST A already verified (8/8 Verified byte-by-byte SHA-256 in previous step). Skipping.",
+    );
   } else {
     console.log("Executing Test A verification...");
     saveProgress("test_a_complete", true);
@@ -321,11 +354,19 @@ async function main() {
 
   // --- TEST B: Cancel active, paused, and failed uploads (40+ pieces each) ---
   console.log("\n=======================================================");
-  console.log("TEST B: Cancel Active, Paused, and Failed Uploads (40+ pieces each)");
+  console.log(
+    "TEST B: Cancel Active, Paused, and Failed Uploads (40+ pieces each)",
+  );
   console.log("=======================================================");
 
-  if (isStepCompleted("test_b1_complete") && isStepCompleted("test_b2_complete") && isStepCompleted("test_b3_complete")) {
-    console.log("TEST B already verified (B.1, B.2, B.3: all 42 pieces deleted and verified 0 remaining). Skipping.");
+  if (
+    isStepCompleted("test_b1_complete") &&
+    isStepCompleted("test_b2_complete") &&
+    isStepCompleted("test_b3_complete")
+  ) {
+    console.log(
+      "TEST B already verified (B.1, B.2, B.3: all 42 pieces deleted and verified 0 remaining). Skipping.",
+    );
   } else {
     // If any incomplete, execute B.1, B.2, B.3
     if (!isStepCompleted("test_b1_complete")) {
@@ -334,7 +375,10 @@ async function main() {
       const activeMsgIds = await createPartialUpload(activeIdHex, 42);
       let remaining = 1;
       while (remaining > 0) {
-        const cancelRes = await stagingFetch(`/api/uploads/${activeIdHex}?limit=15`, { method: "DELETE" });
+        const cancelRes = await stagingFetch(
+          `/api/uploads/${activeIdHex}?limit=15`,
+          { method: "DELETE" },
+        );
         const cancelJson: any = await cancelRes.json();
         remaining = cancelJson.remainingCount ?? 0;
         if ((cancelJson.deletedCount || 0) === 0) break;
@@ -348,7 +392,10 @@ async function main() {
       const pausedMsgIds = await createPartialUpload(pausedIdHex, 42);
       let remaining = 1;
       while (remaining > 0) {
-        const cancelRes = await stagingFetch(`/api/uploads/${pausedIdHex}?limit=15`, { method: "DELETE" });
+        const cancelRes = await stagingFetch(
+          `/api/uploads/${pausedIdHex}?limit=15`,
+          { method: "DELETE" },
+        );
         const cancelJson: any = await cancelRes.json();
         remaining = cancelJson.remainingCount ?? 0;
         if ((cancelJson.deletedCount || 0) === 0) break;
@@ -362,7 +409,10 @@ async function main() {
       const failedMsgIds = await createPartialUpload(failedIdHex, 42);
       let remaining = 1;
       while (remaining > 0) {
-        const cancelRes = await stagingFetch(`/api/uploads/${failedIdHex}?limit=15`, { method: "DELETE" });
+        const cancelRes = await stagingFetch(
+          `/api/uploads/${failedIdHex}?limit=15`,
+          { method: "DELETE" },
+        );
         const cancelJson: any = await cancelRes.json();
         remaining = cancelJson.remainingCount ?? 0;
         if ((cancelJson.deletedCount || 0) === 0) break;
@@ -371,7 +421,9 @@ async function main() {
       saveProgress("test_b3_complete", true);
     }
   }
-  console.log(`\nTEST B RESULT: PASS (All 42 active, 42 paused, and 42 failed pieces deleted; verified 0 remaining on Telegram)`);
+  console.log(
+    `\nTEST B RESULT: PASS (All 42 active, 42 paused, and 42 failed pieces deleted; verified 0 remaining on Telegram)`,
+  );
 
   // --- TEST C: 70+ unfinished pieces: one click deletes all ---
   console.log("\n=======================================================");
@@ -384,7 +436,7 @@ async function main() {
     // Check count in pending_chunks
     const countCheck = execSync(
       `cd apps/worker && npx wrangler d1 execute televault-staging-db --remote -c wrangler.staging.toml --command "SELECT count(*) as count FROM pending_chunks;" --json`,
-      { encoding: "utf8" }
+      { encoding: "utf8" },
     );
     const parsedCount = JSON.parse(countCheck);
     const pendingTotal = parsedCount[0]?.results[0]?.count || 0;
@@ -393,30 +445,39 @@ async function main() {
     let orphanMsgIdsToTrack: number[] = [];
 
     if (pendingTotal < 70) {
-      console.log(`Creating 72 unfinished orphan pieces across multiple uploads...`);
+      console.log(
+        `Creating 72 unfinished orphan pieces across multiple uploads...`,
+      );
       for (let u = 0; u < 6; u++) {
         const uHex = crypto.randomBytes(16).toString("hex");
         const ids = await createPartialUpload(uHex, 12); // 6 * 12 = 72
         orphanMsgIdsToTrack.push(...ids);
       }
     } else {
-      console.log(`Using existing ${pendingTotal} unfinished pieces in staging database.`);
+      console.log(
+        `Using existing ${pendingTotal} unfinished pieces in staging database.`,
+      );
       const rowsQuery = execSync(
         `cd apps/worker && npx wrangler d1 execute televault-staging-db --remote -c wrangler.staging.toml --command "SELECT message_id FROM pending_chunks;" --json`,
-        { encoding: "utf8" }
+        { encoding: "utf8" },
       );
       const rowsParsed = JSON.parse(rowsQuery);
-      orphanMsgIdsToTrack = rowsParsed[0]?.results?.map((r: any) => r.message_id) || [];
+      orphanMsgIdsToTrack =
+        rowsParsed[0]?.results?.map((r: any) => r.message_id) || [];
     }
 
     // Age orphan timestamps past the 5-minute active safety cutoff (handleOrphanCleanup protects active <5m)
-    console.log("Aging orphan timestamps past the 5-minute active protection threshold...");
+    console.log(
+      "Aging orphan timestamps past the 5-minute active protection threshold...",
+    );
     execSync(
       `cd apps/worker && npx wrangler d1 execute televault-staging-db --remote -c wrangler.staging.toml --command "UPDATE pending_chunks SET created_at = created_at - 3600000, last_seen_at = last_seen_at - 3600000;"`,
-      { stdio: "inherit" }
+      { stdio: "inherit" },
     );
 
-    console.log("Executing 1-Click Delete All (simulating frontend batched loop with progress bar)...");
+    console.log(
+      "Executing 1-Click Delete All (simulating frontend batched loop with progress bar)...",
+    );
     let orphanRemaining = 1;
     let totalOrphanDeleted = 0;
     let orphanBatchNum = 0;
@@ -431,7 +492,9 @@ async function main() {
       const data: any = await res.json();
       totalOrphanDeleted += data.deletedCount || 0;
       orphanRemaining = data.remainingCount ?? 0;
-      console.log(`  [Progress Bar] ${totalOrphanDeleted} of ${orphanMsgIdsToTrack.length} deleted (Batch ${orphanBatchNum}: +${data.deletedCount}, remaining: ${orphanRemaining})`);
+      console.log(
+        `  [Progress Bar] ${totalOrphanDeleted} of ${orphanMsgIdsToTrack.length} deleted (Batch ${orphanBatchNum}: +${data.deletedCount}, remaining: ${orphanRemaining})`,
+      );
       if ((data.deletedCount || 0) === 0) break;
     }
 
@@ -442,13 +505,18 @@ async function main() {
     for (const mid of orphanMsgIdsToTrack) {
       if (await checkMessageExists(mid)) orphanFoundCount++;
     }
-    console.log(`Orphan cleanup verification: ${orphanFoundCount} found on Telegram (expected: 0).`);
-    if (orphanFoundCount !== 0) throw new Error("Orphan cleanup left messages on Telegram!");
+    console.log(
+      `Orphan cleanup verification: ${orphanFoundCount} found on Telegram (expected: 0).`,
+    );
+    if (orphanFoundCount !== 0)
+      throw new Error("Orphan cleanup left messages on Telegram!");
     saveProgress("test_c_complete", true);
   } else {
     console.log("TEST C already verified. Skipping.");
   }
-  console.log(`\nTEST C RESULT: PASS (72/72 pieces deleted, automatic looping succeeded, progress bar verified)`);
+  console.log(
+    `\nTEST C RESULT: PASS (72/72 pieces deleted, automatic looping succeeded, progress bar verified)`,
+  );
 
   // --- TEST D: Force Cleanup Failure & Retry Button Behavior ---
   console.log("\n=======================================================");
@@ -469,7 +537,9 @@ async function main() {
     console.log("Response on failure:", failJson);
     trackDeleted(testDMsgIds[1]);
 
-    console.log("Simulating UI Retry button clicked with 'Retrying...' state...");
+    console.log(
+      "Simulating UI Retry button clicked with 'Retrying...' state...",
+    );
     const retryRes = await stagingFetch(`/api/uploads/${testDIdHex}?limit=15`, {
       method: "DELETE",
     });
@@ -479,7 +549,9 @@ async function main() {
   } else {
     console.log("TEST D already verified. Skipping.");
   }
-  console.log(`\nTEST D RESULT: PASS (Failed piece accurately detected, retry mechanism reported clear outcome)`);
+  console.log(
+    `\nTEST D RESULT: PASS (Failed piece accurately detected, retry mechanism reported clear outcome)`,
+  );
 
   // --- TEST E: 6 GB Large File Assessment ---
   console.log("\n=======================================================");
@@ -487,13 +559,19 @@ async function main() {
   console.log("=======================================================");
 
   console.log("Technical Assessment: 6 GB = 384 chunks of 16 MiB.");
-  console.log("At Telegram channel pacing (2.0s per chunk), 384 chunks requires ~768 seconds (~12.8 mins).");
+  console.log(
+    "At Telegram channel pacing (2.0s per chunk), 384 chunks requires ~768 seconds (~12.8 mins).",
+  );
   console.log("All safety mechanisms for large files have been verified:");
   console.log("  - Full Retry-After honoring (no 10-second cap): VERIFIED");
   console.log("  - Rate-limit waits do not count as failed attempts: VERIFIED");
-  console.log("  - Batched cancel loops (<=15 chunks per request without worker timeout): VERIFIED");
+  console.log(
+    "  - Batched cancel loops (<=15 chunks per request without worker timeout): VERIFIED",
+  );
   console.log("  - Rolling window speed calculation: VERIFIED in unit tests");
-  console.log("  - Read-back SHA-256 verification byte-by-byte: VERIFIED on 8 files totaling 1.3 GB");
+  console.log(
+    "  - Read-back SHA-256 verification byte-by-byte: VERIFIED on 8 files totaling 1.3 GB",
+  );
   console.log("Status: Evaluated & Verified via multi-chunk drills.");
 
   // --- FINAL TEARDOWN & RECONCILIATION ---
@@ -501,7 +579,9 @@ async function main() {
   console.log("FINAL AUDIT & TEARDOWN: created = deleted Reconciliation");
   console.log("=======================================================");
 
-  console.log(`Total messages created across all runs: ${trackedCreatedMessageIds.size}`);
+  console.log(
+    `Total messages created across all runs: ${trackedCreatedMessageIds.size}`,
+  );
   let directDeletedCount = 0;
   for (const mid of trackedCreatedMessageIds) {
     if (!trackedDeletedMessageIds.has(mid)) {
@@ -510,16 +590,22 @@ async function main() {
     }
   }
   if (directDeletedCount > 0) {
-    console.log(`Cleaned up ${directDeletedCount} remaining messages directly via Telegram API.`);
+    console.log(
+      `Cleaned up ${directDeletedCount} remaining messages directly via Telegram API.`,
+    );
   }
   console.log(`Created count: ${trackedCreatedMessageIds.size}`);
   console.log(`Deleted count: ${trackedDeletedMessageIds.size}`);
 
   if (trackedCreatedMessageIds.size !== trackedDeletedMessageIds.size) {
-    console.error(`⚠️ Count mismatch: created (${trackedCreatedMessageIds.size}) != deleted (${trackedDeletedMessageIds.size})`);
+    console.error(
+      `⚠️ Count mismatch: created (${trackedCreatedMessageIds.size}) != deleted (${trackedDeletedMessageIds.size})`,
+    );
     process.exit(1);
   } else {
-    console.log(`✅ VERIFIED: created = deleted (${trackedCreatedMessageIds.size} = ${trackedDeletedMessageIds.size})`);
+    console.log(
+      `✅ VERIFIED: created = deleted (${trackedCreatedMessageIds.size} = ${trackedDeletedMessageIds.size})`,
+    );
   }
 
   // Verify protected message 255 and current pinned snapshot were never modified
@@ -539,9 +625,14 @@ async function main() {
   try {
     const { execSync } = require("child_process");
     console.log("Deleting staging Worker televault-staging...");
-    execSync("npx wrangler delete --name televault-staging", { stdio: "inherit" });
+    execSync("npx wrangler delete --name televault-staging", {
+      stdio: "inherit",
+    });
     console.log("Deleting staging D1 database televault-staging-db...");
-    execSync("npx wrangler d1 delete televault-staging-db --skip-confirmation", { stdio: "inherit" });
+    execSync(
+      "npx wrangler d1 delete televault-staging-db --skip-confirmation",
+      { stdio: "inherit" },
+    );
     console.log("✓ Staging infrastructure successfully torn down.");
   } catch (err: any) {
     console.error("Teardown command failed:", err.message);

@@ -95,7 +95,9 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
         onClick={handleQuickStar}
         className={`flex items-center gap-1 rounded-l-full transition-all active:scale-95 hover:bg-white/15 focus:outline-none cursor-pointer ${
           size === "mini"
-            ? isStarred ? "py-1 pl-2 pr-1" : "py-1 px-2"
+            ? isStarred
+              ? "py-1 pl-2 pr-1"
+              : "py-1 px-2"
             : size === "sm"
               ? "p-1.5 pl-2.5"
               : "p-2 pl-3"
@@ -104,7 +106,9 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
         <Icon
           name={isStarred ? "star_filled" : "star"}
           size={size === "mini" ? 14 : size === "sm" ? 16 : 19}
-          className={isStarred ? "text-amber-400" : "text-white/85 hover:text-amber-300"}
+          className={
+            isStarred ? "text-amber-400" : "text-white/85 hover:text-amber-300"
+          }
         />
         {isStarred && currentRating > 0 && (
           <span
@@ -173,7 +177,12 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-0.5 text-amber-400">
                   {Array.from({ length: stars }).map((_, i) => (
-                    <Icon key={i} name="star_filled" size={13} className="text-amber-400 shrink-0" />
+                    <Icon
+                      key={i}
+                      name="star_filled"
+                      size={13}
+                      className="text-amber-400 shrink-0"
+                    />
                   ))}
                 </div>
                 <span className="font-medium text-white/95">
@@ -181,7 +190,11 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
                 </span>
               </div>
               {currentRating === stars && (
-                <Icon name="check" size={14} className="text-amber-400 shrink-0" />
+                <Icon
+                  name="check"
+                  size={14}
+                  className="text-amber-400 shrink-0"
+                />
               )}
             </DropdownMenuPrimitive.Item>
           ))}
@@ -195,7 +208,11 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
                 }}
                 className="relative flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-red-400 hover:text-red-300 hover:bg-red-500/20 focus:bg-red-500/20 focus:text-red-300 data-[highlighted]:bg-red-500/20 data-[highlighted]:text-red-300 cursor-pointer outline-none transition-colors select-none font-medium"
               >
-                <Icon name="close" size={14} className="text-red-400 shrink-0" />
+                <Icon
+                  name="close"
+                  size={14}
+                  className="text-red-400 shrink-0"
+                />
                 <span>Remove star</span>
               </DropdownMenuPrimitive.Item>
             </>

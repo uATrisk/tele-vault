@@ -50,7 +50,12 @@ describe("fileType utility", () => {
   });
 
   it("keeps binary office documents non-previewable without crashing", () => {
-    expect(isTextFile("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document.docx")).toBe(false);
+    expect(
+      isTextFile(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "document.docx",
+      ),
+    ).toBe(false);
     expect(isTextFile("application/vnd.ms-excel", "sheet.xlsx")).toBe(false);
 
     const metaDocx = getFileTypeMeta("", "file", "document.docx");

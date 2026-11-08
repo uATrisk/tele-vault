@@ -18,7 +18,9 @@ describe("Web Safety & Accuracy Fixes", () => {
       expect(formatted).toContain("HTTP Status: 429");
       expect(formatted).toContain("Retry-After: 35s");
       expect(formatted).toContain("Retry Attempts: 3");
-      expect(formatted).toContain("Error: Telegram request to https://api.telegram.org/bot[REDACTED_BOT_TOKEN]/sendDocument timed out");
+      expect(formatted).toContain(
+        "Error: Telegram request to https://api.telegram.org/bot[REDACTED_BOT_TOKEN]/sendDocument timed out",
+      );
       expect(formatted).not.toContain(fakeToken);
       expect(formatted).toContain("[REDACTED_BOT_TOKEN]");
     });
@@ -41,7 +43,11 @@ describe("Web Safety & Accuracy Fixes", () => {
       expect(meta.icon).toBe("video");
 
       // Verify extension fallback if mime is missing or generic
-      const metaFromExt = getFileTypeMeta("application/octet-stream", "file", "movie.mov");
+      const metaFromExt = getFileTypeMeta(
+        "application/octet-stream",
+        "file",
+        "movie.mov",
+      );
       expect(metaFromExt.category).toBe("video");
     });
 
@@ -76,7 +82,7 @@ describe("Web Safety & Accuracy Fixes", () => {
       // Compute speed from rolling window
       const earliest = rollingSamples[0];
       const dt = (now - earliest.time) / 1000;
-      const db = (30 * 1024 * 1024) - earliest.bytes;
+      const db = 30 * 1024 * 1024 - earliest.bytes;
       const rollingSpeed = Math.round(db / dt);
 
       // Lifetime speed would be 30 MB / 20s = 1.5 MB/s
@@ -110,12 +116,23 @@ describe("Web Safety & Accuracy Fixes", () => {
 
     it("calculates composite speed and ETA from total remaining bytes across all active uploads", () => {
       const activeUploads = [
-        { size: 100 * 1024 * 1024, bytesUploaded: 50 * 1024 * 1024, speed: 2 * 1024 * 1024 }, // 50MB left, 2MB/s
-        { size: 200 * 1024 * 1024, bytesUploaded: 100 * 1024 * 1024, speed: 3 * 1024 * 1024 }, // 100MB left, 3MB/s
+        {
+          size: 100 * 1024 * 1024,
+          bytesUploaded: 50 * 1024 * 1024,
+          speed: 2 * 1024 * 1024,
+        }, // 50MB left, 2MB/s
+        {
+          size: 200 * 1024 * 1024,
+          bytesUploaded: 100 * 1024 * 1024,
+          speed: 3 * 1024 * 1024,
+        }, // 100MB left, 3MB/s
       ];
 
       const totalSpeed = activeUploads.reduce((sum, u) => sum + u.speed, 0); // 5 MB/s
-      const totalRemainingBytes = activeUploads.reduce((sum, u) => sum + (u.size - u.bytesUploaded), 0); // 150 MB
+      const totalRemainingBytes = activeUploads.reduce(
+        (sum, u) => sum + (u.size - u.bytesUploaded),
+        0,
+      ); // 150 MB
       const compositeEta = Math.round(totalRemainingBytes / totalSpeed); // 30 seconds
 
       expect(totalSpeed).toBe(5 * 1024 * 1024);

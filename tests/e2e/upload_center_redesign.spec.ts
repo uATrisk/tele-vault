@@ -103,7 +103,7 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     await expect(gearIcon).toHaveCount(0);
 
     // Verify upload icon in header (Part B)
-    const uploadBtn = page.locator('#header-upload-btn');
+    const uploadBtn = page.locator("#header-upload-btn");
     await expect(uploadBtn).toBeVisible();
 
     // Verify profile avatar button "T" (Part D)
@@ -112,12 +112,14 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     await expect(avatarBtn).toHaveText("T");
 
     // Verify bottom-right floating card is removed (B1)
-    const floatingCard = page.locator('text=Uploading');
+    const floatingCard = page.locator("text=Uploading");
     // should not have a fixed bottom-right floating card
-    await expect(page.locator('.fixed.bottom-6.right-6')).toHaveCount(0);
+    await expect(page.locator(".fixed.bottom-6.right-6")).toHaveCount(0);
 
     // Verify Storage indicator at bottom of sidebar (Part E)
-    const storageBtn = page.locator('button[title="Click for storage details"]');
+    const storageBtn = page.locator(
+      'button[title="Click for storage details"]',
+    );
     await expect(storageBtn).toBeVisible();
 
     await page.screenshot({
@@ -138,11 +140,11 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     // Verify Popover Menu contents
     const menu = page.locator('div[role="menu"]');
     await expect(menu).toBeVisible();
-    await expect(menu.locator('text=Signed in to TeleVault')).toBeVisible();
-    await expect(menu.locator('text=/Light mode|Dark mode/')).toBeVisible();
-    await expect(menu.locator('text=Settings')).toBeVisible();
-    await expect(menu.locator('text=/Lock vault|Lock Vault/')).toBeVisible();
-    await expect(menu.locator('text=Log out')).toBeVisible();
+    await expect(menu.locator("text=Signed in to TeleVault")).toBeVisible();
+    await expect(menu.locator("text=/Light mode|Dark mode/")).toBeVisible();
+    await expect(menu.locator("text=Settings")).toBeVisible();
+    await expect(menu.locator("text=/Lock vault|Lock Vault/")).toBeVisible();
+    await expect(menu.locator("text=Log out")).toBeVisible();
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "02_profile_menu_open.png"),
@@ -156,7 +158,9 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     await ensureUnlocked(page);
 
     // Click storage indicator in sidebar
-    const storageBtn = page.locator('button[title="Click for storage details"]');
+    const storageBtn = page.locator(
+      'button[title="Click for storage details"]',
+    );
     await storageBtn.click();
 
     // Storage Details modal appears
@@ -184,13 +188,13 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     await ensureUnlocked(page);
 
     // Click header upload button
-    const uploadBtn = page.locator('#header-upload-btn');
+    const uploadBtn = page.locator("#header-upload-btn");
     await uploadBtn.click();
 
     // Verify Upload Center panel opens under header
-    await expect(page.locator('text=Upload Center')).toBeVisible();
-    await expect(page.locator('text=No uploads in queue')).toBeVisible();
-    await expect(page.locator('text=No active uploads')).toBeVisible();
+    await expect(page.locator("text=Upload Center")).toBeVisible();
+    await expect(page.locator("text=No uploads in queue")).toBeVisible();
+    await expect(page.locator("text=No active uploads")).toBeVisible();
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "04_upload_center_panel.png"),
@@ -207,7 +211,9 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     await ensureUnlocked(page);
 
     // Close any lingering modals
-    const closeUploadBtn = page.locator('button[aria-label="Close Upload Center"]');
+    const closeUploadBtn = page.locator(
+      'button[aria-label="Close Upload Center"]',
+    );
     if (await closeUploadBtn.isVisible()) {
       await closeUploadBtn.click();
     }
@@ -215,16 +221,18 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     // Open profile menu and toggle Dark mode
     const avatarBtn = page.locator('button[aria-label="Account options"]');
     await avatarBtn.click();
-    await page.locator('text=/Light mode|Dark mode/').click();
+    await page.locator("text=/Light mode|Dark mode/").click();
 
     // Verify dark class applied to root
-    const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
+    const isDark = await page.evaluate(() =>
+      document.documentElement.classList.contains("dark"),
+    );
     expect(isDark).toBe(true);
 
     // Open Upload Center in dark mode
-    const uploadBtn = page.locator('#header-upload-btn');
+    const uploadBtn = page.locator("#header-upload-btn");
     await uploadBtn.click();
-    await expect(page.locator('text=Upload Center')).toBeVisible();
+    await expect(page.locator("text=Upload Center")).toBeVisible();
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "05_dark_mode_upload_center.png"),
@@ -233,7 +241,7 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     // Close Upload Center and toggle back to light mode
     await closeUploadBtn.click();
     await avatarBtn.click();
-    await page.locator('text=/Light mode|Dark mode/').click();
+    await page.locator("text=/Light mode|Dark mode/").click();
   });
 
   test("06 - Mobile Responsive View (Full Sheet Upload Center, Bottom Bar, Floating Action Button)", async ({
@@ -243,12 +251,12 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     await ensureUnlocked(page);
 
     // Mobile layout has bottom nav bar and header upload button
-    const uploadBtn = page.locator('#header-upload-btn');
+    const uploadBtn = page.locator("#header-upload-btn");
     await expect(uploadBtn).toBeVisible();
 
     // Open Upload Center on mobile (displays as full sheet)
     await uploadBtn.click();
-    await expect(page.locator('text=Upload Center')).toBeVisible();
+    await expect(page.locator("text=Upload Center")).toBeVisible();
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "06_mobile_upload_center_sheet.png"),
@@ -323,7 +331,9 @@ test.describe("Upload Center Redesign, Profile Menu, Storage Bar (Parts B, C, D,
     const uploadBtn = page.locator("#header-upload-btn");
     await uploadBtn.click();
 
-    await expect(page.getByText("Upload Center", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Upload Center", { exact: true }),
+    ).toBeVisible();
     await expect(page.locator("text=FAILED (1)")).toBeVisible();
     await expect(page.locator("text=Telegram busy, try again")).toBeVisible();
 

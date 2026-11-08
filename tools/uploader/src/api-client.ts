@@ -218,9 +218,12 @@ export class WorkerApiClient {
     failedCount?: number;
   }> {
     try {
-      const res = await this.rawFetch(`/api/uploads/${encodeURIComponent(uploadId)}`, {
-        method: "DELETE",
-      });
+      const res = await this.rawFetch(
+        `/api/uploads/${encodeURIComponent(uploadId)}`,
+        {
+          method: "DELETE",
+        },
+      );
       if (!res.ok) return { ok: false };
       return await res.json();
     } catch {

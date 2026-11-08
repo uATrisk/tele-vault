@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ItemManifest,
@@ -77,7 +83,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   const [density, setDensity] = useState<PhotosDensity>(() => {
     try {
       const saved = localStorage.getItem("tv_photos_density") as PhotosDensity;
-      if (saved === "compact" || saved === "comfortable" || saved === "large") return saved;
+      if (saved === "compact" || saved === "comfortable" || saved === "large")
+        return saved;
     } catch {}
     return "comfortable";
   });
@@ -90,8 +97,12 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   };
 
   // Live Photo hover playback state
-  const [activeLiveHoverId, setActiveLiveHoverId] = useState<string | null>(null);
-  const [liveHoverUrls, setLiveHoverUrls] = useState<Record<string, string>>({});
+  const [activeLiveHoverId, setActiveLiveHoverId] = useState<string | null>(
+    null,
+  );
+  const [liveHoverUrls, setLiveHoverUrls] = useState<Record<string, string>>(
+    {},
+  );
   const hoverTimerRef = useRef<any>(null);
   const liveHoverCacheRef = useRef<Map<string, string>>(new Map());
 
@@ -114,8 +125,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
         try {
           const shouldLoadPreview = Boolean(
             companion.preview &&
-              companion.preview.chunks &&
-              companion.preview.chunks.length > 0,
+            companion.preview.chunks &&
+            companion.preview.chunks.length > 0,
           );
           const chunksToLoad = shouldLoadPreview
             ? companion.preview!.chunks
@@ -422,7 +433,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   const handleCardToggleSelect = useCallback(
     (id: string, e: React.MouseEvent) => {
       if (e.shiftKey && lastSelectedIdRef.current && onSetSelection) {
-        const idxA = chronoSortedItems.findIndex((it) => it.id === lastSelectedIdRef.current);
+        const idxA = chronoSortedItems.findIndex(
+          (it) => it.id === lastSelectedIdRef.current,
+        );
         const idxB = chronoSortedItems.findIndex((it) => it.id === id);
         if (idxA !== -1 && idxB !== -1) {
           const start = Math.min(idxA, idxB);
@@ -460,7 +473,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           if (topRow.type === "header" && topRow.title) {
             setActiveMonthTitle(topRow.title);
           } else if (topRow.items && topRow.items.length > 0) {
-            const d = new Date(topRow.items[0].takenAt || topRow.items[0].uploadedAt);
+            const d = new Date(
+              topRow.items[0].takenAt || topRow.items[0].uploadedAt,
+            );
             const title = d.toLocaleDateString(undefined, {
               year: "numeric",
               month: "long",
@@ -483,7 +498,10 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       const track = scrubberTrackRef.current;
       if (!track || monthMilestones.length === 0) return;
       const rect = track.getBoundingClientRect();
-      const relativeY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      const relativeY = Math.max(
+        0,
+        Math.min(1, (clientY - rect.top) / rect.height),
+      );
       setScrubberYPercent(relativeY);
       const targetIndex = Math.min(
         monthMilestones.length - 1,
@@ -563,7 +581,14 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
         }
       }
     }
-  }, [virtualRows, visibleIndicesKey, masterKey, thumbKey, allLibraryItems, items]);
+  }, [
+    virtualRows,
+    visibleIndicesKey,
+    masterKey,
+    thumbKey,
+    allLibraryItems,
+    items,
+  ]);
 
   // Marquee Drag-to-Select State & Listeners
   const [marqueeRect, setMarqueeRect] = useState<{
@@ -592,7 +617,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     }
 
     const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
-    const initialSelected = isAdditive ? new Set(selectedIds) : new Set<string>();
+    const initialSelected = isAdditive
+      ? new Set(selectedIds)
+      : new Set<string>();
 
     marqueeDragRef.current = {
       startX: e.clientX,
@@ -627,7 +654,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
       if (parentRef.current) {
         const elements =
           parentRef.current.querySelectorAll<HTMLElement>("[data-item-id]");
-        const nextSelected = new Set<string>(marqueeDragRef.current.initialSelected);
+        const nextSelected = new Set<string>(
+          marqueeDragRef.current.initialSelected,
+        );
         for (const el of elements) {
           const id = el.getAttribute("data-item-id");
           if (!id) continue;
@@ -704,187 +733,192 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
           }
         }}
       >
-      {/* Top Density Toolbar */}
-      {items.length > 0 && (
-        <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-divider/40">
-          <span className="text-xs text-text-secondary font-medium">
-            {items.length} photo{items.length === 1 ? "" : "s"} & video{items.length === 1 ? "" : "s"}
-          </span>
-          <div
-            className="flex items-center gap-1 bg-surface-secondary/70 p-0.5 rounded-lg border border-divider/40"
-            role="group"
-            aria-label="Grid layout density"
-          >
-            <button
-              type="button"
-              onClick={() => handleDensityChange("compact")}
-              title="Compact Grid"
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
-                density === "compact"
-                  ? "bg-surface text-text-primary shadow-xs font-semibold"
-                  : "text-text-secondary hover:text-text-primary"
-              }`}
+        {/* Top Density Toolbar */}
+        {items.length > 0 && (
+          <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-divider/40">
+            <span className="text-xs text-text-secondary font-medium">
+              {items.length} photo{items.length === 1 ? "" : "s"} & video
+              {items.length === 1 ? "" : "s"}
+            </span>
+            <div
+              className="flex items-center gap-1 bg-surface-secondary/70 p-0.5 rounded-lg border border-divider/40"
+              role="group"
+              aria-label="Grid layout density"
             >
-              Compact
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDensityChange("comfortable")}
-              title="Comfortable Grid"
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
-                density === "comfortable"
-                  ? "bg-surface text-text-primary shadow-xs font-semibold"
-                  : "text-text-secondary hover:text-text-primary"
-              }`}
-            >
-              Normal
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDensityChange("large")}
-              title="Large Grid"
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
-                density === "large"
-                  ? "bg-surface text-text-primary shadow-xs font-semibold"
-                  : "text-text-secondary hover:text-text-primary"
-              }`}
-            >
-              Large
-            </button>
+              <button
+                type="button"
+                onClick={() => handleDensityChange("compact")}
+                title="Compact Grid"
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                  density === "compact"
+                    ? "bg-surface text-text-primary shadow-xs font-semibold"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Compact
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDensityChange("comfortable")}
+                title="Comfortable Grid"
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                  density === "comfortable"
+                    ? "bg-surface text-text-primary shadow-xs font-semibold"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Normal
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDensityChange("large")}
+                title="Large Grid"
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                  density === "large"
+                    ? "bg-surface text-text-primary shadow-xs font-semibold"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                Large
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {activeMediaUploads.length > 0 && (
-        <div className="mb-6 space-y-3">
-          <h3 className="text-sm font-semibold text-text-primary px-1">
-            Uploading photos & videos ({activeMediaUploads.length})
-          </h3>
+        {activeMediaUploads.length > 0 && (
+          <div className="mb-6 space-y-3">
+            <h3 className="text-sm font-semibold text-text-primary px-1">
+              Uploading photos & videos ({activeMediaUploads.length})
+            </h3>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                gap: `${GAP}px`,
+              }}
+              className="px-1"
+            >
+              {activeMediaUploads.map((u) => (
+                <DriveUploadingCard
+                  key={u.id}
+                  item={u}
+                  onCancel={
+                    onCancelUpload ? () => onCancelUpload(u.id) : undefined
+                  }
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {items.length > 0 && (
           <div
             style={{
-              display: "grid",
-              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-              gap: `${GAP}px`,
+              height: `${rowVirtualizer.getTotalSize()}px`,
+              width: "100%",
+              position: "relative",
             }}
-            className="px-1"
           >
-            {activeMediaUploads.map((u) => (
-              <DriveUploadingCard
-                key={u.id}
-                item={u}
-                onCancel={
-                  onCancelUpload ? () => onCancelUpload(u.id) : undefined
-                }
-              />
-            ))}
-          </div>
-        </div>
-      )}
+            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const rowData = virtualRows[virtualRow.index];
+              if (!rowData) return null;
 
-      {items.length > 0 && (
-        <div
-          style={{
-            height: `${rowVirtualizer.getTotalSize()}px`,
-            width: "100%",
-            position: "relative",
-          }}
-        >
-        {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-          const rowData = virtualRows[virtualRow.index];
-          if (!rowData) return null;
-
-          if (rowData.type === "header") {
-            return (
-              <div
-                key={virtualRow.key}
-                ref={rowVirtualizer.measureElement}
-                data-index={virtualRow.index}
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
-                className="flex items-center text-sm font-semibold text-text-primary px-1 pt-3 pb-2"
-              >
-                {rowData.title}
-              </div>
-            );
-          }
-
-          return (
-            <div
-              key={virtualRow.key}
-              ref={rowVirtualizer.measureElement}
-              data-index={virtualRow.index}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                transform: `translateY(${virtualRow.start}px)`,
-                paddingBottom: `${GAP}px`,
-              }}
-            >
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-                  gap: `${GAP}px`,
-                }}
-                className="px-1"
-              >
-                {rowData.items?.map((item) => (
-                  <TimelinePhotoCard
-                    key={item.id}
-                    item={item}
-                    allLibraryItems={allLibraryItems || items}
-                    thumbKey={thumbKey}
-                    isSelected={selectedIds.has(item.id)}
-                    onItemClick={onItemClick}
-                    onContextMenu={(e, it) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setContextMenu({ x: e.clientX, y: e.clientY, item: it });
+              if (rowData.type === "header") {
+                return (
+                  <div
+                    key={virtualRow.key}
+                    ref={rowVirtualizer.measureElement}
+                    data-index={virtualRow.index}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      transform: `translateY(${virtualRow.start}px)`,
                     }}
-                    onToggleSelect={handleCardToggleSelect}
-                    onToggleStarItem={onToggleStarItem}
-                    onRateItem={onRateItem}
-                    activeLiveHoverId={activeLiveHoverId}
-                    liveHoverUrl={liveHoverUrls[item.id]}
-                    onMouseEnterLive={handleLiveCardMouseEnter}
-                    onMouseLeaveLive={handleLiveCardMouseLeave}
-                  />
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      )}
+                    className="flex items-center text-sm font-semibold text-text-primary px-1 pt-3 pb-2"
+                  >
+                    {rowData.title}
+                  </div>
+                );
+              }
 
-      {/* Marquee Selection Rectangle Overlay */}
-      {marqueeRect && (
-        <div
-          className="fixed pointer-events-none z-50 bg-accent/20 border border-accent/60 rounded backdrop-blur-[0.5px]"
-          style={{
-            left: marqueeRect.left,
-            top: marqueeRect.top,
-            width: marqueeRect.width,
-            height: marqueeRect.height,
-          }}
-        />
-      )}
+              return (
+                <div
+                  key={virtualRow.key}
+                  ref={rowVirtualizer.measureElement}
+                  data-index={virtualRow.index}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    transform: `translateY(${virtualRow.start}px)`,
+                    paddingBottom: `${GAP}px`,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                      gap: `${GAP}px`,
+                    }}
+                    className="px-1"
+                  >
+                    {rowData.items?.map((item) => (
+                      <TimelinePhotoCard
+                        key={item.id}
+                        item={item}
+                        allLibraryItems={allLibraryItems || items}
+                        thumbKey={thumbKey}
+                        isSelected={selectedIds.has(item.id)}
+                        onItemClick={onItemClick}
+                        onContextMenu={(e, it) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            item: it,
+                          });
+                        }}
+                        onToggleSelect={handleCardToggleSelect}
+                        onToggleStarItem={onToggleStarItem}
+                        onRateItem={onRateItem}
+                        activeLiveHoverId={activeLiveHoverId}
+                        liveHoverUrl={liveHoverUrls[item.id]}
+                        onMouseEnterLive={handleLiveCardMouseEnter}
+                        onMouseLeaveLive={handleLiveCardMouseLeave}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-      {contextMenu && (
-        <Menu
-          isOpen={!!contextMenu}
-          onClose={() => setContextMenu(null)}
-          items={contextMenuItems}
-          anchorPoint={{ x: contextMenu.x, y: contextMenu.y }}
-        />
-      )}
+        {/* Marquee Selection Rectangle Overlay */}
+        {marqueeRect && (
+          <div
+            className="fixed pointer-events-none z-50 bg-accent/20 border border-accent/60 rounded backdrop-blur-[0.5px]"
+            style={{
+              left: marqueeRect.left,
+              top: marqueeRect.top,
+              width: marqueeRect.width,
+              height: marqueeRect.height,
+            }}
+          />
+        )}
+
+        {contextMenu && (
+          <Menu
+            isOpen={!!contextMenu}
+            onClose={() => setContextMenu(null)}
+            items={contextMenuItems}
+            anchorPoint={{ x: contextMenu.x, y: contextMenu.y }}
+          />
+        )}
       </div>
 
       {/* Floating Timeline Date Scrubber Track */}
@@ -918,12 +952,16 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
             >
               <Icon name="schedule" size={13} className="text-amber-400" />
               <span className="text-xs font-semibold">
-                {hoveredScrubMilestone?.title || activeMonthTitle || monthMilestones[0]?.title}
+                {hoveredScrubMilestone?.title ||
+                  activeMonthTitle ||
+                  monthMilestones[0]?.title}
               </span>
               <span className="text-[10px] text-white/70 font-mono bg-white/15 px-1.5 py-0.5 rounded-full">
                 {hoveredScrubMilestone?.itemCount ??
                   groupedSections.find(
-                    (g) => g.title === (activeMonthTitle || monthMilestones[0]?.title),
+                    (g) =>
+                      g.title ===
+                      (activeMonthTitle || monthMilestones[0]?.title),
                   )?.items.length ??
                   0}
               </span>
@@ -944,7 +982,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
             title="Drag or click to jump by month"
           >
             {monthMilestones.map((m) => {
-              const isActive = (activeMonthTitle || monthMilestones[0]?.title) === m.title;
+              const isActive =
+                (activeMonthTitle || monthMilestones[0]?.title) === m.title;
               return (
                 <button
                   type="button"
@@ -952,7 +991,9 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
-                    rowVirtualizer.scrollToIndex(m.rowIndex, { align: "start" });
+                    rowVirtualizer.scrollToIndex(m.rowIndex, {
+                      align: "start",
+                    });
                     setActiveMonthTitle(m.title);
                     setHoveredScrubMilestone({
                       title: m.title,
@@ -961,12 +1002,15 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                     const track = scrubberTrackRef.current;
                     if (track) {
                       const rect = track.getBoundingClientRect();
-                      const dotRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      const dotRect = (
+                        e.currentTarget as HTMLElement
+                      ).getBoundingClientRect();
                       const relY = Math.max(
                         0,
                         Math.min(
                           1,
-                          (dotRect.top + dotRect.height / 2 - rect.top) / rect.height,
+                          (dotRect.top + dotRect.height / 2 - rect.top) /
+                            rect.height,
                         ),
                       );
                       setScrubberYPercent(relY);
@@ -981,19 +1025,24 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                     const track = scrubberTrackRef.current;
                     if (track) {
                       const rect = track.getBoundingClientRect();
-                      const dotRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      const dotRect = (
+                        e.currentTarget as HTMLElement
+                      ).getBoundingClientRect();
                       const relY = Math.max(
                         0,
                         Math.min(
                           1,
-                          (dotRect.top + dotRect.height / 2 - rect.top) / rect.height,
+                          (dotRect.top + dotRect.height / 2 - rect.top) /
+                            rect.height,
                         ),
                       );
                       setScrubberYPercent(relY);
                     }
                   }}
                   className={`w-full flex items-center justify-center py-1 transition-all cursor-pointer group/dot focus:outline-none ${
-                    isActive ? "scale-125" : "hover:scale-125 opacity-70 hover:opacity-100"
+                    isActive
+                      ? "scale-125"
+                      : "hover:scale-125 opacity-70 hover:opacity-100"
                   }`}
                   aria-label={`Jump to ${m.title} (${m.itemCount} items)`}
                   title={`${m.title} (${m.itemCount} items)`}

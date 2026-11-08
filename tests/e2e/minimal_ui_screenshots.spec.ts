@@ -230,7 +230,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       });
 
       // Close Upload Center modal
-      const closeUploadBtn = page.locator('button[aria-label="Close Upload Center"]').first();
+      const closeUploadBtn = page
+        .locator('button[aria-label="Close Upload Center"]')
+        .first();
       if (await closeUploadBtn.isVisible().catch(() => false)) {
         await closeUploadBtn.click();
       } else {
@@ -251,7 +253,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
 
       // Settings shows Part C basic setting
       await expect(
-        settingsModal.locator("text=Unfinished uploads are removed automatically within 2 days"),
+        settingsModal.locator(
+          "text=Unfinished uploads are removed automatically within 2 days",
+        ),
       ).toBeVisible();
       await page.waitForTimeout(400);
 
@@ -375,7 +379,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       await page.evaluate(() => {
         (window as any).__uploadManager?._setTestQueue([]);
       });
-      const closeUploadBtn = page.locator('button[aria-label="Close Upload Center"]').first();
+      const closeUploadBtn = page
+        .locator('button[aria-label="Close Upload Center"]')
+        .first();
       if (await closeUploadBtn.isVisible().catch(() => false)) {
         await closeUploadBtn.click();
       } else {
@@ -384,7 +390,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       await page.waitForTimeout(300);
 
       // 6. Mobile Settings
-      const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+      const avatarBtn = page
+        .locator('button[aria-label="Account options"]')
+        .first();
       await avatarBtn.click();
       await page
         .locator('button[role="menuitem"]:has-text("Settings")')
@@ -394,7 +402,9 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
 
       // Settings shows Part C basic setting
       await expect(
-        settingsModal.locator("text=Unfinished uploads are removed automatically within 2 days"),
+        settingsModal.locator(
+          "text=Unfinished uploads are removed automatically within 2 days",
+        ),
       ).toBeVisible();
       await page.waitForTimeout(400);
 

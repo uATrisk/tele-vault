@@ -42,7 +42,10 @@ const SetupWizard = React.lazy(() =>
 import { UnlockScreen } from "./components/UnlockScreen";
 import { DriveHeader } from "./components/DriveHeader";
 import { DriveSidebar, NavRoute } from "./components/DriveSidebar";
-import { DriveMainView, detectDuplicatesInView } from "./components/DriveMainView";
+import {
+  DriveMainView,
+  detectDuplicatesInView,
+} from "./components/DriveMainView";
 import { TimelineGrid } from "./components/TimelineGrid";
 import { DriveDetailsPanel } from "./components/DriveDetailsPanel";
 import { MultiSelectActionDock } from "./components/MultiSelectActionDock";
@@ -189,7 +192,9 @@ export const App: React.FC = () => {
     "general" | "doctor" | "storage" | "passphrase"
   >("general");
   const [isStorageDetailsOpen, setIsStorageDetailsOpen] = useState(false);
-  const [flyPayload, setFlyPayload] = useState<FlyAnimationPayload | null>(null);
+  const [flyPayload, setFlyPayload] = useState<FlyAnimationPayload | null>(
+    null,
+  );
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const dragCounterRef = useRef(0);
 
@@ -243,7 +248,9 @@ export const App: React.FC = () => {
   }, [theme, isDark]);
 
   // Server Build Version Synchronization
-  const [newVersionAvailable, setNewVersionAvailable] = useState<string | null>(null);
+  const [newVersionAvailable, setNewVersionAvailable] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     let active = true;
@@ -339,7 +346,10 @@ export const App: React.FC = () => {
 
       // Fresh Start / Reset Epoch detection: flush client cache if server epoch advanced
       const serverEpoch = res.resetEpoch || 0;
-      const localEpoch = parseInt(localStorage.getItem("tv_reset_epoch") || "0", 10);
+      const localEpoch = parseInt(
+        localStorage.getItem("tv_reset_epoch") || "0",
+        10,
+      );
       if (serverEpoch > localEpoch) {
         await idb.clearAllCaches().catch(() => {});
         uploadManager.cancelAll();
@@ -421,7 +431,8 @@ export const App: React.FC = () => {
 
   // 5. Upload Manager subscriptions & callbacks
   useEffect(() => {
-    if (typeof window !== "undefined") (window as any).uploadManager = uploadManager;
+    if (typeof window !== "undefined")
+      (window as any).uploadManager = uploadManager;
     const unsubscribe = uploadManager.subscribe((q) => {
       setUploadQueue(q);
     });
@@ -586,7 +597,9 @@ export const App: React.FC = () => {
         const dups = detectDuplicatesInView(items);
         duplicateIds = new Set(dups.map((d) => d.id));
       }
-      result = result.filter((i) => matchItemSearch(i, searchQuery, { duplicateIds }));
+      result = result.filter((i) =>
+        matchItemSearch(i, searchQuery, { duplicateIds }),
+      );
     }
 
     // Filter by Category Chip
@@ -713,7 +726,12 @@ export const App: React.FC = () => {
     id: string,
     e?:
       | React.MouseEvent
-      | { isCheckbox?: boolean; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean },
+      | {
+          isCheckbox?: boolean;
+          shiftKey?: boolean;
+          ctrlKey?: boolean;
+          metaKey?: boolean;
+        },
   ) => {
     const isShift = Boolean(e?.shiftKey);
     const isModifier = Boolean(e?.ctrlKey || e?.metaKey);
@@ -744,7 +762,8 @@ export const App: React.FC = () => {
         // Toggle specific item without clearing selection
         if (next.has(id)) {
           next.delete(id);
-          if (lastSelectedIdRef.current === id) lastSelectedIdRef.current = null;
+          if (lastSelectedIdRef.current === id)
+            lastSelectedIdRef.current = null;
         } else {
           next.add(id);
           lastSelectedIdRef.current = id;
@@ -828,14 +847,8 @@ export const App: React.FC = () => {
         }
       } else if (e.key === " ") {
         if (previewItem) {
-          const isMediaElement =
-            document.activeElement?.tagName === "VIDEO" ||
-            document.activeElement?.tagName === "AUDIO";
-          if (!isMediaElement) {
-            e.preventDefault();
-            setPreviewItem(null);
-            return;
-          }
+          // DrivePreview manages its own Spacebar Quick Look close and media play/pause
+          return;
         } else if (selectedIds.size === 1) {
           e.preventDefault();
           const target = items.find((i) => selectedIds.has(i.id));
@@ -940,10 +953,7 @@ export const App: React.FC = () => {
               targetIdx = Math.max(0, currentIdx - 1);
               break;
             case "ArrowDown":
-              targetIdx = Math.min(
-                visibleItems.length - 1,
-                currentIdx + cols,
-              );
+              targetIdx = Math.min(visibleItems.length - 1, currentIdx + cols);
               break;
             case "ArrowUp":
               targetIdx = Math.max(0, currentIdx - cols);
@@ -1074,10 +1084,7 @@ export const App: React.FC = () => {
     const itemId = target.id;
 
     let currentRev =
-      latestRevsRef.current[itemId] ||
-      itemRevs[itemId] ||
-      target.rev ||
-      1;
+      latestRevsRef.current[itemId] || itemRevs[itemId] || target.rev || 1;
 
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -1106,7 +1113,9 @@ export const App: React.FC = () => {
       } catch (err: any) {
         if (err?.status === 409 || err?.currentRev) {
           currentRev =
-            typeof err.currentRev === "number" ? err.currentRev : currentRev + 1;
+            typeof err.currentRev === "number"
+              ? err.currentRev
+              : currentRev + 1;
           latestRevsRef.current[itemId] = currentRev;
           setItemRevs((prev) => ({ ...prev, [itemId]: currentRev }));
           continue;
@@ -1127,7 +1136,9 @@ export const App: React.FC = () => {
       setItems((prev) =>
         prev.map((i) => (i.id === renameTarget.id ? updated : i)),
       );
-      setPreviewItem((prev) => (prev && prev.id === renameTarget.id ? updated : prev));
+      setPreviewItem((prev) =>
+        prev && prev.id === renameTarget.id ? updated : prev,
+      );
       toast.success(`Renamed to "${newName}"`);
     } catch (err: any) {
       console.error("Rename failed:", err);
@@ -1197,7 +1208,9 @@ export const App: React.FC = () => {
 
   const handleToggleStarItems = async (targets: ItemManifest[]) => {
     if (!manifestKey || targets.length === 0) return;
-    const allStarred = targets.every((i) => i.starred || i.favorite || (i.rating && i.rating > 0));
+    const allStarred = targets.every(
+      (i) => i.starred || i.favorite || (i.rating && i.rating > 0),
+    );
     const nextStar = !allStarred;
 
     const originalItems = items;
@@ -1207,14 +1220,16 @@ export const App: React.FC = () => {
         ...item,
         starred: nextStar,
         favorite: nextStar,
-        rating: nextStar ? (item.rating || 5) : undefined,
+        rating: nextStar ? item.rating || 5 : undefined,
       };
       updatedMap.set(item.id, updated);
     }
 
     // 1. Instant 0ms optimistic UI update across grid, list, preview & sidebar
     setItems((prev) => prev.map((i) => updatedMap.get(i.id) || i));
-    setPreviewItem((prev) => (prev && updatedMap.has(prev.id) ? updatedMap.get(prev.id)! : prev));
+    setPreviewItem((prev) =>
+      prev && updatedMap.has(prev.id) ? updatedMap.get(prev.id)! : prev,
+    );
 
     setSnackbar({
       message: nextStar ? "Added to Starred" : "Removed from Starred",
@@ -1224,13 +1239,17 @@ export const App: React.FC = () => {
     // 2. Coalesced background persistence with automatic rollback on network error
     try {
       await Promise.all(
-        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!))
+        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!)),
       );
     } catch (err) {
       console.error("Toggle star failed, rolling back:", err);
       const targetIds = new Set(targets.map((t) => t.id));
       setItems(originalItems);
-      setPreviewItem((prev) => (prev && targetIds.has(prev.id) ? originalItems.find((i) => i.id === prev.id) || prev : prev));
+      setPreviewItem((prev) =>
+        prev && targetIds.has(prev.id)
+          ? originalItems.find((i) => i.id === prev.id) || prev
+          : prev,
+      );
       setSnackbar({
         message: "Failed to update star rating",
         isOpen: true,
@@ -1256,7 +1275,9 @@ export const App: React.FC = () => {
 
     // 1. Instant 0ms optimistic UI update across grid, list, preview & sidebar
     setItems((prev) => prev.map((i) => updatedMap.get(i.id) || i));
-    setPreviewItem((prev) => (prev && updatedMap.has(prev.id) ? updatedMap.get(prev.id)! : prev));
+    setPreviewItem((prev) =>
+      prev && updatedMap.has(prev.id) ? updatedMap.get(prev.id)! : prev,
+    );
 
     setSnackbar({
       message:
@@ -1269,13 +1290,17 @@ export const App: React.FC = () => {
     // 2. Coalesced background persistence with automatic rollback on network error
     try {
       await Promise.all(
-        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!))
+        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!)),
       );
     } catch (err) {
       console.error("Set rating failed, rolling back:", err);
       const targetIds = new Set(targets.map((t) => t.id));
       setItems(originalItems);
-      setPreviewItem((prev) => (prev && targetIds.has(prev.id) ? originalItems.find((i) => i.id === prev.id) || prev : prev));
+      setPreviewItem((prev) =>
+        prev && targetIds.has(prev.id)
+          ? originalItems.find((i) => i.id === prev.id) || prev
+          : prev,
+      );
       setSnackbar({
         message: "Failed to update rating",
         isOpen: true,
@@ -1394,7 +1419,9 @@ export const App: React.FC = () => {
       new Set(
         items
           .map((i) =>
-            idsToRestore.has(i.id) ? { ...i, trashed: false, trashedAt: null } : i,
+            idsToRestore.has(i.id)
+              ? { ...i, trashed: false, trashedAt: null }
+              : i,
           )
           .filter((i) => !i.trashed)
           .map((i) => i.sha256)
@@ -1500,7 +1527,10 @@ export const App: React.FC = () => {
             console.error(`Failed to delete item ${item.name}:`, itemErr);
           } finally {
             completedCount++;
-            setDeleteProgress({ current: completedCount, total: toDelete.length });
+            setDeleteProgress({
+              current: completedCount,
+              total: toDelete.length,
+            });
           }
         }
       };
@@ -1514,7 +1544,9 @@ export const App: React.FC = () => {
       uploadManager.setExistingHashes(
         new Set(
           items
-            .filter((it) => !toDelete.some((d) => d.id === it.id) && !it.trashed)
+            .filter(
+              (it) => !toDelete.some((d) => d.id === it.id) && !it.trashed,
+            )
             .map((i) => i.sha256)
             .filter(Boolean),
         ),
@@ -1851,7 +1883,10 @@ export const App: React.FC = () => {
         >
           <div className="flex items-center gap-2">
             <Icon name="info" size={16} />
-            <span>New version available ({newVersionAvailable}), please reload to update.</span>
+            <span>
+              New version available ({newVersionAvailable}), please reload to
+              update.
+            </span>
           </div>
           <button
             type="button"
@@ -2053,12 +2088,14 @@ export const App: React.FC = () => {
           }
           onTrash={
             currentRoute !== "trash"
-              ? () => handleTrashItems(items.filter((i) => selectedIds.has(i.id)))
+              ? () =>
+                  handleTrashItems(items.filter((i) => selectedIds.has(i.id)))
               : undefined
           }
           onRestore={
             currentRoute === "trash"
-              ? () => handleRestoreItems(items.filter((i) => selectedIds.has(i.id)))
+              ? () =>
+                  handleRestoreItems(items.filter((i) => selectedIds.has(i.id)))
               : undefined
           }
           onDeleteForever={
@@ -2085,7 +2122,9 @@ export const App: React.FC = () => {
             onSelectItem={(target) => setPreviewItem(target)}
             onNext={() => {
               if (activePreviewList.length <= 1) return;
-              const idx = activePreviewList.findIndex((i) => i.id === previewItem.id);
+              const idx = activePreviewList.findIndex(
+                (i) => i.id === previewItem.id,
+              );
               if (idx !== -1) {
                 const nextIdx = (idx + 1) % activePreviewList.length;
                 setPreviewItem(activePreviewList[nextIdx]);
@@ -2093,9 +2132,13 @@ export const App: React.FC = () => {
             }}
             onPrev={() => {
               if (activePreviewList.length <= 1) return;
-              const idx = activePreviewList.findIndex((i) => i.id === previewItem.id);
+              const idx = activePreviewList.findIndex(
+                (i) => i.id === previewItem.id,
+              );
               if (idx !== -1) {
-                const prevIdx = (idx - 1 + activePreviewList.length) % activePreviewList.length;
+                const prevIdx =
+                  (idx - 1 + activePreviewList.length) %
+                  activePreviewList.length;
                 setPreviewItem(activePreviewList[prevIdx]);
               }
             }}
@@ -2360,7 +2403,7 @@ export const App: React.FC = () => {
       {isWindowDragging && (
         <div className="fixed inset-0 z-[9999] pointer-events-none flex items-center justify-center p-6 bg-surface/80 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
           <div className="max-w-md w-full p-8 rounded-3xl border-2 border-dashed border-accent bg-surface/95 dark:bg-[#1E1F20]/95 shadow-2xl flex flex-col items-center text-center">
-            <div className="w-20 h-20 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mb-4 animate-bounce">
+            <div className="w-20 h-20 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mb-4 transition-transform duration-200 scale-105 shadow-inner">
               <Icon name="upload" size={40} />
             </div>
             <h3 className="text-xl font-bold text-text-primary tracking-tight">

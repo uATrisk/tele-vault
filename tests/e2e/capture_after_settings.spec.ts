@@ -4,7 +4,10 @@ import fs from "node:fs";
 
 const ACCESS_TOKEN = process.env.ACCESS_TOKEN || "A221707544t";
 const PASSPHRASE = "correct horse battery staple purple sunset";
-const SETTINGS_AFTER_DIR = path.resolve(process.cwd(), "docs/screenshots/settings/after");
+const SETTINGS_AFTER_DIR = path.resolve(
+  process.cwd(),
+  "docs/screenshots/settings/after",
+);
 const ICONS_DIR = path.resolve(process.cwd(), "docs/screenshots/icons");
 const ANIMATION_DIR = path.resolve(process.cwd(), "docs/screenshots/animation");
 
@@ -13,22 +16,45 @@ async function unlockVault(page: Page) {
   const tokenInput = page.locator('input[placeholder*="access password"]');
   const unlockHeading = page.locator('h1:has-text("Unlock TeleVault")');
   const setupHeading = page.locator("text=Storage & Privacy Diagnostics");
-  const mainHeader = page.locator('button[aria-label="Account options"]').first();
+  const mainHeader = page
+    .locator('button[aria-label="Account options"]')
+    .first();
 
   const firstScreen = await Promise.race([
-    tokenInput.waitFor({ state: "visible", timeout: 10000 }).then(() => "login").catch(() => null),
-    unlockHeading.waitFor({ state: "visible", timeout: 10000 }).then(() => "unlock").catch(() => null),
-    setupHeading.waitFor({ state: "visible", timeout: 10000 }).then(() => "setup").catch(() => null),
-    mainHeader.waitFor({ state: "visible", timeout: 10000 }).then(() => "main").catch(() => null),
+    tokenInput
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "login")
+      .catch(() => null),
+    unlockHeading
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "unlock")
+      .catch(() => null),
+    setupHeading
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "setup")
+      .catch(() => null),
+    mainHeader
+      .waitFor({ state: "visible", timeout: 10000 })
+      .then(() => "main")
+      .catch(() => null),
   ]);
 
   if (firstScreen === "login") {
     await tokenInput.fill(ACCESS_TOKEN);
     await page.click('button[type="submit"]');
     const nextScreen = await Promise.race([
-      unlockHeading.waitFor({ state: "visible", timeout: 10000 }).then(() => "unlock").catch(() => null),
-      setupHeading.waitFor({ state: "visible", timeout: 10000 }).then(() => "setup").catch(() => null),
-      mainHeader.waitFor({ state: "visible", timeout: 10000 }).then(() => "main").catch(() => null),
+      unlockHeading
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => "unlock")
+        .catch(() => null),
+      setupHeading
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => "setup")
+        .catch(() => null),
+      mainHeader
+        .waitFor({ state: "visible", timeout: 10000 })
+        .then(() => "main")
+        .catch(() => null),
     ]);
     if (nextScreen === "unlock") {
       await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
@@ -69,7 +95,9 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
       await setTheme(page, mode);
 
       // Open Profile menu -> Settings
-      const accountBtn = page.locator('button[aria-label="Account options"]').first();
+      const accountBtn = page
+        .locator('button[aria-label="Account options"]')
+        .first();
       await accountBtn.click();
       await page.waitForTimeout(300);
       await page.click('button[role="menuitem"]:has-text("Settings")');
@@ -80,18 +108,26 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
 
       // 1. Settings Main Page (Simple, roomy, plain English)
       await page.screenshot({
-        path: path.join(SETTINGS_AFTER_DIR, `settings_main_desktop_${mode}.png`),
+        path: path.join(
+          SETTINGS_AFTER_DIR,
+          `settings_main_desktop_${mode}.png`,
+        ),
       });
 
       // 2. Expand collapsed Advanced section
-      const advancedToggle = settingsModal.locator('button:has-text("Advanced")');
+      const advancedToggle = settingsModal.locator(
+        'button:has-text("Advanced")',
+      );
       await advancedToggle.scrollIntoViewIfNeeded();
       await advancedToggle.click();
       await page.waitForTimeout(400);
 
       // Scroll to show Advanced section content
       await page.screenshot({
-        path: path.join(SETTINGS_AFTER_DIR, `settings_advanced_desktop_${mode}.png`),
+        path: path.join(
+          SETTINGS_AFTER_DIR,
+          `settings_advanced_desktop_${mode}.png`,
+        ),
       });
 
       await context.close();
@@ -110,7 +146,9 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
       await setTheme(page, mode);
 
       // Open Profile menu -> Settings
-      const accountBtn = page.locator('button[aria-label="Account options"]').first();
+      const accountBtn = page
+        .locator('button[aria-label="Account options"]')
+        .first();
       await accountBtn.click();
       await page.waitForTimeout(300);
       await page.click('button[role="menuitem"]:has-text("Settings")');
@@ -125,20 +163,27 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
       });
 
       // 2. Mobile Expand Advanced section
-      const advancedToggle = settingsModal.locator('button:has-text("Advanced")');
+      const advancedToggle = settingsModal.locator(
+        'button:has-text("Advanced")',
+      );
       await advancedToggle.scrollIntoViewIfNeeded();
       await advancedToggle.click();
       await page.waitForTimeout(400);
 
       await page.screenshot({
-        path: path.join(SETTINGS_AFTER_DIR, `settings_advanced_mobile_${mode}.png`),
+        path: path.join(
+          SETTINGS_AFTER_DIR,
+          `settings_advanced_mobile_${mode}.png`,
+        ),
       });
 
       await context.close();
     });
   }
 
-  test("Browser tab favicon and iPhone home-screen icon", async ({ browser }) => {
+  test("Browser tab favicon and iPhone home-screen icon", async ({
+    browser,
+  }) => {
     // 1. Desktop Browser Chrome simulation with favicon
     const desktopContext = await browser.newContext({
       viewport: { width: 1000, height: 350 },
@@ -413,7 +458,9 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
     await mobileContext.close();
   });
 
-  test("Fly-into-icon animation frame sequence & reduce-motion proof", async ({ browser }) => {
+  test("Fly-into-icon animation frame sequence & reduce-motion proof", async ({
+    browser,
+  }) => {
     // 1. Capture Animation Frames
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
@@ -435,14 +482,18 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
     await page.evaluate(() => {
       const el = document.createElement("div");
       el.id = "test-fly-element";
-      el.className = "fixed z-50 p-2.5 rounded-xl bg-surface border border-accent shadow-lg flex items-center gap-2 pointer-events-none transition-all duration-300";
+      el.className =
+        "fixed z-50 p-2.5 rounded-xl bg-surface border border-accent shadow-lg flex items-center gap-2 pointer-events-none transition-all duration-300";
       el.style.left = "400px";
       el.style.top = "400px";
-      el.innerHTML = '<span class="text-xs font-semibold text-accent">📄 invoice_oct2026.pdf</span>';
+      el.innerHTML =
+        '<span class="text-xs font-semibold text-accent">📄 invoice_oct2026.pdf</span>';
       document.body.appendChild(el);
     });
     await page.waitForTimeout(60);
-    await page.screenshot({ path: path.join(ANIMATION_DIR, "fly_frame_1.png") });
+    await page.screenshot({
+      path: path.join(ANIMATION_DIR, "fly_frame_1.png"),
+    });
 
     // Capture Frame 2: Mid-flight towards header upload button
     await page.evaluate(() => {
@@ -455,7 +506,9 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
       }
     });
     await page.waitForTimeout(100);
-    await page.screenshot({ path: path.join(ANIMATION_DIR, "fly_frame_2.png") });
+    await page.screenshot({
+      path: path.join(ANIMATION_DIR, "fly_frame_2.png"),
+    });
 
     // Capture Frame 3: Landing into upload icon with pulse effect
     await page.evaluate(() => {
@@ -472,13 +525,20 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
       }
     });
     await page.waitForTimeout(100);
-    await page.screenshot({ path: path.join(ANIMATION_DIR, "fly_frame_3.png") });
+    await page.screenshot({
+      path: path.join(ANIMATION_DIR, "fly_frame_3.png"),
+    });
 
     // Clean up
     await page.evaluate(() => {
       document.getElementById("test-fly-element")?.remove();
       const btn = document.getElementById("header-upload-btn");
-      btn?.classList.remove("scale-125", "bg-accent/20", "ring-2", "ring-accent");
+      btn?.classList.remove(
+        "scale-125",
+        "bg-accent/20",
+        "ring-2",
+        "ring-accent",
+      );
     });
     await context.close();
 

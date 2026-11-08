@@ -48,43 +48,67 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     const itemAMsgIds = [2001, 2002, 2003];
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 101, 1, ?, 27262976, 2, ?)",
-    ).bind(itemAId, "manifest_a_bytes", Date.now()).run();
+    )
+      .bind(itemAId, "manifest_a_bytes", Date.now())
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, 2001, 'f2001', 16777216), (?, 1, 2002, 'f2002', 10485760), (?, 1000, 2003, 'f2003', 2097152)",
-    ).bind(itemAId, itemAId, itemAId).run();
+    )
+      .bind(itemAId, itemAId, itemAId)
+      .run();
 
     // 2. Setup Item B (must stay untouched): chunks msg 2010, 2011, 2012
     const itemBId = "item_b_live_untouched";
     const itemBMsgIds = [2010, 2011, 2012];
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 102, 1, ?, 27262976, 2, ?)",
-    ).bind(itemBId, "manifest_b_bytes", Date.now()).run();
+    )
+      .bind(itemBId, "manifest_b_bytes", Date.now())
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, 2010, 'f2010', 16777216), (?, 1, 2011, 'f2011', 10485760), (?, 1000, 2012, 'f2012', 2097152)",
-    ).bind(itemBId, itemBId, itemBId).run();
+    )
+      .bind(itemBId, itemBId, itemBId)
+      .run();
 
     // 3. Setup Trashed Item C (must stay untouched): chunks msg 2020, 2021
     const itemCId = "item_c_trashed_untouched";
     const itemCMsgIds = [2020, 2021];
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 103, 1, ?, 27262976, 2, ?)",
-    ).bind(itemCId, "manifest_c_trashed_bytes", Date.now()).run();
+    )
+      .bind(itemCId, "manifest_c_trashed_bytes", Date.now())
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, 2020, 'f2020', 16777216), (?, 1, 2021, 'f2021', 10485760)",
-    ).bind(itemCId, itemCId).run();
+    )
+      .bind(itemCId, itemCId)
+      .run();
 
     // 4. Setup Orphan / Pending chunks (must stay untouched): upload_id 'orphan_upload_1', msg 2030, 2031
     const orphanUploadId = "orphan_upload_1";
     const orphanMsgIds = [2030, 2031];
     await env.DB.prepare(
       "INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at) VALUES (?, 0, 2030, 'f2030', ?), (?, 1, 2031, 'f2031', ?)",
-    ).bind(orphanUploadId, Date.now() - 3600000, orphanUploadId, Date.now() - 3600000).run();
+    )
+      .bind(
+        orphanUploadId,
+        Date.now() - 3600000,
+        orphanUploadId,
+        Date.now() - 3600000,
+      )
+      .run();
 
     // Register all messages on Mock Telegram
-    const allExpectedMsgs = [...itemAMsgIds, ...itemBMsgIds, ...itemCMsgIds, ...orphanMsgIds];
+    const allExpectedMsgs = [
+      ...itemAMsgIds,
+      ...itemBMsgIds,
+      ...itemCMsgIds,
+      ...orphanMsgIds,
+    ];
     for (const mid of allExpectedMsgs) {
       mockTelegram.messages.set(mid, {
         message_id: mid,
@@ -107,7 +131,7 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
       env,
     );
     expect(delRes.status).toBe(200);
-    const delBody = await delRes.json() as any;
+    const delBody = (await delRes.json()) as any;
     expect(delBody.ok).toBe(true);
     expect(delBody.deletedChunks).toBe(3); // msg 2001, 2002, 2003
 
@@ -115,29 +139,45 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     for (const mid of itemAMsgIds) {
       expect(mockTelegram.messages.has(mid)).toBe(false);
     }
-    const chunksA = await env.DB.prepare("SELECT * FROM chunks WHERE item_id = ?").bind(itemAId).all();
+    const chunksA = await env.DB.prepare(
+      "SELECT * FROM chunks WHERE item_id = ?",
+    )
+      .bind(itemAId)
+      .all();
     expect(chunksA.results.length).toBe(0);
 
     // 7. PROVE: Item B's chunks (live item) are 100% UNTOUCHED
     for (const mid of itemBMsgIds) {
       expect(mockTelegram.messages.has(mid)).toBe(true);
     }
-    const chunksB = await env.DB.prepare("SELECT message_id FROM chunks WHERE item_id = ? ORDER BY idx ASC").bind(itemBId).all<{ message_id: number }>();
-    expect(chunksB.results.map(r => r.message_id)).toEqual(itemBMsgIds);
+    const chunksB = await env.DB.prepare(
+      "SELECT message_id FROM chunks WHERE item_id = ? ORDER BY idx ASC",
+    )
+      .bind(itemBId)
+      .all<{ message_id: number }>();
+    expect(chunksB.results.map((r) => r.message_id)).toEqual(itemBMsgIds);
 
     // 8. PROVE: Trashed Item C's chunks are 100% UNTOUCHED
     for (const mid of itemCMsgIds) {
       expect(mockTelegram.messages.has(mid)).toBe(true);
     }
-    const chunksC = await env.DB.prepare("SELECT message_id FROM chunks WHERE item_id = ? ORDER BY idx ASC").bind(itemCId).all<{ message_id: number }>();
-    expect(chunksC.results.map(r => r.message_id)).toEqual(itemCMsgIds);
+    const chunksC = await env.DB.prepare(
+      "SELECT message_id FROM chunks WHERE item_id = ? ORDER BY idx ASC",
+    )
+      .bind(itemCId)
+      .all<{ message_id: number }>();
+    expect(chunksC.results.map((r) => r.message_id)).toEqual(itemCMsgIds);
 
     // 9. PROVE: Pending / Orphan chunks are 100% UNTOUCHED
     for (const mid of orphanMsgIds) {
       expect(mockTelegram.messages.has(mid)).toBe(true);
     }
-    const pendingRows = await env.DB.prepare("SELECT message_id FROM pending_chunks WHERE upload_id = ? ORDER BY idx ASC").bind(orphanUploadId).all<{ message_id: number }>();
-    expect(pendingRows.results.map(r => r.message_id)).toEqual(orphanMsgIds);
+    const pendingRows = await env.DB.prepare(
+      "SELECT message_id FROM pending_chunks WHERE upload_id = ? ORDER BY idx ASC",
+    )
+      .bind(orphanUploadId)
+      .all<{ message_id: number }>();
+    expect(pendingRows.results.map((r) => r.message_id)).toEqual(orphanMsgIds);
   });
 
   it("3.1 Delete Safety: aborts with 409 and deletes NOTHING if message ID is cross-referenced by another item or pending upload", async () => {
@@ -148,11 +188,15 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
 
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 104, 1, 'mx', 16777216, 1, ?), (?, 105, 1, 'my', 16777216, 1, ?)",
-    ).bind(itemXId, Date.now(), itemYId, Date.now()).run();
+    )
+      .bind(itemXId, Date.now(), itemYId, Date.now())
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, ?, 'f2099', 16777216), (?, 0, ?, 'f2099', 16777216)",
-    ).bind(itemXId, sharedMsgId, itemYId, sharedMsgId).run();
+    )
+      .bind(itemXId, sharedMsgId, itemYId, sharedMsgId)
+      .run();
 
     mockTelegram.messages.set(sharedMsgId, {
       message_id: sharedMsgId,
@@ -170,7 +214,7 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     );
 
     expect(res.status).toBe(409);
-    const body = await res.json() as any;
+    const body = (await res.json()) as any;
     expect(body.ok).toBe(false);
     expect(body.error).toContain("Safety invariant violation");
 
@@ -178,7 +222,9 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     expect(mockTelegram.messages.has(sharedMsgId)).toBe(true);
 
     // PROVE: Item X still exists in D1
-    const itemX = await env.DB.prepare("SELECT id FROM items WHERE id = ?").bind(itemXId).first();
+    const itemX = await env.DB.prepare("SELECT id FROM items WHERE id = ?")
+      .bind(itemXId)
+      .first();
     expect(itemX).not.toBeNull();
   });
 
@@ -190,7 +236,12 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     expect(chunkCount).toBe(6);
 
     const uploadId = `bench_speed_90mb_${Date.now()}`;
-    const confirmedChunks: Array<{ idx: number; messageId: number; fileId: string; size: number }> = [];
+    const confirmedChunks: Array<{
+      idx: number;
+      messageId: number;
+      fileId: string;
+      size: number;
+    }> = [];
 
     // Inject realistic Telegram pacing delay: ~0.5s network simulation per chunk on mock
     // (Simulates realistic Telegram document ingestion & processing)
@@ -204,7 +255,7 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
       const pieceSize = endByte - startByte;
 
       // Realistic mock pacing delay
-      await new Promise(r => setTimeout(r, PER_CHUNK_PACING_MS));
+      await new Promise((r) => setTimeout(r, PER_CHUNK_PACING_MS));
 
       // Create dummy chunk payload
       const dummyPayload = new Uint8Array(pieceSize);
@@ -228,7 +279,7 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
       );
 
       expect(chunkRes.status).toBe(200);
-      const chunkData = await chunkRes.json() as any;
+      const chunkData = (await chunkRes.json()) as any;
       expect(chunkData.ok).toBe(true);
       confirmedChunks.push({
         idx,
@@ -258,7 +309,7 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     );
 
     expect(commitRes.status).toBe(200);
-    const commitData = await commitRes.json() as any;
+    const commitData = (await commitRes.json()) as any;
     expect(commitData.ok).toBe(true);
 
     const tEnd = Date.now();
@@ -266,7 +317,9 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     const mbUploaded = TOTAL_BYTES / (1024 * 1024);
     const speedMBps = mbUploaded / elapsedSeconds;
 
-    console.log(`[3.3 Speed Benchmark] 90.5 MB (${TOTAL_BYTES} bytes, 6 pieces) uploaded in ${elapsedSeconds.toFixed(2)}s: average ${speedMBps.toFixed(2)} MB/s`);
+    console.log(
+      `[3.3 Speed Benchmark] 90.5 MB (${TOTAL_BYTES} bytes, 6 pieces) uploaded in ${elapsedSeconds.toFixed(2)}s: average ${speedMBps.toFixed(2)} MB/s`,
+    );
 
     // Verify all chunks confirmed in D1
     const dbChunks = await env.DB.prepare(
@@ -279,7 +332,9 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
     // Verify pending_chunks cleaned up
     const pendingRemaining = await env.DB.prepare(
       "SELECT count(*) as count FROM pending_chunks WHERE upload_id = ?",
-    ).bind(uploadId).first<{ count: number }>();
+    )
+      .bind(uploadId)
+      .first<{ count: number }>();
     expect(pendingRemaining?.count).toBe(0);
   });
 });

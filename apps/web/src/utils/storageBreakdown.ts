@@ -33,7 +33,9 @@ export function isVideoItem(mime = "", name = ""): boolean {
   );
 }
 
-export function calculateStorageBreakdown(items: ItemManifest[]): StorageBreakdown {
+export function calculateStorageBreakdown(
+  items: ItemManifest[],
+): StorageBreakdown {
   let photosBytes = 0;
   let photosCount = 0;
   let videosBytes = 0;

@@ -229,7 +229,10 @@ describe("DATA-01: Cancel Upload Endpoint (DELETE /api/uploads/:uploadId)", () =
     )
       .bind(committedItemId, 0, 7777, "file-7777", 1024)
       .run();
-    mockTelegram.messages.set(7777, { message_id: 7777, text: "committed-data" });
+    mockTelegram.messages.set(7777, {
+      message_id: 7777,
+      text: "committed-data",
+    });
 
     // 2. Insert active recent chunk (< 1 hour old)
     const now = Date.now();
@@ -293,5 +296,4 @@ describe("DATA-01: Cancel Upload Endpoint (DELETE /api/uploads/:uploadId)", () =
       .first<{ count: number }>();
     expect(activeCheck?.count).toBe(1);
   });
-
 });

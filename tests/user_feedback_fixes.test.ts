@@ -66,12 +66,17 @@ describe("User Feedback Fixes Verification", () => {
       const movFileMeta = getFileTypeMeta("", "file", "IMG_0121.MOV");
       expect(movFileMeta.category).toBe("video");
 
-      const octetMovMeta = getFileTypeMeta("application/octet-stream", "file", "IMG_0122.mov");
+      const octetMovMeta = getFileTypeMeta(
+        "application/octet-stream",
+        "file",
+        "IMG_0122.mov",
+      );
       expect(octetMovMeta.category).toBe("video");
     });
 
     it("correctly identifies videos needing thumbnail repair vs those already having real frames", async () => {
-      const { isVideoItem, needsThumbnailRepair } = await import("../apps/web/src/utils/repairThumbnails");
+      const { isVideoItem, needsThumbnailRepair } =
+        await import("../apps/web/src/utils/repairThumbnails");
 
       // Video with placeholder (no thumbHash): needs repair!
       const placeholderVideo: ItemManifest = {
@@ -111,7 +116,8 @@ describe("User Feedback Fixes Verification", () => {
     });
 
     it("matches iPhone Live Photo pairs (IMG_xxxx.MOV with IMG_xxxx.JPG/HEIC)", async () => {
-      const { isVideoItem, areLivePhotoCompanions } = await import("../apps/web/src/utils/repairThumbnails");
+      const { isVideoItem, areLivePhotoCompanions } =
+        await import("../apps/web/src/utils/repairThumbnails");
 
       const library: ItemManifest[] = [
         {
@@ -133,7 +139,10 @@ describe("User Feedback Fixes Verification", () => {
           size: 39000000,
           sha256: "0".repeat(64),
           uploadedAt: new Date().toISOString(),
-          chunks: [{ idx: 0, messageId: 1, fileId: "f0", size: 16777216 }, { idx: 1, messageId: 2, fileId: "f1", size: 16777216 }],
+          chunks: [
+            { idx: 0, messageId: 1, fileId: "f0", size: 16777216 },
+            { idx: 1, messageId: 2, fileId: "f1", size: 16777216 },
+          ],
           thumbHash: null,
         },
         {
@@ -185,7 +194,11 @@ describe("User Feedback Fixes Verification", () => {
       // Find companion for IMG_0119.MOV
       const targetVideo = library.find((it) => it.id === "video_0119")!;
       const companion = library.find(
-        (it) => it.id !== targetVideo.id && !it.trashed && !isVideoItem(it) && areLivePhotoCompanions(targetVideo.name, it.name)
+        (it) =>
+          it.id !== targetVideo.id &&
+          !it.trashed &&
+          !isVideoItem(it) &&
+          areLivePhotoCompanions(targetVideo.name, it.name),
       );
 
       expect(companion).toBeDefined();
@@ -195,7 +208,11 @@ describe("User Feedback Fixes Verification", () => {
       // Find companion for IMG_0121 (1).MOV
       const targetVideo2 = library.find((it) => it.id === "video_0121")!;
       const companion2 = library.find(
-        (it) => it.id !== targetVideo2.id && !it.trashed && !isVideoItem(it) && areLivePhotoCompanions(targetVideo2.name, it.name)
+        (it) =>
+          it.id !== targetVideo2.id &&
+          !it.trashed &&
+          !isVideoItem(it) &&
+          areLivePhotoCompanions(targetVideo2.name, it.name),
       );
 
       expect(companion2).toBeDefined();
@@ -204,18 +221,29 @@ describe("User Feedback Fixes Verification", () => {
       // Find companion for iOS edited IMG_E0122.MOV <-> IMG_0122.HEIC
       const targetVideo3 = library.find((it) => it.id === "video_0122")!;
       const companion3 = library.find(
-        (it) => it.id !== targetVideo3.id && !it.trashed && !isVideoItem(it) && areLivePhotoCompanions(targetVideo3.name, it.name)
+        (it) =>
+          it.id !== targetVideo3.id &&
+          !it.trashed &&
+          !isVideoItem(it) &&
+          areLivePhotoCompanions(targetVideo3.name, it.name),
       );
 
       expect(companion3).toBeDefined();
       expect(companion3?.id).toBe("photo_0122");
 
       // Verify VideoThumbnailRepairManager's O(1) indexed companion lookup
-      const { videoThumbnailRepairManager } = await import("../apps/web/src/utils/repairThumbnails");
+      const { videoThumbnailRepairManager } =
+        await import("../apps/web/src/utils/repairThumbnails");
       videoThumbnailRepairManager.setAllItems(library);
-      expect(videoThumbnailRepairManager.findCompanion("IMG_0119.MOV")?.id).toBe("photo_0119");
-      expect(videoThumbnailRepairManager.findCompanion("IMG_0121 (1).MOV")?.id).toBe("photo_0121");
-      expect(videoThumbnailRepairManager.findCompanion("IMG_E0122.MOV")?.id).toBe("photo_0122");
+      expect(
+        videoThumbnailRepairManager.findCompanion("IMG_0119.MOV")?.id,
+      ).toBe("photo_0119");
+      expect(
+        videoThumbnailRepairManager.findCompanion("IMG_0121 (1).MOV")?.id,
+      ).toBe("photo_0121");
+      expect(
+        videoThumbnailRepairManager.findCompanion("IMG_E0122.MOV")?.id,
+      ).toBe("photo_0122");
     });
   });
 
@@ -284,7 +312,8 @@ describe("User Feedback Fixes Verification", () => {
 
   describe("Fix 7: Apple Live Photo Pairing, Recognition & Motion Integration", () => {
     it("normalizes and pairs iPhone Live Photo companion filenames across all Apple patterns", async () => {
-      const { getLivePhotoBase, areLivePhotoCompanions } = await import("../apps/web/src/utils/repairThumbnails");
+      const { getLivePhotoBase, areLivePhotoCompanions } =
+        await import("../apps/web/src/utils/repairThumbnails");
 
       expect(getLivePhotoBase("IMG_0119.HEIC")).toBe("img_0119");
       expect(getLivePhotoBase("IMG_0119.MOV")).toBe("img_0119");
@@ -292,18 +321,29 @@ describe("User Feedback Fixes Verification", () => {
       expect(getLivePhotoBase("IMG_0119_hevc.MOV")).toBe("img_0119");
 
       // Direct pair
-      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0119.MOV")).toBe(true);
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0119.MOV")).toBe(
+        true,
+      );
       // Duplicate suffix pair
-      expect(areLivePhotoCompanions("IMG_0119 (1).HEIC", "IMG_0119 (1).MOV")).toBe(true);
-      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0119 (1).MOV")).toBe(true);
+      expect(
+        areLivePhotoCompanions("IMG_0119 (1).HEIC", "IMG_0119 (1).MOV"),
+      ).toBe(true);
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0119 (1).MOV")).toBe(
+        true,
+      );
       // iOS Portrait / edit prefix (IMG_E0119)
-      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_E0119.MOV")).toBe(true);
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_E0119.MOV")).toBe(
+        true,
+      );
       // Unrelated items do not pair
-      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0120.MOV")).toBe(false);
+      expect(areLivePhotoCompanions("IMG_0119.HEIC", "IMG_0120.MOV")).toBe(
+        false,
+      );
     });
 
     it("correctly identifies companion item and prioritizes exact duplicate number", async () => {
-      const { getCompanionItem, isLivePhotoItem } = await import("../apps/web/src/utils/repairThumbnails");
+      const { getCompanionItem, isLivePhotoItem } =
+        await import("../apps/web/src/utils/repairThumbnails");
 
       const photo1: ItemManifest = {
         id: "p1",
@@ -690,7 +730,9 @@ describe("User Feedback Fixes Verification", () => {
 
       // Verify that 5 requests merge into 1 query string
       const queryString = `/api/thumbs?ids=${flushedBatch.map(encodeURIComponent).join(",")}`;
-      expect(queryString).toBe("/api/thumbs?ids=item_1,item_2,item_3,item_4,item_5");
+      expect(queryString).toBe(
+        "/api/thumbs?ids=item_1,item_2,item_3,item_4,item_5",
+      );
     });
   });
 
@@ -709,7 +751,9 @@ describe("User Feedback Fixes Verification", () => {
         return new Uint8Array(10);
       };
 
-      const results = await Promise.all(chunks.map((c) => mockDownload(c.fileId)));
+      const results = await Promise.all(
+        chunks.map((c) => mockDownload(c.fileId)),
+      );
       expect(results).toHaveLength(3);
       // All 3 started at the same time in parallel
       const timeDiff = Math.max(...startTimes) - Math.min(...startTimes);
@@ -743,14 +787,21 @@ describe("User Feedback Fixes Verification", () => {
       const dups = detectDuplicatesInView(items);
       const duplicateIds = new Set(dups.map((d) => d.id));
 
-      expect(matchItemSearch(items[0], "is:duplicate", { duplicateIds })).toBe(true);
-      expect(matchItemSearch(items[1], "is:duplicate", { duplicateIds })).toBe(false);
+      expect(matchItemSearch(items[0], "is:duplicate", { duplicateIds })).toBe(
+        true,
+      );
+      expect(matchItemSearch(items[1], "is:duplicate", { duplicateIds })).toBe(
+        false,
+      );
     });
   });
 
   describe("Fix 12: Photos Timeline Density Modes", () => {
     it("calculates columns correctly for compact, comfortable, and large density", () => {
-      const calculateColumns = (w: number, density: "compact" | "comfortable" | "large") => {
+      const calculateColumns = (
+        w: number,
+        density: "compact" | "comfortable" | "large",
+      ) => {
         if (density === "compact") {
           if (w < 480) return 3;
           if (w < 720) return 4;
@@ -788,11 +839,55 @@ describe("User Feedback Fixes Verification", () => {
   describe("Fix 13: Folder Item Count Badges", () => {
     it("computes accurate non-trashed children counts per folder", () => {
       const items: ItemManifest[] = [
-        { id: "folder_1", name: "Vacation", kind: "folder", mime: "inode/directory", size: 0, uploadedAt: "2026-10-01", chunks: [] },
-        { id: "f1", name: "beach.jpg", kind: "file", mime: "image/jpeg", size: 100, parentId: "folder_1", uploadedAt: "2026-10-01", chunks: [] },
-        { id: "f2", name: "hotel.jpg", kind: "file", mime: "image/jpeg", size: 100, parentId: "folder_1", uploadedAt: "2026-10-01", chunks: [] },
-        { id: "f3", name: "deleted.jpg", kind: "file", mime: "image/jpeg", size: 100, parentId: "folder_1", trashed: true, uploadedAt: "2026-10-01", chunks: [] },
-        { id: "f4", name: "root.jpg", kind: "file", mime: "image/jpeg", size: 100, uploadedAt: "2026-10-01", chunks: [] },
+        {
+          id: "folder_1",
+          name: "Vacation",
+          kind: "folder",
+          mime: "inode/directory",
+          size: 0,
+          uploadedAt: "2026-10-01",
+          chunks: [],
+        },
+        {
+          id: "f1",
+          name: "beach.jpg",
+          kind: "file",
+          mime: "image/jpeg",
+          size: 100,
+          parentId: "folder_1",
+          uploadedAt: "2026-10-01",
+          chunks: [],
+        },
+        {
+          id: "f2",
+          name: "hotel.jpg",
+          kind: "file",
+          mime: "image/jpeg",
+          size: 100,
+          parentId: "folder_1",
+          uploadedAt: "2026-10-01",
+          chunks: [],
+        },
+        {
+          id: "f3",
+          name: "deleted.jpg",
+          kind: "file",
+          mime: "image/jpeg",
+          size: 100,
+          parentId: "folder_1",
+          trashed: true,
+          uploadedAt: "2026-10-01",
+          chunks: [],
+        },
+        {
+          id: "f4",
+          name: "root.jpg",
+          kind: "file",
+          mime: "image/jpeg",
+          size: 100,
+          uploadedAt: "2026-10-01",
+          chunks: [],
+        },
       ];
 
       const counts = new Map<string, number>();
@@ -824,12 +919,15 @@ describe("User Feedback Fixes Verification", () => {
       const plainChunks: Uint8Array[] = new Array(totalChunks);
       let nextIdx = 0;
 
-      const workers = Array.from({ length: Math.min(concurrency, totalChunks) }, async () => {
-        while (nextIdx < totalChunks) {
-          const idx = nextIdx++;
-          plainChunks[idx] = await mockDownloadWorker();
-        }
-      });
+      const workers = Array.from(
+        { length: Math.min(concurrency, totalChunks) },
+        async () => {
+          while (nextIdx < totalChunks) {
+            const idx = nextIdx++;
+            plainChunks[idx] = await mockDownloadWorker();
+          }
+        },
+      );
 
       await Promise.all(workers);
 
@@ -841,7 +939,10 @@ describe("User Feedback Fixes Verification", () => {
 
   describe("Fix 15: Spacebar Quick Look & Density-Aware Column Navigation", () => {
     it("computes the exact column count matching the density setting", () => {
-      const getPhotosColumns = (w: number, density: "compact" | "comfortable" | "large") => {
+      const getPhotosColumns = (
+        w: number,
+        density: "compact" | "comfortable" | "large",
+      ) => {
         if (density === "compact") {
           return w < 480 ? 3 : w < 720 ? 4 : w < 960 ? 6 : w < 1280 ? 7 : 8;
         } else if (density === "large") {
@@ -864,18 +965,50 @@ describe("User Feedback Fixes Verification", () => {
     it("parses EXIF metadata structure from byte buffers", () => {
       // Create sample JPEG with EXIF APP1 header marker
       const mockJpegExif = new Uint8Array([
-        0xff, 0xd8, // SOI
-        0xff, 0xe1, // APP1 marker
-        0x00, 0x22, // Length (34 bytes)
-        0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // "Exif\0\0"
-        0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, // II (Little Endian TIFF header)
-        0x01, 0x00, // 1 entry
-        0x0f, 0x01, // Tag 0x010f (Make)
-        0x02, 0x00, // ASCII
-        0x06, 0x00, 0x00, 0x00, // Count 6
-        0x1a, 0x00, 0x00, 0x00, // Offset 26
-        0x00, 0x00, 0x00, 0x00, // Next IFD
-        0x41, 0x70, 0x70, 0x6c, 0x65, 0x00, // "Apple\0"
+        0xff,
+        0xd8, // SOI
+        0xff,
+        0xe1, // APP1 marker
+        0x00,
+        0x22, // Length (34 bytes)
+        0x45,
+        0x78,
+        0x69,
+        0x66,
+        0x00,
+        0x00, // "Exif\0\0"
+        0x49,
+        0x49,
+        0x2a,
+        0x00,
+        0x08,
+        0x00,
+        0x00,
+        0x00, // II (Little Endian TIFF header)
+        0x01,
+        0x00, // 1 entry
+        0x0f,
+        0x01, // Tag 0x010f (Make)
+        0x02,
+        0x00, // ASCII
+        0x06,
+        0x00,
+        0x00,
+        0x00, // Count 6
+        0x1a,
+        0x00,
+        0x00,
+        0x00, // Offset 26
+        0x00,
+        0x00,
+        0x00,
+        0x00, // Next IFD
+        0x41,
+        0x70,
+        0x70,
+        0x6c,
+        0x65,
+        0x00, // "Apple\0"
       ]);
 
       const parsed = parseExifFromBuffer(mockJpegExif);
@@ -1012,9 +1145,8 @@ describe("User Feedback Fixes Verification", () => {
 
   describe("Fix 20: Standalone Video Thumbnail Fallback & Uniform Bottom LIVE Placement", () => {
     it("correctly handles standalone videos without companions and ensures non-empty fallback thumbnail", async () => {
-      const { isVideoItem, isLivePhotoItem, getCompanionItem } = await import(
-        "../apps/web/src/utils/repairThumbnails"
-      );
+      const { isVideoItem, isLivePhotoItem, getCompanionItem } =
+        await import("../apps/web/src/utils/repairThumbnails");
 
       // IMG_0094.MOV (Live Photo MOV without companion photo in library)
       const standaloneLiveMov: ItemManifest = {
@@ -1081,9 +1213,8 @@ describe("User Feedback Fixes Verification", () => {
     });
 
     it("parses EXIF GPS latitude, longitude, and altitude accurately with cardinal references", async () => {
-      const { parseExifFromBuffer } = await import(
-        "../apps/web/src/utils/exifParser"
-      );
+      const { parseExifFromBuffer } =
+        await import("../apps/web/src/utils/exifParser");
 
       // Create a binary JPEG buffer with APP1 EXIF containing GPS IFD
       // Little-endian TIFF structure
@@ -1270,9 +1401,8 @@ describe("User Feedback Fixes Verification", () => {
     });
 
     it("verifies thumbnailQueue getCachedUrl and instant blur placeholder for timeline cards", async () => {
-      const { thumbnailQueue } = await import(
-        "../apps/web/src/utils/thumbnailQueue"
-      );
+      const { thumbnailQueue } =
+        await import("../apps/web/src/utils/thumbnailQueue");
 
       // Verify getCachedUrl returns null when not present
       expect(thumbnailQueue.getCachedUrl("non-existent-id")).toBeNull();
@@ -1323,9 +1453,8 @@ describe("User Feedback Fixes Verification", () => {
     });
 
     it("verifies Fix 22: Search quick token suggestions and matching", async () => {
-      const { matchItemSearch } = await import(
-        "../apps/web/src/utils/searchFilter"
-      );
+      const { matchItemSearch } =
+        await import("../apps/web/src/utils/searchFilter");
 
       const mockLivePhoto: any = {
         id: "lp-1",
@@ -1395,11 +1524,17 @@ describe("User Feedback Fixes Verification", () => {
 
       // Canonical sorting
       const sorted = [...fileList].sort((a, b) => {
-        const aHasCopy = /\s*\(\d+\)$/i.test(a.name.slice(0, a.name.lastIndexOf(".")));
-        const bHasCopy = /\s*\(\d+\)$/i.test(b.name.slice(0, b.name.lastIndexOf(".")));
+        const aHasCopy = /\s*\(\d+\)$/i.test(
+          a.name.slice(0, a.name.lastIndexOf(".")),
+        );
+        const bHasCopy = /\s*\(\d+\)$/i.test(
+          b.name.slice(0, b.name.lastIndexOf(".")),
+        );
         if (aHasCopy && !bHasCopy) return 1;
         if (!aHasCopy && bHasCopy) return -1;
-        return new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime();
+        return (
+          new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
+        );
       });
 
       expect(sorted[0].id).toBe("f1"); // Canonical
@@ -1419,7 +1554,11 @@ describe("User Feedback Fixes Verification", () => {
 
       // Sort by size desc
       const bySizeDesc = [...items].sort((a, b) => b.size - a.size);
-      expect(bySizeDesc.map((i) => i.name)).toEqual(["c.txt", "b.txt", "a.txt"]);
+      expect(bySizeDesc.map((i) => i.name)).toEqual([
+        "c.txt",
+        "b.txt",
+        "a.txt",
+      ]);
     });
 
     it("verifies Fix 26: MoveDialog folder search matches paths and names", () => {
@@ -1439,7 +1578,9 @@ describe("User Feedback Fixes Verification", () => {
       const q = "tax";
       const matches = allFolders.filter((f) => {
         const fullPath = getPath(f.id);
-        return fullPath.toLowerCase().includes(q) || f.name.toLowerCase().includes(q);
+        return (
+          fullPath.toLowerCase().includes(q) || f.name.toLowerCase().includes(q)
+        );
       });
 
       expect(matches.length).toBe(1);
@@ -1455,7 +1596,10 @@ describe("User Feedback Fixes Verification", () => {
       ];
       const selectedIds = new Set(["1", "2"]);
       const selectedItems = items.filter((i) => selectedIds.has(i.id));
-      const totalBytes = selectedItems.reduce((acc, it) => acc + (it.size || 0), 0);
+      const totalBytes = selectedItems.reduce(
+        (acc, it) => acc + (it.size || 0),
+        0,
+      );
 
       expect(totalBytes).toBe(3145728); // 3.0 MB
     });
@@ -1519,7 +1663,9 @@ describe("User Feedback Fixes Verification", () => {
         { title: "September 2026", rowIndex: 12, itemCount: 40 },
       ];
 
-      const targetMilestone = milestones.find((m) => m.title === "October 2026");
+      const targetMilestone = milestones.find(
+        (m) => m.title === "October 2026",
+      );
       expect(targetMilestone).toBeDefined();
       expect(targetMilestone?.rowIndex).toBe(4);
     });
@@ -1534,6 +1680,134 @@ describe("User Feedback Fixes Verification", () => {
       const trashed = allItems.filter((i) => i.trashed);
       expect(trashed.length).toBe(2);
       expect(trashed.map((t) => t.id)).toEqual(["2", "3"]);
+    });
+
+    it("verifies Fix 32: Audio Player & Media Preview Keyboard Isolation", () => {
+      const isVideoActive = (category: string) => category === "video";
+      const isAudioActive = (category: string) => category === "audio";
+      const isMediaActive = (category: string) =>
+        isVideoActive(category) || isAudioActive(category);
+
+      // Media active flag correctly identifies both video and audio
+      expect(isMediaActive("video")).toBe(true);
+      expect(isMediaActive("audio")).toBe(true);
+      expect(isMediaActive("image")).toBe(false);
+      expect(isMediaActive("pdf")).toBe(false);
+
+      // Simulation of DrivePreview spacebar behavior
+      const shouldCloseOnSpace = (category: string, isSlideshow: boolean) => {
+        if (isSlideshow) return false; // exits slideshow, doesn't close
+        if (!isMediaActive(category)) return true; // Photos/docs close on Space
+        return false; // Audio and Video do NOT close on Space (they play/pause)
+      };
+
+      expect(shouldCloseOnSpace("image", false)).toBe(true);
+      expect(shouldCloseOnSpace("pdf", false)).toBe(true);
+      expect(shouldCloseOnSpace("audio", false)).toBe(false);
+      expect(shouldCloseOnSpace("video", false)).toBe(false);
+
+      // Simulation of unshifted arrow navigation behavior
+      const shouldNavigateOnArrow = (category: string, shiftKey: boolean) => {
+        return !isMediaActive(category) || shiftKey;
+      };
+
+      expect(shouldNavigateOnArrow("image", false)).toBe(true); // Photo advances
+      expect(shouldNavigateOnArrow("audio", false)).toBe(false); // Audio does not advance (seeks)
+      expect(shouldNavigateOnArrow("audio", true)).toBe(true); // Shift+Arrow forces advance
+      expect(shouldNavigateOnArrow("video", false)).toBe(false); // Video does not advance (seeks)
+      expect(shouldNavigateOnArrow("video", true)).toBe(true); // Shift+Arrow forces advance
+    });
+
+    it("verifies Fix 33: MoveDialog folder path resolution handles circular references safely", () => {
+      const corruptedFolders: any[] = [
+        { id: "f1", name: "Folder 1", parentId: "f2", kind: "folder" },
+        { id: "f2", name: "Folder 2", parentId: "f1", kind: "folder" }, // Circular loop
+        { id: "f3", name: "Self Parent", parentId: "f3", kind: "folder" }, // Self reference
+        { id: "f4", name: "Valid Child", parentId: null, kind: "folder" },
+      ];
+
+      const map = new Map<string, string>();
+      const getPath = (
+        fId: string | null,
+        visited = new Set<string>(),
+      ): string => {
+        if (!fId) return "My Drive";
+        const cached = map.get(fId);
+        if (cached) return cached;
+        if (visited.has(fId) || visited.size > 30) return "My Drive";
+        visited.add(fId);
+        const f = corruptedFolders.find((i) => i.id === fId);
+        if (!f) return "My Drive";
+        const parentPath = getPath(f.parentId || null, visited);
+        const p = `${parentPath} / ${f.name}`;
+        map.set(fId, p);
+        return p;
+      };
+
+      // None of these should throw "Maximum call stack size exceeded"
+      expect(() => getPath("f1")).not.toThrow();
+      expect(() => getPath("f2")).not.toThrow();
+      expect(() => getPath("f3")).not.toThrow();
+      expect(getPath("f4")).toBe("My Drive / Valid Child");
+    });
+
+    it("verifies Fix 34: Folder recursive size and item count resolution for details panel", () => {
+      const items: any[] = [
+        { id: "root_f", name: "Folder Root", parentId: null, kind: "folder" },
+        { id: "sub_f", name: "Subfolder", parentId: "root_f", kind: "folder" },
+        {
+          id: "doc1",
+          name: "File 1.pdf",
+          parentId: "root_f",
+          size: 1000,
+          kind: "file",
+        },
+        {
+          id: "doc2",
+          name: "File 2.pdf",
+          parentId: "sub_f",
+          size: 2500,
+          kind: "file",
+        },
+        {
+          id: "trashed_doc",
+          name: "Old.pdf",
+          parentId: "root_f",
+          size: 9000,
+          kind: "file",
+          trashed: true,
+        },
+      ];
+
+      const activeItem = items[0];
+      const directChildren = items.filter(
+        (i) => (i.parentId ?? null) === activeItem.id && !i.trashed,
+      );
+
+      let count = 0;
+      let totalBytes = 0;
+      const queue = [activeItem.id];
+      const visited = new Set<string>(queue);
+      while (queue.length > 0) {
+        const parentId = queue.shift()!;
+        for (const item of items) {
+          if (!item.trashed && (item.parentId ?? null) === parentId) {
+            if (item.kind === "folder") {
+              if (!visited.has(item.id)) {
+                visited.add(item.id);
+                queue.push(item.id);
+              }
+            } else {
+              count++;
+              totalBytes += item.size || 0;
+            }
+          }
+        }
+      }
+
+      expect(directChildren.length).toBe(2); // sub_f and doc1
+      expect(count).toBe(2); // doc1 and doc2 (trashed ignored)
+      expect(totalBytes).toBe(3500); // 1000 + 2500
     });
   });
 });

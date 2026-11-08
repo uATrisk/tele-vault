@@ -118,7 +118,9 @@ test.describe("Search Options, Filters, Logo, and Settings E2E", () => {
     await expect(page.locator("text=Type").first()).toBeVisible();
 
     // 8. Test Settings Modal
-    const avatarBtn2 = page.locator('button[aria-label="Account options"]').first();
+    const avatarBtn2 = page
+      .locator('button[aria-label="Account options"]')
+      .first();
     await avatarBtn2.click();
     await page.locator('button[role="menuitem"]:has-text("Settings")').click();
 
@@ -131,20 +133,29 @@ test.describe("Search Options, Filters, Logo, and Settings E2E", () => {
     await page.click('button:has-text("15 minutes")');
 
     // Test Change Passphrase section with show/hide password toggle
-    const passInput = page.locator('input[placeholder*="Min 14 characters"]').first();
+    const passInput = page
+      .locator('input[placeholder*="Min 14 characters"]')
+      .first();
     await expect(passInput).toHaveAttribute("type", "password");
 
     // Toggle password visibility
-    const toggleEye = page.locator('button[aria-label="Show password"], button[aria-label="Show passphrase"]').first();
+    const toggleEye = page
+      .locator(
+        'button[aria-label="Show password"], button[aria-label="Show passphrase"]',
+      )
+      .first();
     await toggleEye.click();
     await expect(passInput).toHaveAttribute("type", "text");
-    await page.locator('button[aria-label="Hide password"], button[aria-label="Hide passphrase"]').first().click();
+    await page
+      .locator(
+        'button[aria-label="Hide password"], button[aria-label="Hide passphrase"]',
+      )
+      .first()
+      .click();
     await expect(passInput).toHaveAttribute("type", "password");
 
     // Close Settings
     await page.click('button[aria-label="Close settings"]');
-    await expect(
-      page.locator('h2:has-text("Settings")'),
-    ).not.toBeVisible();
+    await expect(page.locator('h2:has-text("Settings")')).not.toBeVisible();
   });
 });

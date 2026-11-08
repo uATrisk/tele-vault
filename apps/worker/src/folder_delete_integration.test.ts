@@ -49,14 +49,21 @@ describe("Part B.6 Tests: Complete Folder Deletion Flow & Safety", () => {
     const insertItem = async (id: string, seq: number, size: number) => {
       await env.DB.prepare(
         "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, 1, 'hexmanifest', ?, 1, ?)",
-      ).bind(id, seq, size, now).run();
+      )
+        .bind(id, seq, size, now)
+        .run();
     };
 
     const insertChunk = async (itemId: string, msgId: number) => {
       await env.DB.prepare(
         "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, ?, 'fid', 1024)",
-      ).bind(itemId, msgId).run();
-      mockTelegram.messages.set(msgId, { message_id: msgId, text: `chunk-${msgId}` });
+      )
+        .bind(itemId, msgId)
+        .run();
+      mockTelegram.messages.set(msgId, {
+        message_id: msgId,
+        text: `chunk-${msgId}`,
+      });
     };
 
     await insertItem("folder_parent", 1, 0);
@@ -107,16 +114,22 @@ describe("Part B.6 Tests: Complete Folder Deletion Flow & Safety", () => {
         env,
       );
       expect(res.status).toBe(200);
-      const data = await res.json() as any;
+      const data = (await res.json()) as any;
       expect(data.ok).toBe(true);
       expect(data.failedMessages).toEqual([]);
     }
 
     // All deleted files & folders gone from D1
     for (const id of itemsToDelete) {
-      const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(id).first();
+      const row = await env.DB.prepare("SELECT * FROM items WHERE id = ?")
+        .bind(id)
+        .first();
       expect(row).toBeNull();
-      const chunks = await env.DB.prepare("SELECT * FROM chunks WHERE item_id = ?").bind(id).all();
+      const chunks = await env.DB.prepare(
+        "SELECT * FROM chunks WHERE item_id = ?",
+      )
+        .bind(id)
+        .all();
       expect(chunks.results).toHaveLength(0);
     }
 
@@ -126,9 +139,13 @@ describe("Part B.6 Tests: Complete Folder Deletion Flow & Safety", () => {
     }
 
     // CRITICAL SAFETY CHECK: file_survivor MUST SURVIVE in D1 and Telegram!
-    const survivorRow = await env.DB.prepare("SELECT * FROM items WHERE id = 'file_survivor'").first();
+    const survivorRow = await env.DB.prepare(
+      "SELECT * FROM items WHERE id = 'file_survivor'",
+    ).first();
     expect(survivorRow).not.toBeNull();
-    const survivorChunks = await env.DB.prepare("SELECT * FROM chunks WHERE item_id = 'file_survivor'").all();
+    const survivorChunks = await env.DB.prepare(
+      "SELECT * FROM chunks WHERE item_id = 'file_survivor'",
+    ).all();
     expect(survivorChunks.results).toHaveLength(1);
     expect(mockTelegram.messages.has(301)).toBe(true);
   });
@@ -138,11 +155,15 @@ describe("Part B.6 Tests: Complete Folder Deletion Flow & Safety", () => {
     const now = Date.now();
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES ('trash_folder', 10, 1, 'hex', 0, 0, ?)",
-    ).bind(now).run();
+    )
+      .bind(now)
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES ('trash_file_fail', 11, 1, 'hex', 1024, 1, ?)",
-    ).bind(now).run();
+    )
+      .bind(now)
+      .run();
 
     // Message 8888 is NOT in mock Telegram (will fail delete)
     await env.DB.prepare(
@@ -158,7 +179,7 @@ describe("Part B.6 Tests: Complete Folder Deletion Flow & Safety", () => {
       env,
     );
     expect(resFile.status).toBe(200);
-    const dataFile = await resFile.json() as any;
+    const dataFile = (await resFile.json()) as any;
     expect(dataFile.ok).toBe(true);
     expect(dataFile.failedMessages).toHaveLength(1);
     expect(dataFile.failedMessages[0].messageId).toBe(8888);
@@ -172,7 +193,7 @@ describe("Part B.6 Tests: Complete Folder Deletion Flow & Safety", () => {
       env,
     );
     expect(resFolder.status).toBe(200);
-    const dataFolder = await resFolder.json() as any;
+    const dataFolder = (await resFolder.json()) as any;
     expect(dataFolder.ok).toBe(true);
     expect(dataFolder.deletedChunks).toBe(0);
     expect(dataFolder.failedMessages).toHaveLength(0);

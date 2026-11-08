@@ -93,9 +93,9 @@ describe("Image Zoom & Pan Utilities", () => {
     const image = { width: 1000, height: 1000 };
 
     // At zoom 1, pan is always locked to (0, 0)
-    expect(
-      clampPanToViewport({ x: 500, y: 500 }, 1, container, image),
-    ).toEqual({ x: 0, y: 0 });
+    expect(clampPanToViewport({ x: 500, y: 500 }, 1, container, image)).toEqual(
+      { x: 0, y: 0 },
+    );
 
     // At zoom 3, excessive pan is constrained within allowable bounds
     const extremePan = { x: 99999, y: -99999 };

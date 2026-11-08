@@ -94,7 +94,12 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     ).toBeVisible();
 
     // Close modal
-    await modal.locator('button[aria-label="Close Upload Center"], button:has-text("Close")').first().click();
+    await modal
+      .locator(
+        'button[aria-label="Close Upload Center"], button:has-text("Close")',
+      )
+      .first()
+      .click();
     await expect(modal).not.toBeVisible();
   });
 
@@ -177,14 +182,18 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
   test("6. Part D: 'Check my files' and 'Ready to wipe' removed from website UI", async () => {
     // Open Settings Modal
-    const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+    const avatarBtn = page
+      .locator('button[aria-label="Account options"]')
+      .first();
     await expect(avatarBtn).toBeVisible({ timeout: 10000 });
     await avatarBtn.click();
 
     // Verify neither Check my files nor Ready to wipe appear in profile menu
-    await expect(page.locator('text=Check my files')).not.toBeVisible();
-    await expect(page.locator('text=Ready to wipe')).not.toBeVisible();
-    await expect(page.locator('text=Before resetting your phone')).not.toBeVisible();
+    await expect(page.locator("text=Check my files")).not.toBeVisible();
+    await expect(page.locator("text=Ready to wipe")).not.toBeVisible();
+    await expect(
+      page.locator("text=Before resetting your phone"),
+    ).not.toBeVisible();
 
     await page.locator('button[role="menuitem"]:has-text("Settings")').click();
 
@@ -192,27 +201,42 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     await expect(settingsModal).toBeVisible();
 
     // Verify "Check my files" and "Ready to wipe" cards are not in Settings
-    await expect(settingsModal.locator('text=Check my files')).not.toBeVisible();
-    await expect(settingsModal.locator('text=Ready to wipe')).not.toBeVisible();
-    await expect(settingsModal.locator('text=Ready to Wipe')).not.toBeVisible();
+    await expect(
+      settingsModal.locator("text=Check my files"),
+    ).not.toBeVisible();
+    await expect(settingsModal.locator("text=Ready to wipe")).not.toBeVisible();
+    await expect(settingsModal.locator("text=Ready to Wipe")).not.toBeVisible();
 
     // Expand Advanced section if present and re-verify
-    const advancedBtn = settingsModal.locator('button:has-text("Advanced")').first();
+    const advancedBtn = settingsModal
+      .locator('button:has-text("Advanced")')
+      .first();
     if (await advancedBtn.isVisible().catch(() => false)) {
       await advancedBtn.click();
-      await expect(settingsModal.locator('text=Check my files')).not.toBeVisible();
-      await expect(settingsModal.locator('text=Ready to wipe')).not.toBeVisible();
-      await expect(settingsModal.locator('text=Not ready yet')).not.toBeVisible();
+      await expect(
+        settingsModal.locator("text=Check my files"),
+      ).not.toBeVisible();
+      await expect(
+        settingsModal.locator("text=Ready to wipe"),
+      ).not.toBeVisible();
+      await expect(
+        settingsModal.locator("text=Not ready yet"),
+      ).not.toBeVisible();
     }
 
     // Close settings modal
-    await settingsModal.locator('button:has-text("Done"), button[aria-label="Close settings"]').first().click();
+    await settingsModal
+      .locator('button:has-text("Done"), button[aria-label="Close settings"]')
+      .first()
+      .click();
     await expect(settingsModal).not.toBeVisible();
   });
 
   test("7. Part C: Unfinished Uploads automatic cleanup basic setting and 'Remove now' in Settings", async () => {
     // Open Settings Modal
-    const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+    const avatarBtn = page
+      .locator('button[aria-label="Account options"]')
+      .first();
     await expect(avatarBtn).toBeVisible({ timeout: 10000 });
     await avatarBtn.click();
     await page.locator('button[role="menuitem"]:has-text("Settings")').click();
@@ -222,28 +246,43 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
 
     // Verify main Settings page contains Part C setting
     await expect(
-      settingsModal.locator("text=Unfinished uploads are removed automatically within 2 days"),
+      settingsModal.locator(
+        "text=Unfinished uploads are removed automatically within 2 days",
+      ),
     ).toBeVisible({ timeout: 10000 });
 
     // Verify "Remove now" button is visible
-    const removeNowBtn = settingsModal.locator('button:has-text("Remove now")').first();
+    const removeNowBtn = settingsModal
+      .locator('button:has-text("Remove now")')
+      .first();
     await expect(removeNowBtn).toBeVisible();
 
     // Verify leftover size line (e.g., "No unfinished uploads" or leftover bytes)
     await expect(
-      settingsModal.locator("text=/No unfinished uploads|unfinished pieces/i").first(),
+      settingsModal
+        .locator("text=/No unfinished uploads|unfinished pieces/i")
+        .first(),
     ).toBeVisible();
 
     // Verify Advanced section does NOT contain duplicate "Scan leftovers" or "Also include recently paused uploads"
-    const advancedToggle = settingsModal.locator('button:has-text("Advanced")').first();
+    const advancedToggle = settingsModal
+      .locator('button:has-text("Advanced")')
+      .first();
     if (await advancedToggle.isVisible()) {
       await advancedToggle.click();
-      await expect(settingsModal.locator('button:has-text("Scan leftovers")')).not.toBeVisible();
-      await expect(settingsModal.locator('text=Also include recently paused uploads')).not.toBeVisible();
+      await expect(
+        settingsModal.locator('button:has-text("Scan leftovers")'),
+      ).not.toBeVisible();
+      await expect(
+        settingsModal.locator("text=Also include recently paused uploads"),
+      ).not.toBeVisible();
     }
 
     // Close modal
-    await settingsModal.locator('button:has-text("Done"), button[aria-label="Close settings"]').first().click();
+    await settingsModal
+      .locator('button:has-text("Done"), button[aria-label="Close settings"]')
+      .first()
+      .click();
     await expect(settingsModal).not.toBeVisible();
   });
 });

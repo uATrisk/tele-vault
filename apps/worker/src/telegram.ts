@@ -59,7 +59,11 @@ export class AdaptiveTelegramRateLimiter {
 }
 
 // Steady safe channel pacing: starts at ~1 msg / 3s, floor at 2.6s (safe for Telegram's ~20 msg/min channel limit)
-export const globalTelegramRateLimiter = new AdaptiveTelegramRateLimiter(3000, 2600, 60000);
+export const globalTelegramRateLimiter = new AdaptiveTelegramRateLimiter(
+  3000,
+  2600,
+  60000,
+);
 
 export class TelegramRateLimitError extends Error {
   public retryAfter: number;

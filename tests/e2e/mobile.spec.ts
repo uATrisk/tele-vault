@@ -190,7 +190,10 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
     const baseBytes = fs.readFileSync(
       path.resolve(process.cwd(), "tests/e2e/fixtures/mobile-test-photo.jpg"),
     );
-    fs.writeFileSync(fixturePath, Buffer.concat([baseBytes, Buffer.from(`-${uniqueId}`)]));
+    fs.writeFileSync(
+      fixturePath,
+      Buffer.concat([baseBytes, Buffer.from(`-${uniqueId}`)]),
+    );
 
     try {
       const fileInput = page.locator("#televault-file-input");
@@ -279,14 +282,18 @@ test.describe("Mobile Viewport & Touch Ergonomics E2E", () => {
         .locator('[role="menuitem"]:has-text("Delete permanently")')
         .click();
       const confirmDeleteBtn = page
-        .locator('[role="dialog"] button:has-text("Delete permanently"), [role="dialog"] button:has-text("Delete forever")')
+        .locator(
+          '[role="dialog"] button:has-text("Delete permanently"), [role="dialog"] button:has-text("Delete forever")',
+        )
         .first();
       await expect(confirmDeleteBtn).toBeVisible({ timeout: 5000 });
       await confirmDeleteBtn.click();
       await expect(trashedCard).not.toBeVisible({ timeout: 10000 });
     } finally {
       if (fs.existsSync(fixturePath)) {
-        try { fs.unlinkSync(fixturePath); } catch {}
+        try {
+          fs.unlinkSync(fixturePath);
+        } catch {}
       }
     }
 

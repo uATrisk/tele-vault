@@ -11,12 +11,7 @@ import {
 } from "../utils/storageBreakdown";
 
 export type NavRoute =
-  | "drive"
-  | "photos"
-  | "videos"
-  | "recent"
-  | "starred"
-  | "trash";
+  "drive" | "photos" | "videos" | "recent" | "starred" | "trash";
 
 interface DriveSidebarProps {
   currentRoute: NavRoute;

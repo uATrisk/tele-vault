@@ -317,7 +317,10 @@ describe("Uploader CLI Unit Tests", () => {
       const file1Path = path.join(tempDir, "sample1.txt");
       const file2Path = path.join(tempDir, "sample2.txt");
       fs.writeFileSync(file1Path, "hello televault check 1");
-      fs.writeFileSync(file2Path, "hello televault check 2 (missing from vault)");
+      fs.writeFileSync(
+        file2Path,
+        "hello televault check 2 (missing from vault)",
+      );
 
       const sha1 = nodeCrypto
         .createHash("sha256")

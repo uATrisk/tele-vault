@@ -62,7 +62,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           TeleVault
         </h1>
         <p className="text-text-secondary text-center text-xs leading-relaxed mb-6 max-w-xs mx-auto">
-          Enter your private Access Password to connect to your encrypted cloud vault.
+          Enter your private Access Password to connect to your encrypted cloud
+          vault.
         </p>
 
         {error && (

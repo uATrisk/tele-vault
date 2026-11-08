@@ -103,7 +103,9 @@ test.describe("Section 11.F: Previews & Lightbox Suite", () => {
     await expect(modal.locator("text=No active uploads").first()).toBeVisible();
 
     // Close modal
-    const closeBtn = modal.locator('button[aria-label="Close Upload Center"]').first();
+    const closeBtn = modal
+      .locator('button[aria-label="Close Upload Center"]')
+      .first();
     if (await closeBtn.isVisible().catch(() => false)) {
       await closeBtn.click();
     } else {

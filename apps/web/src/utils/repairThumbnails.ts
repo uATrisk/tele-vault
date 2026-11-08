@@ -16,7 +16,9 @@ import {
 } from "../upload/media";
 
 export function isVideoItem(
-  item: ItemManifest | { name: string; mime?: string; kind?: string; trashed?: boolean },
+  item:
+    | ItemManifest
+    | { name: string; mime?: string; kind?: string; trashed?: boolean },
 ): boolean {
   if (item.kind === "folder" || item.trashed) return false;
   const name = item.name.toLowerCase();
@@ -43,8 +45,14 @@ export function needsThumbnailRepair(item: ItemManifest): boolean {
  */
 export function getLivePhotoBase(name: string): string {
   const dot = name.lastIndexOf(".");
-  let base = dot > 0 ? name.slice(0, dot).trim().toLowerCase() : name.trim().toLowerCase();
-  base = base.replace(/\s*\(\d+\)$/, "").replace(/\s*-\s*copy$/i, "").trim();
+  let base =
+    dot > 0
+      ? name.slice(0, dot).trim().toLowerCase()
+      : name.trim().toLowerCase();
+  base = base
+    .replace(/\s*\(\d+\)$/, "")
+    .replace(/\s*-\s*copy$/i, "")
+    .trim();
   base = base.replace(/_hevc$/i, "").trim();
   return base;
 }
@@ -75,7 +83,9 @@ export function getCompanionItem(
   if (candidates.length <= 1) return candidates[0];
   // Prefer exact base name match (e.g. "IMG_0119 (1).MOV" matches "IMG_0119 (1).HEIC")
   const dot = item.name.lastIndexOf(".");
-  const exactNameBase = (dot > 0 ? item.name.slice(0, dot) : item.name).toLowerCase();
+  const exactNameBase = (
+    dot > 0 ? item.name.slice(0, dot) : item.name
+  ).toLowerCase();
   const exactMatch = candidates.find((c) => {
     const cDot = c.name.lastIndexOf(".");
     const cBase = (cDot > 0 ? c.name.slice(0, cDot) : c.name).toLowerCase();
@@ -158,7 +168,10 @@ class VideoThumbnailRepairManager {
     const normMatch = this.companionMap.get(norm);
     if (normMatch) return normMatch;
     return this.allItems.find(
-      (it) => !it.trashed && !isVideoItem(it) && areLivePhotoCompanions(videoName, it.name),
+      (it) =>
+        !it.trashed &&
+        !isVideoItem(it) &&
+        areLivePhotoCompanions(videoName, it.name),
     );
   }
 
@@ -188,13 +201,20 @@ class VideoThumbnailRepairManager {
    * High-speed parallel prefetch: gathers all companion thumbnails for visible items
    * and fetches them in a single batch network request, updating UI in one frame.
    */
-  public async prefetchBatch(items: ItemManifest[], onRepaired?: (id: string, url: string) => void) {
+  public async prefetchBatch(
+    items: ItemManifest[],
+    onRepaired?: (id: string, url: string) => void,
+  ) {
     if (!this.thumbKey) return;
 
     const toPair: { video: ItemManifest; companion: ItemManifest }[] = [];
 
     for (const item of items) {
-      if (!needsThumbnailRepair(item) || this.repairedUrls.has(item.id) || this.failedIds.has(item.id)) {
+      if (
+        !needsThumbnailRepair(item) ||
+        this.repairedUrls.has(item.id) ||
+        this.failedIds.has(item.id)
+      ) {
         continue;
       }
       const companion = this.findCompanion(item.name);
@@ -212,7 +232,12 @@ class VideoThumbnailRepairManager {
     await Promise.all(
       toPair.map(async ({ companion }) => {
         const cached = await idb.getCachedThumb(companion.id).catch(() => null);
-        if (cached && cached.byteLength > 0 && companion.thumbHash && companion.thumbHash.length >= 10) {
+        if (
+          cached &&
+          cached.byteLength > 0 &&
+          companion.thumbHash &&
+          companion.thumbHash.length >= 10
+        ) {
           compThumbMap.set(companion.id, new Uint8Array(cached as any));
         } else {
           needNetworkIds.push(companion.id);
@@ -250,8 +275,13 @@ class VideoThumbnailRepairManager {
     for (const { video, companion } of toPair) {
       const plainThumb = compThumbMap.get(companion.id);
       if (plainThumb && plainThumb.length > 0) {
-        const isJpeg = plainThumb.length >= 2 && plainThumb[0] === 0xff && plainThumb[1] === 0xd8;
-        const blob = new Blob([plainThumb as BlobPart], { type: isJpeg ? "image/jpeg" : "image/webp" });
+        const isJpeg =
+          plainThumb.length >= 2 &&
+          plainThumb[0] === 0xff &&
+          plainThumb[1] === 0xd8;
+        const blob = new Blob([plainThumb as BlobPart], {
+          type: isJpeg ? "image/jpeg" : "image/webp",
+        });
         const url = URL.createObjectURL(blob);
         this.repairedUrls.set(video.id, url);
         if (companion.thumbHash) {
@@ -269,7 +299,11 @@ class VideoThumbnailRepairManager {
         // Fire-and-forget sync to server D1 in background (never blocks UI or queue!)
         (async () => {
           try {
-            const cipher = await encryptThumbnail(this.thumbKey!, hexToBytes(video.id), plainThumb);
+            const cipher = await encryptThumbnail(
+              this.thumbKey!,
+              hexToBytes(video.id),
+              plainThumb,
+            );
             await api.uploadThumb(video.id, bytesToHex(cipher));
           } catch {}
         })();
@@ -301,7 +335,8 @@ class VideoThumbnailRepairManager {
   }
 
   private async processNext() {
-    if (this.activeCount >= this.maxConcurrent || this.queue.length === 0) return;
+    if (this.activeCount >= this.maxConcurrent || this.queue.length === 0)
+      return;
     if (!this.masterKey || !this.thumbKey) return;
 
     const item = this.queue.shift();
@@ -311,13 +346,17 @@ class VideoThumbnailRepairManager {
 
     try {
       // 1. Check if already repaired in IndexedDB with a verified real frame
-      const isFlaggedReal = await idb.get("verified_real_frame_v3_" + item.id).catch(() => null);
+      const isFlaggedReal = await idb
+        .get("verified_real_frame_v3_" + item.id)
+        .catch(() => null);
       if (isFlaggedReal) {
         const cached = await idb.getCachedThumb(item.id);
         if (cached && cached.byteLength > 0) {
           const u8 = new Uint8Array(cached as any);
           const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
-          const blob = new Blob([cached as BlobPart], { type: isJpeg ? "image/jpeg" : "image/webp" });
+          const blob = new Blob([cached as BlobPart], {
+            type: isJpeg ? "image/jpeg" : "image/webp",
+          });
           const url = URL.createObjectURL(blob);
           this.repairedUrls.set(item.id, url);
           this.notifyListeners(item.id, url);
@@ -333,8 +372,15 @@ class VideoThumbnailRepairManager {
 
       if (companion) {
         let plainThumb: Uint8Array | null = null;
-        const cachedComp = await idb.getCachedThumb(companion.id).catch(() => null);
-        if (cachedComp && cachedComp.byteLength > 0 && companion.thumbHash && companion.thumbHash.length >= 10) {
+        const cachedComp = await idb
+          .getCachedThumb(companion.id)
+          .catch(() => null);
+        if (
+          cachedComp &&
+          cachedComp.byteLength > 0 &&
+          companion.thumbHash &&
+          companion.thumbHash.length >= 10
+        ) {
           plainThumb = new Uint8Array(cachedComp as any);
         } else {
           try {
@@ -353,7 +399,10 @@ class VideoThumbnailRepairManager {
         // If companion's thumbnail is not in cache or D1, download companion's chunk 0 and extract it
         if (!plainThumb && companion.chunks && companion.chunks.length > 0) {
           try {
-            const compFileKey = await deriveSubkey(this.masterKey, `file/${companion.id}`);
+            const compFileKey = await deriveSubkey(
+              this.masterKey,
+              `file/${companion.id}`,
+            );
             const compChunk0 = companion.chunks[0];
             const compCipher0 = await api.downloadChunk(compChunk0.fileId);
             const compPlain0 = await decryptChunk(
@@ -363,11 +412,19 @@ class VideoThumbnailRepairManager {
               companion.chunks.length,
               compCipher0,
             );
-            const compFile = new File([compPlain0 as BlobPart], companion.name, {
-              type: companion.mime || "image/jpeg",
-            });
+            const compFile = new File(
+              [compPlain0 as BlobPart],
+              companion.name,
+              {
+                type: companion.mime || "image/jpeg",
+              },
+            );
             const compMeta = await processMediaFile(compFile);
-            if (compMeta.thumbnailBytes && compMeta.thumbnailBytes.length > 0 && compMeta.thumbHash) {
+            if (
+              compMeta.thumbnailBytes &&
+              compMeta.thumbnailBytes.length > 0 &&
+              compMeta.thumbHash
+            ) {
               plainThumb = compMeta.thumbnailBytes;
               await idb.setCachedThumb(companion.id, plainThumb);
               const compCipher = await encryptThumbnail(
@@ -375,20 +432,32 @@ class VideoThumbnailRepairManager {
                 hexToBytes(companion.id),
                 plainThumb,
               );
-              api.uploadThumb(companion.id, bytesToHex(compCipher)).catch(() => {});
+              api
+                .uploadThumb(companion.id, bytesToHex(compCipher))
+                .catch(() => {});
             }
           } catch (e) {
-            console.debug("[repairThumbnails] Companion chunk 0 recovery error:", e);
+            console.debug(
+              "[repairThumbnails] Companion chunk 0 recovery error:",
+              e,
+            );
           }
         }
 
         if (plainThumb && plainThumb.length > 0) {
           // Cache locally in IndexedDB
           await idb.setCachedThumb(item.id, plainThumb);
-          await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
+          await idb
+            .set("verified_real_frame_v3_" + item.id, true)
+            .catch(() => {});
 
-          const isJpeg = plainThumb.length >= 2 && plainThumb[0] === 0xff && plainThumb[1] === 0xd8;
-          const blob = new Blob([plainThumb as BlobPart], { type: isJpeg ? "image/jpeg" : "image/webp" });
+          const isJpeg =
+            plainThumb.length >= 2 &&
+            plainThumb[0] === 0xff &&
+            plainThumb[1] === 0xd8;
+          const blob = new Blob([plainThumb as BlobPart], {
+            type: isJpeg ? "image/jpeg" : "image/webp",
+          });
           const url = URL.createObjectURL(blob);
           this.repairedUrls.set(item.id, url);
           this.notifyListeners(item.id, url);
@@ -461,7 +530,9 @@ class VideoThumbnailRepairManager {
         // Cache locally in IndexedDB
         await idb.setCachedThumb(item.id, frameResult.thumbnailBytes);
         if (frameResult.isRealFrame) {
-          await idb.set("verified_real_frame_v3_" + item.id, true).catch(() => {});
+          await idb
+            .set("verified_real_frame_v3_" + item.id, true)
+            .catch(() => {});
         }
 
         const isJpeg =
@@ -485,7 +556,10 @@ class VideoThumbnailRepairManager {
             );
             await api.uploadThumb(item.id, bytesToHex(cipherThumb));
           } catch (err) {
-            console.debug("[repairThumbnails] Failed to upload thumb to server:", err);
+            console.debug(
+              "[repairThumbnails] Failed to upload thumb to server:",
+              err,
+            );
           }
         })();
       } else {
@@ -493,7 +567,9 @@ class VideoThumbnailRepairManager {
         try {
           const fallbackBytes = generatePlaceholderThumb(item.name, true);
           if (fallbackBytes && fallbackBytes.length > 0) {
-            const blob = new Blob([fallbackBytes as BlobPart], { type: "image/webp" });
+            const blob = new Blob([fallbackBytes as BlobPart], {
+              type: "image/webp",
+            });
             const objectUrl = URL.createObjectURL(blob);
             this.repairedUrls.set(item.id, objectUrl);
             this.notifyListeners(item.id, objectUrl);
@@ -508,7 +584,9 @@ class VideoThumbnailRepairManager {
       try {
         const fallbackBytes = generatePlaceholderThumb(item.name, true);
         if (fallbackBytes && fallbackBytes.length > 0) {
-          const blob = new Blob([fallbackBytes as BlobPart], { type: "image/webp" });
+          const blob = new Blob([fallbackBytes as BlobPart], {
+            type: "image/webp",
+          });
           const objectUrl = URL.createObjectURL(blob);
           this.repairedUrls.set(item.id, objectUrl);
           this.notifyListeners(item.id, objectUrl);

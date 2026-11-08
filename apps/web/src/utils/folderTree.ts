@@ -192,8 +192,10 @@ export function computeDeleteTargetStats(
     }
   }
 
-  const isSingleFolder = !isEmptyTrash && targets.length === 1 && targets[0].kind === "folder";
-  const isSingleFile = !isEmptyTrash && targets.length === 1 && targets[0].kind !== "folder";
+  const isSingleFolder =
+    !isEmptyTrash && targets.length === 1 && targets[0].kind === "folder";
+  const isSingleFile =
+    !isEmptyTrash && targets.length === 1 && targets[0].kind !== "folder";
   const targetName = targets.length === 1 ? targets[0].name : undefined;
 
   let confirmationMessage = "";

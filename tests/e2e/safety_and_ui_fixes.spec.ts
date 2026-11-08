@@ -149,7 +149,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
 
     // Click three-dot menu directly on the unselected folder
     await folderCard.hover();
-    const folderMenuBtn = folderCard.locator('button[aria-label="Folder options"]');
+    const folderMenuBtn = folderCard.locator(
+      'button[aria-label="Folder options"]',
+    );
     await folderMenuBtn.click({ force: true });
 
     // Context menu should appear
@@ -157,7 +159,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await expect(menu).toBeVisible();
 
     // Click "Move to trash" from menu
-    const folderTrashOption = page.getByRole("menuitem", { name: "Move to trash" });
+    const folderTrashOption = page.getByRole("menuitem", {
+      name: "Move to trash",
+    });
     await folderTrashOption.click({ force: true });
 
     // Verify folder card is removed from My Drive view without having been selected first
@@ -175,20 +179,26 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
       const fileMenu = page.locator('div[role="menu"]');
       await expect(fileMenu).toBeVisible();
 
-      const fileTrashOption = page.getByRole("menuitem", { name: "Move to trash" });
+      const fileTrashOption = page.getByRole("menuitem", {
+        name: "Move to trash",
+      });
       await fileTrashOption.click({ force: true });
       await page.waitForTimeout(500);
     }
   });
 
-  test("3. Video Icon rendered for video files (not document icon)", async ({ page }) => {
+  test("3. Video Icon rendered for video files (not document icon)", async ({
+    page,
+  }) => {
     await ensureUnlocked(page);
 
     // Check Upload Center rendering with video item
     const uploadCenterBtn = page.locator("#header-upload-btn");
     await uploadCenterBtn.click();
 
-    const uploadModal = page.locator('div[role="dialog"][aria-label="Upload Center"]');
+    const uploadModal = page.locator(
+      'div[role="dialog"][aria-label="Upload Center"]',
+    );
     await expect(uploadModal).toBeVisible();
 
     // Inject synthetic items including video into upload manager
@@ -198,7 +208,11 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
         mgr.setTestQueue([
           {
             id: "vid-test-1",
-            file: { name: "summer_vacation.mp4", size: 50 * 1024 * 1024, type: "video/mp4" },
+            file: {
+              name: "summer_vacation.mp4",
+              size: 50 * 1024 * 1024,
+              type: "video/mp4",
+            },
             uploadedBytes: 10 * 1024 * 1024,
             totalBytes: 50 * 1024 * 1024,
             speed: 5 * 1024 * 1024,
@@ -219,17 +233,23 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await expect(videoIcon).toBeVisible();
 
     // Close Upload Center
-    await uploadModal.locator('button[aria-label="Close Upload Center"]').click();
+    await uploadModal
+      .locator('button[aria-label="Close Upload Center"]')
+      .click();
   });
 
-  test("4. Upload Center Header Summary, Tab Counts, and Failure Message", async ({ page }) => {
+  test("4. Upload Center Header Summary, Tab Counts, and Failure Message", async ({
+    page,
+  }) => {
     await ensureUnlocked(page);
 
     // Open Upload Center
     const uploadCenterBtn = page.locator("#header-upload-btn");
     await uploadCenterBtn.click();
 
-    const uploadModal = page.locator('div[role="dialog"][aria-label="Upload Center"]');
+    const uploadModal = page.locator(
+      'div[role="dialog"][aria-label="Upload Center"]',
+    );
     await expect(uploadModal).toBeVisible();
 
     // Inject state with 1 verified, 2 uploading, 1 failed
@@ -239,7 +259,11 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
         mgr.setTestQueue([
           {
             id: "up-1",
-            file: { name: "active1.dat", size: 10000000, type: "application/octet-stream" },
+            file: {
+              name: "active1.dat",
+              size: 10000000,
+              type: "application/octet-stream",
+            },
             uploadedBytes: 5000000,
             totalBytes: 10000000,
             speed: 2 * 1024 * 1024,
@@ -251,7 +275,11 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
           },
           {
             id: "up-2",
-            file: { name: "active2.dat", size: 10000000, type: "application/octet-stream" },
+            file: {
+              name: "active2.dat",
+              size: 10000000,
+              type: "application/octet-stream",
+            },
             uploadedBytes: 2000000,
             totalBytes: 10000000,
             speed: 3 * 1024 * 1024,
@@ -275,13 +303,18 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
           },
           {
             id: "up-4",
-            file: { name: "failed.zip", size: 8000000, type: "application/zip" },
+            file: {
+              name: "failed.zip",
+              size: 8000000,
+              type: "application/zip",
+            },
             uploadedBytes: 2000000,
             totalBytes: 8000000,
             speed: 0,
             status: "failed",
             error: "Chunk 1 upload failed after 5 attempts",
-            technicalError: "HTTP 429: Telegram rate limit exceeded. Retry-After: 45s",
+            technicalError:
+              "HTTP 429: Telegram rate limit exceeded. Retry-After: 45s",
             progress: 25,
             verifyMethod: null,
             retries: 5,
@@ -300,7 +333,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await expect(uploadModal.locator("text=/s").first()).toBeVisible();
 
     // Tab counts should reflect exact status
-    const uploadingTab = uploadModal.locator('button:has-text("Uploading (2)")');
+    const uploadingTab = uploadModal.locator(
+      'button:has-text("Uploading (2)")',
+    );
     await expect(uploadingTab).toBeVisible();
 
     const failedTab = uploadModal.locator('button:has-text("Failed (1)")');
@@ -328,13 +363,18 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
           },
           {
             id: "up-4",
-            file: { name: "failed.zip", size: 8000000, type: "application/zip" },
+            file: {
+              name: "failed.zip",
+              size: 8000000,
+              type: "application/zip",
+            },
             uploadedBytes: 2000000,
             totalBytes: 8000000,
             speed: 0,
             status: "failed",
             error: "Chunk 1 upload failed after 5 attempts",
-            technicalError: "HTTP 429: Telegram rate limit exceeded. Retry-After: 45s",
+            technicalError:
+              "HTTP 429: Telegram rate limit exceeded. Retry-After: 45s",
             progress: 25,
             verifyMethod: null,
             retries: 5,
@@ -347,12 +387,16 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await page.waitForTimeout(300);
 
     // Must show "1 verified, 1 failed"
-    await expect(uploadModal.locator("text=1 verified, 1 failed")).toBeVisible();
+    await expect(
+      uploadModal.locator("text=1 verified, 1 failed"),
+    ).toBeVisible();
     // Must NOT show "All completed"
     await expect(uploadModal.locator("text=All completed")).toHaveCount(0);
 
     // Close Upload Center
-    await uploadModal.locator('button[aria-label="Close Upload Center"]').click();
+    await uploadModal
+      .locator('button[aria-label="Close Upload Center"]')
+      .click();
   });
 
   test("5. Cancel & Clean button and Technical Error Details on Failed Upload", async ({
@@ -363,7 +407,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     const uploadCenterBtn = page.locator("#header-upload-btn");
     await uploadCenterBtn.click();
 
-    const uploadModal = page.locator('div[role="dialog"][aria-label="Upload Center"]');
+    const uploadModal = page.locator(
+      'div[role="dialog"][aria-label="Upload Center"]',
+    );
     await expect(uploadModal).toBeVisible();
 
     // Inject 1 failed upload with technical error
@@ -373,13 +419,18 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
         mgr.setTestQueue([
           {
             id: "fail-cleanup-test",
-            file: { name: "corrupted_movie.mkv", size: 50000000, type: "video/x-matroska" },
+            file: {
+              name: "corrupted_movie.mkv",
+              size: 50000000,
+              type: "video/x-matroska",
+            },
             uploadedBytes: 15000000,
             totalBytes: 50000000,
             speed: 0,
             status: "failed",
             error: "Chunk 3 upload failed after 5 attempts",
-            technicalError: "HTTP 429: Telegram rate limit exceeded. Retry-After: 35s",
+            technicalError:
+              "HTTP 429: Telegram rate limit exceeded. Retry-After: 35s",
             progress: 30,
             verifyMethod: null,
             retries: 5,
@@ -398,7 +449,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await expect(cancelCleanBtn).toBeVisible();
 
     // Verify "Show technical details" toggle
-    const toggleDetailsBtn = uploadModal.locator('button:has-text("Show technical details")');
+    const toggleDetailsBtn = uploadModal.locator(
+      'button:has-text("Show technical details")',
+    );
     await expect(toggleDetailsBtn).toBeVisible();
 
     // Click "Show technical details"
@@ -406,7 +459,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
 
     // Verify real error text appears in the UI
     await expect(
-      uploadModal.locator("text=HTTP 429: Telegram rate limit exceeded. Retry-After: 35s"),
+      uploadModal.locator(
+        "text=HTTP 429: Telegram rate limit exceeded. Retry-After: 35s",
+      ),
     ).toBeVisible();
 
     // Click "Cancel & clean"
@@ -414,7 +469,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await page.waitForTimeout(300);
 
     // Close Upload Center
-    await uploadModal.locator('button[aria-label="Close Upload Center"]').click();
+    await uploadModal
+      .locator('button[aria-label="Close Upload Center"]')
+      .click();
   });
 
   test("6. Cleanup Incomplete Banner & Retry Button", async ({ page }) => {
@@ -423,7 +480,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     const uploadCenterBtn = page.locator("#header-upload-btn");
     await uploadCenterBtn.click();
 
-    const uploadModal = page.locator('div[role="dialog"][aria-label="Upload Center"]');
+    const uploadModal = page.locator(
+      'div[role="dialog"][aria-label="Upload Center"]',
+    );
     await expect(uploadModal).toBeVisible();
 
     // Inject cleanupNotice into uploadManager
@@ -432,7 +491,8 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
       if (mgr) {
         mgr._setCleanupNotice({
           type: "warning",
-          message: "Cleanup incomplete: 4 Telegram pieces could not be deleted.",
+          message:
+            "Cleanup incomplete: 4 Telegram pieces could not be deleted.",
           failedUploadId: "u-incomplete",
           isRetrying: false,
           unremovableMessageIds: [1001, 1002, 1003, 1004],
@@ -444,7 +504,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
 
     // Banner should be visible with clear failure message
     await expect(
-      uploadModal.locator("text=Cleanup incomplete: 4 Telegram pieces could not be deleted."),
+      uploadModal.locator(
+        "text=Cleanup incomplete: 4 Telegram pieces could not be deleted.",
+      ),
     ).toBeVisible();
 
     // Retry button should be present
@@ -456,7 +518,9 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     await expect(copyIdsBtn).toBeVisible();
 
     // Close Upload Center
-    await uploadModal.locator('button[aria-label="Close Upload Center"]').click();
+    await uploadModal
+      .locator('button[aria-label="Close Upload Center"]')
+      .click();
   });
 
   test("7. Delete unfinished pieces in Settings with automatic looping progress", async ({
@@ -504,14 +568,20 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     const avatarBtn = page.locator('button[aria-label="Account options"]');
     await avatarBtn.click();
 
-    const settingsOption = page.locator('button[role="menuitem"]:has-text("Settings")');
+    const settingsOption = page.locator(
+      'button[role="menuitem"]:has-text("Settings")',
+    );
     await settingsOption.click();
 
-    const settingsModal = page.locator('div[role="dialog"][aria-labelledby="settings-dialog-title"]');
+    const settingsModal = page.locator(
+      'div[role="dialog"][aria-labelledby="settings-dialog-title"]',
+    );
     await expect(settingsModal).toBeVisible();
 
     // Verify Storage section
-    await expect(settingsModal.getByRole("heading", { name: "Storage" })).toBeVisible();
+    await expect(
+      settingsModal.getByRole("heading", { name: "Storage" }),
+    ).toBeVisible();
 
     // Close Settings
     await settingsModal.locator('button[aria-label="Close settings"]').click();
@@ -542,15 +612,21 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     const avatarBtn = page.locator('button[aria-label="Account options"]');
     await avatarBtn.click();
 
-    const settingsOption = page.locator('button[role="menuitem"]:has-text("Settings")');
+    const settingsOption = page.locator(
+      'button[role="menuitem"]:has-text("Settings")',
+    );
     await settingsOption.click();
 
-    const settingsModal = page.locator('div[role="dialog"][aria-labelledby="settings-dialog-title"]');
+    const settingsModal = page.locator(
+      'div[role="dialog"][aria-labelledby="settings-dialog-title"]',
+    );
     await expect(settingsModal).toBeVisible();
 
     // Check warning message for pieces older than 2 days (48 hours)
     await expect(
-      settingsModal.locator("text=cannot be removed by Telegram bot (older than 2 days)"),
+      settingsModal.locator(
+        "text=cannot be removed by Telegram bot (older than 2 days)",
+      ),
     ).toBeVisible({ timeout: 5000 });
 
     // Check Telegram Message IDs are shown
@@ -559,21 +635,29 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     ).toBeVisible();
 
     // Check "Copy Message IDs" button exists
-    const copyBtn = settingsModal.locator('button:has-text("Copy Message IDs")');
+    const copyBtn = settingsModal.locator(
+      'button:has-text("Copy Message IDs")',
+    );
     await expect(copyBtn).toBeVisible();
 
     // Check "Remove records from database" button exists
-    const removeRecordsBtn = settingsModal.locator('button:has-text("Remove records from database")');
+    const removeRecordsBtn = settingsModal.locator(
+      'button:has-text("Remove records from database")',
+    );
     await expect(removeRecordsBtn).toBeVisible();
 
     // Click "Remove records from database" to open confirmation dialog
     await removeRecordsBtn.click();
 
     // Confirmation dialog should appear asking for confirmation before deleting D1 records
-    const confirmDialog = page.locator('div[role="dialog"]:has-text("Remove stale database records?")');
+    const confirmDialog = page.locator(
+      'div[role="dialog"]:has-text("Remove stale database records?")',
+    );
     await expect(confirmDialog).toBeVisible();
     await expect(
-      confirmDialog.locator("text=Telegram Bot API cannot delete messages older than 48 hours"),
+      confirmDialog.locator(
+        "text=Telegram Bot API cannot delete messages older than 48 hours",
+      ),
     ).toBeVisible();
 
     // Cancel the confirm dialog

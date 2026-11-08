@@ -37,7 +37,7 @@ export function isUntrustedMimeOrExt(name: string, mime: string): boolean {
 
 /**
  * Downloads and decrypts a file from Telegram.
- * 
+ *
  * Performance & Safety Features:
  * 1. Instant Save: If existingBlob is provided (already loaded in viewer), writes directly
  *    to disk without any network requests (0-50ms).

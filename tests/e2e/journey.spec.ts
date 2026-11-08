@@ -171,7 +171,9 @@ test.describe("TeleVault End-to-End User Journey", () => {
       timeout: 15000,
     });
     // Wait for media decryption to settle
-    await expect(page.locator("text=/decrypting/i")).not.toBeVisible({ timeout: 15000 }).catch(() => {});
+    await expect(page.locator("text=/decrypting/i"))
+      .not.toBeVisible({ timeout: 15000 })
+      .catch(() => {});
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "07_lightbox_verified.png"),
     });
@@ -217,8 +219,13 @@ test.describe("TeleVault End-to-End User Journey", () => {
       if (await lockBtn.isVisible().catch(() => false)) {
         await lockBtn.click();
       } else {
-        await page.locator('button[aria-label="Account options"]').first().click();
-        await page.locator('button[role="menuitem"]:has-text("Lock Vault")').click();
+        await page
+          .locator('button[aria-label="Account options"]')
+          .first()
+          .click();
+        await page
+          .locator('button[role="menuitem"]:has-text("Lock Vault")')
+          .click();
       }
     };
 

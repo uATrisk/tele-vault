@@ -98,7 +98,9 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
       const dBytes = uploadedBytes - lastProgressRef.current.bytes;
       if (dBytes > 0) {
         const instantSpeed = dBytes / dt;
-        setSmoothedSpeed((prev) => (prev === 0 ? instantSpeed : prev * 0.7 + instantSpeed * 0.3));
+        setSmoothedSpeed((prev) =>
+          prev === 0 ? instantSpeed : prev * 0.7 + instantSpeed * 0.3,
+        );
       }
       lastProgressRef.current = { bytes: uploadedBytes, timestamp: now };
     }
@@ -111,7 +113,9 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
   const effectiveSpeed = currentSpeed > 0 ? currentSpeed : smoothedSpeed;
   const remainingBytes = Math.max(0, totalBytes - uploadedBytes);
   const activeEta =
-    effectiveSpeed > 0 ? Math.round(remainingBytes / effectiveSpeed) : undefined;
+    effectiveSpeed > 0
+      ? Math.round(remainingBytes / effectiveSpeed)
+      : undefined;
 
   return (
     <div
@@ -125,7 +129,8 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
           <span className="text-text-primary">
-            Uploading {inProgressCount} file{inProgressCount === 1 ? "" : "s"} — {overallPct}%
+            Uploading {inProgressCount} file{inProgressCount === 1 ? "" : "s"} —{" "}
+            {overallPct}%
           </span>
           {effectiveSpeed > 0 && (
             <span className="hidden sm:inline text-text-secondary font-mono text-[11px]">

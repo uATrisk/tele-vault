@@ -164,7 +164,9 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
                 onChange={(e) => setRememberDevice(e.target.checked)}
                 className="rounded border-divider/80 text-accent focus:ring-0 w-4 h-4 cursor-pointer accent-accent"
               />
-              <span className="text-[11px]">Remember on this device for 7 days</span>
+              <span className="text-[11px]">
+                Remember on this device for 7 days
+              </span>
             </label>
           </div>
 

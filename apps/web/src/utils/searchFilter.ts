@@ -5,7 +5,10 @@ import { getFileTypeMeta } from "./fileType";
  * Parses size strings like "10mb", "500kb", "1.5gb", "100b" into bytes.
  */
 function parseBytesString(sizeStr: string): number | null {
-  const match = sizeStr.trim().toLowerCase().match(/^([\d.]+)\s*(b|kb|mb|gb|tb)?$/);
+  const match = sizeStr
+    .trim()
+    .toLowerCase()
+    .match(/^([\d.]+)\s*(b|kb|mb|gb|tb)?$/);
   if (!match) return null;
   const num = parseFloat(match[1]);
   if (isNaN(num)) return null;
@@ -53,14 +56,26 @@ export function matchItemSearch(
   const itemNameLower = item.name.toLowerCase();
 
   for (const token of tokens) {
-    const raw = token.replace(/^["']|["']$/g, "").trim().toLowerCase();
+    const raw = token
+      .replace(/^["']|["']$/g, "")
+      .trim()
+      .toLowerCase();
     if (!raw) continue;
 
     // 1. is:<directive>
     if (raw.startsWith("is:")) {
       const directive = raw.slice(3);
-      if (directive === "starred" || directive === "star" || directive === "fav" || directive === "favorite") {
-        if (!item.starred && !item.favorite && (!item.rating || item.rating <= 0)) {
+      if (
+        directive === "starred" ||
+        directive === "star" ||
+        directive === "fav" ||
+        directive === "favorite"
+      ) {
+        if (
+          !item.starred &&
+          !item.favorite &&
+          (!item.rating || item.rating <= 0)
+        ) {
           return false;
         }
       } else if (directive === "folder") {
@@ -80,8 +95,10 @@ export function matchItemSearch(
       } else if (directive === "archive" || directive === "zip") {
         if (meta.category !== "archive") return false;
       } else if (directive === "live" || directive === "livephoto") {
-        const isMov = /\.mov$/i.test(item.name) || item.mime === "video/quicktime";
-        const isShortMov = isMov && (!item.durationMs || item.durationMs <= 4500);
+        const isMov =
+          /\.mov$/i.test(item.name) || item.mime === "video/quicktime";
+        const isShortMov =
+          isMov && (!item.durationMs || item.durationMs <= 4500);
         const hasLiveName = /(?:img_\d+|img_e\d+)/i.test(item.name);
         if (!isShortMov && !hasLiveName) return false;
       } else if (directive === "heic") {
@@ -147,12 +164,18 @@ export function matchItemSearch(
       const expr = raw.slice(5);
       if (expr.startsWith(">")) {
         const target = parseBytesString(expr.slice(1));
-        if (target !== null && (item.kind === "folder" || item.size <= target)) {
+        if (
+          target !== null &&
+          (item.kind === "folder" || item.size <= target)
+        ) {
           return false;
         }
       } else if (expr.startsWith("<")) {
         const target = parseBytesString(expr.slice(1));
-        if (target !== null && (item.kind === "folder" || item.size >= target)) {
+        if (
+          target !== null &&
+          (item.kind === "folder" || item.size >= target)
+        ) {
           return false;
         }
       }

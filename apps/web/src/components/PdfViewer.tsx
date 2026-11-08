@@ -8,7 +8,11 @@ interface PdfViewerProps {
   size: number;
 }
 
-export const PdfViewer: React.FC<PdfViewerProps> = ({ blobUrl, name, size }) => {
+export const PdfViewer: React.FC<PdfViewerProps> = ({
+  blobUrl,
+  name,
+  size,
+}) => {
   return (
     <div
       data-testid="pdf-viewer"
@@ -18,7 +22,10 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ blobUrl, name, size }) => 
       <div className="flex items-center justify-between px-4 py-2.5 bg-[#131314] border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2 overflow-hidden">
           <Icon name="pdf" size={18} className="text-[#F28B82] shrink-0" />
-          <span title={name} className="text-xs font-semibold text-white truncate max-w-sm">
+          <span
+            title={name}
+            className="text-xs font-semibold text-white truncate max-w-sm"
+          >
             {name}
           </span>
           <span className="text-[11px] font-mono text-white/50 shrink-0">

@@ -112,7 +112,8 @@ export function isProtectedMessage(
   currentSnapshotMsgId: number | null,
 ): boolean {
   if (messageId === 255) return true;
-  if (currentSnapshotMsgId !== null && messageId === currentSnapshotMsgId) return true;
+  if (currentSnapshotMsgId !== null && messageId === currentSnapshotMsgId)
+    return true;
   return false;
 }
 
@@ -456,7 +457,9 @@ app.post("/api/chunks", async (c) => {
 // --- Upload Safety & Keepalive ---
 app.post("/api/uploads/keepalive", async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const uploadIds: string[] = Array.isArray(body?.uploadIds) ? body.uploadIds : [];
+  const uploadIds: string[] = Array.isArray(body?.uploadIds)
+    ? body.uploadIds
+    : [];
   if (uploadIds.length === 0) {
     return c.json({ ok: true, count: 0 });
   }
@@ -568,7 +571,10 @@ app.get("/api/uploads/orphans", async (c) => {
       over48HoursBytes += chunkBytes;
       over48HoursMessageIds.push(r.message_id);
     }
-    oldestCreatedAt = oldestCreatedAt === null ? r.created_at : Math.min(oldestCreatedAt, r.created_at);
+    oldestCreatedAt =
+      oldestCreatedAt === null
+        ? r.created_at
+        : Math.min(oldestCreatedAt, r.created_at);
 
     const existing = grouped.get(r.upload_id);
     if (!existing) {
@@ -595,9 +601,15 @@ app.get("/api/uploads/orphans", async (c) => {
     }
   }
 
-  const hoursRemaining = oldestCreatedAt !== null
-    ? Math.max(0, Math.floor((48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000))
-    : 48;
+  const hoursRemaining =
+    oldestCreatedAt !== null
+      ? Math.max(
+          0,
+          Math.floor(
+            (48 * 3600 * 1000 - (Date.now() - oldestCreatedAt)) / 3600000,
+          ),
+        )
+      : 48;
 
   return c.json({
     ok: true,
@@ -683,7 +695,10 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
 
   const queryLimit = c.req.query("limit");
   const rawLimit = queryLimit || body?.limit;
-  const limit = Math.min(Math.max(1, parseInt(rawLimit?.toString() || "15", 10)), 25);
+  const limit = Math.min(
+    Math.max(1, parseInt(rawLimit?.toString() || "15", 10)),
+    25,
+  );
 
   // Part D: By default exclude anything with a heartbeat in the last 6 hours (not 36),
   // unless user ticks "Also include recently paused uploads" or clicks cleanup
@@ -804,7 +819,9 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
     } catch (err: any) {
       if (
         err?.message &&
-        /not found|cannot be deleted|message to delete not found/i.test(err.message)
+        /not found|cannot be deleted|message to delete not found/i.test(
+          err.message,
+        )
       ) {
         await c.env.DB.prepare(
           "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
@@ -826,7 +843,10 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   // Sync remaining leftover count & bytes in meta so stats immediately reflect cleanup
   await syncLeftoverMeta(c.env.DB, cutoffTime);
 
-  const remainingCount = Math.max(0, totalEligible - deletedCount - over48HoursList.length);
+  const remainingCount = Math.max(
+    0,
+    totalEligible - deletedCount - over48HoursList.length,
+  );
 
   return c.json({
     ok: true,
@@ -1021,7 +1041,10 @@ app.get("/api/chunks/:fileId", async (c) => {
 });
 
 // --- Upload Cancellation & Cleanup (DATA-01) ---
-const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: string) => {
+const handleCancelUpload = async (
+  c: Context<{ Bindings: Env }>,
+  uploadId: string,
+) => {
   if (
     !uploadId ||
     typeof uploadId !== "string" ||
@@ -1034,7 +1057,10 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
   const queryLimit = c.req.query("limit");
   const body = await c.req.json().catch(() => ({}));
   const rawLimit = queryLimit || body?.limit;
-  const limit = Math.min(Math.max(1, parseInt(rawLimit?.toString() || "15", 10)), 25);
+  const limit = Math.min(
+    Math.max(1, parseInt(rawLimit?.toString() || "15", 10)),
+    25,
+  );
 
   const tg = new TelegramClient(c.env);
   const prevUploadId = `${uploadId}_prev`;
@@ -1059,7 +1085,13 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
     "SELECT upload_id, idx, message_id, created_at, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? OR upload_id = ? ORDER BY idx ASC LIMIT ?",
   )
     .bind(uploadId, prevUploadId, limit)
-    .all<{ upload_id: string; idx: number; message_id: number; created_at: number; size_bytes: number }>();
+    .all<{
+      upload_id: string;
+      idx: number;
+      message_id: number;
+      created_at: number;
+      size_bytes: number;
+    }>();
 
   let deletedCount = 0;
   let deletedBytes = 0;
@@ -1112,7 +1144,10 @@ const handleCancelUpload = async (c: Context<{ Bindings: Env }>, uploadId: strin
     }
   }
 
-  const remainingCount = Math.max(0, totalCount - deletedCount - over48HoursList.length);
+  const remainingCount = Math.max(
+    0,
+    totalCount - deletedCount - over48HoursList.length,
+  );
 
   return c.json({
     ok: failedList.length === 0 || deletedCount > 0,
@@ -1139,7 +1174,6 @@ app.post("/api/upload/cancel", async (c) => {
   }
   return handleCancelUpload(c, uploadId);
 });
-
 
 // --- Items (Encrypted Manifests) ---
 app.get("/api/items", async (c) => {
@@ -1396,7 +1430,9 @@ app.put("/api/items/:id", async (c) => {
       return c.json({ ok: true, rev: newRev, seq: newSeq });
     } catch (err: any) {
       if (
-        String(err?.message || "").includes("UNIQUE constraint failed: items.seq") &&
+        String(err?.message || "").includes(
+          "UNIQUE constraint failed: items.seq",
+        ) &&
         retries < 4
       ) {
         retries++;
@@ -1409,7 +1445,10 @@ app.put("/api/items/:id", async (c) => {
     }
   }
 
-  return c.json({ ok: false, error: "Failed to update item sequence after retries" }, 500);
+  return c.json(
+    { ok: false, error: "Failed to update item sequence after retries" },
+    500,
+  );
 });
 
 app.delete("/api/items/:id", async (c) => {
@@ -1707,12 +1746,15 @@ app.get("/api/stats", async (c) => {
   const actualPendingCount = pendingRow?.count || 0;
 
   const leftoverCount = actualPendingCount;
-  const leftoverBytes = actualPendingCount === 0 ? 0 : (pendingRow?.total_size || 0);
+  const leftoverBytes =
+    actualPendingCount === 0 ? 0 : pendingRow?.total_size || 0;
   const leftoverHoursRemaining =
     actualPendingCount > 0 && pendingRow?.oldest_at != null
       ? Math.max(
           0,
-          Math.floor((48 * 3600 * 1000 - (Date.now() - pendingRow.oldest_at)) / 3600000),
+          Math.floor(
+            (48 * 3600 * 1000 - (Date.now() - pendingRow.oldest_at)) / 3600000,
+          ),
         )
       : 48;
 
@@ -1740,7 +1782,14 @@ app.get("/api/budget", async (c) => {
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10);
   const nextReset = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0),
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() + 1,
+      0,
+      0,
+      0,
+    ),
   );
   const reqRow = await c.env.DB.prepare(
     "SELECT count FROM rate_limits WHERE key = ?",

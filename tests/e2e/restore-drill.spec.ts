@@ -86,7 +86,9 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
       'sqlite3 apps/worker/.local-dev.sqlite "DELETE FROM items; DELETE FROM thumbs; DELETE FROM chunks; DELETE FROM pending_chunks; DELETE FROM tombstones;"',
     );
     await page.reload();
-    await expect(page.locator("h1")).toContainText("Unlock TeleVault", { timeout: 15000 });
+    await expect(page.locator("h1")).toContainText("Unlock TeleVault", {
+      timeout: 15000,
+    });
     await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
     await expect(page.locator("header").getByText("TeleVault")).toBeVisible({
@@ -102,7 +104,9 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
     ).toBeVisible({ timeout: 20000 });
 
     // 2. Open Settings -> Advanced -> click "Create snapshot now"
-    const avatarBtn = page.locator('button[aria-label="Account options"]').first();
+    const avatarBtn = page
+      .locator('button[aria-label="Account options"]')
+      .first();
     await avatarBtn.click();
     await page.locator('button[role="menuitem"]:has-text("Settings")').click();
     await expect(page.locator("h2").getByText("Settings")).toBeVisible({
@@ -114,7 +118,11 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
       await advancedBtn.click();
     }
 
-    const snapBtn = page.locator('button:has-text("Create snapshot now"), button:has-text("Pin Snapshot in Telegram")').first();
+    const snapBtn = page
+      .locator(
+        'button:has-text("Create snapshot now"), button:has-text("Pin Snapshot in Telegram")',
+      )
+      .first();
     await expect(snapBtn).toBeVisible({ timeout: 5000 });
     await snapBtn.click();
     await expect(

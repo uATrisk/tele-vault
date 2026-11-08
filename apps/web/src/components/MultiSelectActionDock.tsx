@@ -174,7 +174,11 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
                   aria-label="Move items to folder"
                 >
-                  <Icon name="drive_file_move" size={16} className="text-sky-400" />
+                  <Icon
+                    name="drive_file_move"
+                    size={16}
+                    className="text-sky-400"
+                  />
                   <span className="hidden md:inline">Move</span>
                 </button>
               </Tooltip>

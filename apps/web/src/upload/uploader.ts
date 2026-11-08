@@ -35,6 +35,7 @@ import {
   requestPersistentStorage,
 } from "../utils/wakeLock";
 import { webLockCoordinator } from "../utils/webLocks";
+import { areLivePhotoCompanions } from "../utils/repairThumbnails";
 
 export type UploadStatus =
   | "queued"
@@ -103,7 +104,10 @@ export interface UploadQueueItem {
   abortController?: AbortController;
 }
 
-export function formatDetailedTechnicalError(err: any, retryCount?: number): string {
+export function formatDetailedTechnicalError(
+  err: any,
+  retryCount?: number,
+): string {
   const parts: string[] = [];
   if (err?.status) {
     parts.push(`HTTP Status: ${err.status}`);
@@ -257,9 +261,12 @@ export class UploadManager {
       });
 
       // Periodic heartbeat to protect active, paused, and waiting uploads from orphan cleanup
-      setInterval(() => {
-        this.sendKeepalive();
-      }, 5 * 60 * 1000);
+      setInterval(
+        () => {
+          this.sendKeepalive();
+        },
+        5 * 60 * 1000,
+      );
     }
   }
 
@@ -282,9 +289,7 @@ export class UploadManager {
         sha256: i.sha256,
       }));
     this.existingHashes = new Set(
-      items
-        .filter((i) => !i.trashed && i.sha256)
-        .map((i) => i.sha256!),
+      items.filter((i) => !i.trashed && i.sha256).map((i) => i.sha256!),
     );
   }
 
@@ -545,7 +550,9 @@ export class UploadManager {
   public enqueueFiles(
     files: FileList | File[],
     parentId: string | null = null,
-    existingFiles: (string | { name: string; size: number; parentId?: string | null })[] = [],
+    existingFiles: (
+      string | { name: string; size: number; parentId?: string | null }
+    )[] = [],
     fileHandles?: FileSystemFileHandle[],
   ) {
     const normParentId = parentId || null;
@@ -556,8 +563,10 @@ export class UploadManager {
       const bDot = b.name.lastIndexOf(".");
       const aName = aDot > 0 ? a.name.slice(0, aDot) : a.name;
       const bName = bDot > 0 ? b.name.slice(0, bDot) : b.name;
-      const aHasCopy = /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
-      const bHasCopy = /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
+      const aHasCopy =
+        /\s*\(\d+\)$/i.test(aName) || /\s*-\s*copy$/i.test(aName);
+      const bHasCopy =
+        /\s*\(\d+\)$/i.test(bName) || /\s*-\s*copy$/i.test(bName);
       if (aHasCopy && !bHasCopy) return 1;
       if (!aHasCopy && bHasCopy) return -1;
       return 0;
@@ -569,7 +578,8 @@ export class UploadManager {
         : {
             name: e.name,
             size: e.size,
-            parentId: e.parentId !== undefined ? e.parentId || null : normParentId,
+            parentId:
+              e.parentId !== undefined ? e.parentId || null : normParentId,
           },
     );
 
@@ -689,7 +699,9 @@ export class UploadManager {
           }
         }
 
-        console.log(`[uploader] Skipping duplicate upload: ${file.name} (already in target folder or queue)`);
+        console.log(
+          `[uploader] Skipping duplicate upload: ${file.name} (already in target folder or queue)`,
+        );
         this.queue.push({
           id: uploadId,
           file,
@@ -709,10 +721,22 @@ export class UploadManager {
 
       // If the incoming file had a copy suffix like (1) but no base file existed, normalize to clean canonical name
       const targetName = hasCopySuffix
-        ? `${dot > 0 ? file.name.slice(0, dot).replace(/\s*\(\d+\)$/, "").replace(/\s*-\s*copy$/i, "").trim() : file.name}${ext}`
+        ? `${
+            dot > 0
+              ? file.name
+                  .slice(0, dot)
+                  .replace(/\s*\(\d+\)$/, "")
+                  .replace(/\s*-\s*copy$/i, "")
+                  .trim()
+              : file.name
+          }${ext}`
         : file.name;
 
-      if (currentNames.some((n) => n.trim().toLowerCase() === targetName.trim().toLowerCase())) {
+      if (
+        currentNames.some(
+          (n) => n.trim().toLowerCase() === targetName.trim().toLowerCase(),
+        )
+      ) {
         this.queue.push({
           id: uploadId,
           file,
@@ -863,13 +887,15 @@ export class UploadManager {
           if (res.failedMessages) {
             totalFailed += res.failedMessages.length;
             res.failedMessages.forEach((f) => {
-              if (!unremovableIds.includes(f.messageId)) unremovableIds.push(f.messageId);
+              if (!unremovableIds.includes(f.messageId))
+                unremovableIds.push(f.messageId);
               if (!failedReasons.includes(f.error)) failedReasons.push(f.error);
             });
           }
           if (res.over48HoursMessages) {
             res.over48HoursMessages.forEach((o) => {
-              if (!unremovableIds.includes(o.messageId)) unremovableIds.push(o.messageId);
+              if (!unremovableIds.includes(o.messageId))
+                unremovableIds.push(o.messageId);
               if (!failedReasons.includes(o.error)) failedReasons.push(o.error);
             });
           }
@@ -893,8 +919,12 @@ export class UploadManager {
           message: `Cancelled — ${mb} MB removed from Telegram`,
         };
       } else {
-        const reasonStr = failedReasons.length > 0 ? `: ${failedReasons.join("; ")}` : "";
-        const idListStr = unremovableIds.length > 0 ? ` (Message IDs: ${unremovableIds.slice(0, 5).join(", ")}${unremovableIds.length > 5 ? "..." : ""})` : "";
+        const reasonStr =
+          failedReasons.length > 0 ? `: ${failedReasons.join("; ")}` : "";
+        const idListStr =
+          unremovableIds.length > 0
+            ? ` (Message IDs: ${unremovableIds.slice(0, 5).join(", ")}${unremovableIds.length > 5 ? "..." : ""})`
+            : "";
         this.cleanupNotice = {
           type: "warning",
           message: `Cleanup incomplete — ${remaining || totalFailed || unremovableIds.length} piece(s) could not be removed${reasonStr}${idListStr}`,
@@ -987,13 +1017,15 @@ export class UploadManager {
         if (res.failedMessages) {
           totalFailed += res.failedMessages.length;
           res.failedMessages.forEach((f) => {
-            if (!unremovableIds.includes(f.messageId)) unremovableIds.push(f.messageId);
+            if (!unremovableIds.includes(f.messageId))
+              unremovableIds.push(f.messageId);
             if (!failedReasons.includes(f.error)) failedReasons.push(f.error);
           });
         }
         if (res.over48HoursMessages) {
           res.over48HoursMessages.forEach((o) => {
-            if (!unremovableIds.includes(o.messageId)) unremovableIds.push(o.messageId);
+            if (!unremovableIds.includes(o.messageId))
+              unremovableIds.push(o.messageId);
             if (!failedReasons.includes(o.error)) failedReasons.push(o.error);
           });
         }
@@ -1010,8 +1042,12 @@ export class UploadManager {
           message: `Cleaned up — ${mb} MB removed from Telegram`,
         };
       } else {
-        const reasonStr = failedReasons.length > 0 ? `: ${failedReasons.join("; ")}` : "";
-        const idListStr = unremovableIds.length > 0 ? ` (Message IDs: ${unremovableIds.slice(0, 5).join(", ")}${unremovableIds.length > 5 ? "..." : ""})` : "";
+        const reasonStr =
+          failedReasons.length > 0 ? `: ${failedReasons.join("; ")}` : "";
+        const idListStr =
+          unremovableIds.length > 0
+            ? ` (Message IDs: ${unremovableIds.slice(0, 5).join(", ")}${unremovableIds.length > 5 ? "..." : ""})`
+            : "";
         this.cleanupNotice = {
           type: "warning",
           message: `Still failed${reasonStr}, ${remaining || totalFailed || unremovableIds.length} piece(s) left${idListStr}`,
@@ -1185,7 +1221,10 @@ export class UploadManager {
         nextItem.subStatus = "server_busy";
         nextItem.error = "Server busy — retrying";
         nextItem.retryCount = (nextItem.retryCount || 0) + 1;
-        const delay = Math.min(30000, 2000 * Math.pow(1.5, nextItem.retryCount));
+        const delay = Math.min(
+          30000,
+          2000 * Math.pow(1.5, nextItem.retryCount),
+        );
         setTimeout(() => {
           if (
             nextItem.status === "paused" &&
@@ -1202,7 +1241,10 @@ export class UploadManager {
         nextItem.subStatus = "waiting_connection";
         nextItem.error = "Waiting for connection…";
         nextItem.retryCount = (nextItem.retryCount || 0) + 1;
-        const delay = Math.min(30000, 3000 * Math.pow(1.5, nextItem.retryCount));
+        const delay = Math.min(
+          30000,
+          3000 * Math.pow(1.5, nextItem.retryCount),
+        );
         setTimeout(() => {
           if (
             nextItem.status === "paused" &&
@@ -1321,7 +1363,11 @@ export class UploadManager {
 
     // Upfront duplicate content check: calculate SHA-256 before uploading any chunks
     let upfrontSha256: string | null = null;
-    if (file.size <= 150 * 1024 * 1024 && !isZeroByte && jobRecord.confirmedChunks.length === 0) {
+    if (
+      file.size <= 150 * 1024 * 1024 &&
+      !isZeroByte &&
+      jobRecord.confirmedChunks.length === 0
+    ) {
       try {
         const buf = await file.arrayBuffer();
         const hashBuf = await crypto.subtle.digest("SHA-256", buf);
@@ -1358,7 +1404,6 @@ export class UploadManager {
     const isVideo = isRealVideoItem({ name: file.name, mime: file.type });
     let companionFile: File | undefined = undefined;
     if (isVideo) {
-      const { areLivePhotoCompanions } = await import("../utils/repairThumbnails");
       const compItem = this.queue.find(
         (q) =>
           q.id !== item.id &&
@@ -1377,10 +1422,14 @@ export class UploadManager {
       ? Promise.race([
           (async () => {
             try {
-              const { generate144pPreview } = await import("./webcodecsPreview");
+              const { generate144pPreview } =
+                await import("./webcodecsPreview");
               return await generate144pPreview(file, file.name);
             } catch (e) {
-              console.warn("[uploader] Early 144p preview generation error:", e);
+              console.warn(
+                "[uploader] Early 144p preview generation error:",
+                e,
+              );
               return null;
             }
           })(),
@@ -1434,7 +1483,10 @@ export class UploadManager {
     };
 
     for (let i = 0; i < totalChunks; i++) {
-      if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+      if (
+        (item.status as UploadStatus) === "cancelled" ||
+        item.abortController?.signal.aborted
+      ) {
         return;
       }
 
@@ -1532,11 +1584,14 @@ export class UploadManager {
         networkRetries < MAX_NETWORK_RETRIES &&
         rateLimitRetries < MAX_RATE_LIMIT_RETRIES
       ) {
-        if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
-        return;
-      }
+        if (
+          (item.status as UploadStatus) === "cancelled" ||
+          item.abortController?.signal.aborted
+        ) {
+          return;
+        }
 
-      if ((item.status as UploadStatus) === "paused") {
+        if ((item.status as UploadStatus) === "paused") {
           jobRecord.status = "paused";
           await idb.saveUploadJob(jobRecord);
           return;
@@ -1564,7 +1619,10 @@ export class UploadManager {
               const now = Date.now();
               rollingSamples.push({ time: now, bytes: totalSent });
               const cutoff = now - 3500;
-              while (rollingSamples.length > 2 && rollingSamples[0].time < cutoff) {
+              while (
+                rollingSamples.length > 2 &&
+                rollingSamples[0].time < cutoff
+              ) {
                 rollingSamples.shift();
               }
               if (rollingSamples.length >= 2) {
@@ -1650,7 +1708,10 @@ export class UploadManager {
       }
 
       if (!uploadRes) {
-        if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+        if (
+          (item.status as UploadStatus) === "cancelled" ||
+          item.abortController?.signal.aborted
+        ) {
           return;
         }
         throw new Error(
@@ -1719,7 +1780,10 @@ export class UploadManager {
     const mediaMeta = await mediaMetaPromise;
 
     // 7. Encrypt Manifest & Thumbnail (and upload preview if available)
-    if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+    if (
+      (item.status as UploadStatus) === "cancelled" ||
+      item.abortController?.signal.aborted
+    ) {
       return;
     }
     item.status = "committing";
@@ -1755,7 +1819,10 @@ export class UploadManager {
         }
 
         if (prevRes && prevRes.blob) {
-          const previewKey = await deriveSubkey(mk, `file/${fileIdHex}/preview`);
+          const previewKey = await deriveSubkey(
+            mk,
+            `file/${fileIdHex}/preview`,
+          );
           const pBytes = new Uint8Array(await prevRes.blob.arrayBuffer());
           const pSha256 = prevRes.sha256;
           const pEnc = await encryptChunk(
@@ -1810,7 +1877,10 @@ export class UploadManager {
           item.previewReason = "Preview timed out";
         }
       } catch (prevErr: any) {
-        console.warn("[uploader] 144p preview creation at upload skipped:", prevErr);
+        console.warn(
+          "[uploader] 144p preview creation at upload skipped:",
+          prevErr,
+        );
         previewInfo = null;
         item.previewStatus = "missing";
         item.previewReason = `Preview not possible: ${prevErr?.message || "Encoder failure"}`;
@@ -1865,7 +1935,10 @@ export class UploadManager {
     );
 
     // 8. Idempotent Commit to D1 (Section 5.2)
-    if ((item.status as UploadStatus) === "cancelled" || item.abortController?.signal.aborted) {
+    if (
+      (item.status as UploadStatus) === "cancelled" ||
+      item.abortController?.signal.aborted
+    ) {
       return;
     }
     await api.commitItem({
@@ -2042,7 +2115,12 @@ export class UploadManager {
     // Requirement B: Generate lightweight preview at upload time
     const { isRealVideoItem } = await import("../utils/previewBatchService");
     const uploadFileObj = item.file;
-    if (uploadFileObj && isRealVideoItem(manifest) && this.masterKey && !manifest.preview) {
+    if (
+      uploadFileObj &&
+      isRealVideoItem(manifest) &&
+      this.masterKey &&
+      !manifest.preview
+    ) {
       this.generateUploadPreview(
         item,
         uploadFileObj,
@@ -2067,7 +2145,8 @@ export class UploadManager {
     let currentStep = "file_read";
 
     try {
-      const { generateVideoPreviewWithFallback } = await import("./webcodecsPreview");
+      const { generateVideoPreviewWithFallback } =
+        await import("./webcodecsPreview");
       const prevResult = await generateVideoPreviewWithFallback(
         file,
         file.name,
@@ -2186,7 +2265,10 @@ export class UploadManager {
         this.onItemCommittedCallback(updatedManifest, newRev);
       }
     } catch (err: any) {
-      console.warn(`Preview creation failed for ${file.name} at step ${currentStep}:`, err);
+      console.warn(
+        `Preview creation failed for ${file.name} at step ${currentStep}:`,
+        err,
+      );
       const reason = err?.message || "Preview creation skipped";
       item.previewStatus = "missing";
       item.previewReason = reason.startsWith("Preview not possible")
@@ -2232,7 +2314,12 @@ export class UploadManager {
     if (!item.file || !this.masterKey) return;
     const manifest = item.committedManifest;
     if (!manifest) return;
-    return this.generateUploadPreview(item, item.file, manifest, this.masterKey);
+    return this.generateUploadPreview(
+      item,
+      item.file,
+      manifest,
+      this.masterKey,
+    );
   }
 }
 

@@ -10,17 +10,48 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
   describe("isRealVideoItem filtering", () => {
     it("strictly rejects iPhone DNG photos, RAW images, HEIC, JPEG, PNG, etc.", () => {
       const nonVideoFiles: Array<Partial<ItemManifest>> = [
-        { id: "1", name: "IMG_0052.DNG", mime: "image/x-adobe-dng", kind: "file" },
-        { id: "2", name: "IMG_0053.DNG", mime: "image/x-adobe-dng", kind: "file" },
+        {
+          id: "1",
+          name: "IMG_0052.DNG",
+          mime: "image/x-adobe-dng",
+          kind: "file",
+        },
+        {
+          id: "2",
+          name: "IMG_0053.DNG",
+          mime: "image/x-adobe-dng",
+          kind: "file",
+        },
         { id: "3", name: "IMG_0054.DNG", mime: "image/dng", kind: "file" },
-        { id: "4", name: "photo_vacation.jpg", mime: "image/jpeg", kind: "file" },
+        {
+          id: "4",
+          name: "photo_vacation.jpg",
+          mime: "image/jpeg",
+          kind: "file",
+        },
         { id: "5", name: "snapshot.png", mime: "image/png", kind: "file" },
         { id: "6", name: "IMG_1234.HEIC", mime: "image/heic", kind: "file" },
-        { id: "7", name: "IMG_9999.raw", mime: "application/octet-stream", kind: "file" },
-        { id: "8", name: "document.pdf", mime: "application/pdf", kind: "file" },
+        {
+          id: "7",
+          name: "IMG_9999.raw",
+          mime: "application/octet-stream",
+          kind: "file",
+        },
+        {
+          id: "8",
+          name: "document.pdf",
+          mime: "application/pdf",
+          kind: "file",
+        },
         { id: "9", name: "archive.zip", mime: "application/zip", kind: "file" },
         { id: "10", name: "My Folder", kind: "folder" },
-        { id: "11", name: "trashed_video.mp4", mime: "video/mp4", kind: "file", trashed: true },
+        {
+          id: "11",
+          name: "trashed_video.mp4",
+          mime: "video/mp4",
+          kind: "file",
+          trashed: true,
+        },
       ];
 
       for (const item of nonVideoFiles) {
@@ -32,7 +63,12 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
       const realVideos: Array<Partial<ItemManifest>> = [
         { id: "v1", name: "01.mp4", mime: "video/mp4", kind: "file" },
         { id: "v2", name: "04.mp4", mime: "video/mp4", kind: "file" },
-        { id: "v3", name: "iphone_recording.mov", mime: "video/quicktime", kind: "file" },
+        {
+          id: "v3",
+          name: "iphone_recording.mov",
+          mime: "video/quicktime",
+          kind: "file",
+        },
         { id: "v4", name: "screencast.webm", mime: "video/webm", kind: "file" },
         { id: "v5", name: "movie.mkv", mime: "video/x-matroska", kind: "file" },
         { id: "v6", name: "clip.m4v", mime: "video/x-m4v", kind: "file" },
@@ -55,7 +91,14 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
           size: 20 * 1024 * 1024,
           mime: "image/x-adobe-dng",
           kind: "file" as const,
-          chunks: [{ idx: 0, messageId: 1, fileId: `dng_${i}_0`, size: 20 * 1024 * 1024 }],
+          chunks: [
+            {
+              idx: 0,
+              messageId: 1,
+              fileId: `dng_${i}_0`,
+              size: 20 * 1024 * 1024,
+            },
+          ],
           sha256: `sha_${i}`,
           favorite: false,
           starred: false,
@@ -69,7 +112,9 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
           size: 50 * 1024 * 1024,
           mime: "video/mp4",
           kind: "file" as const,
-          chunks: [{ idx: 0, messageId: 10, fileId: "vid_0", size: 50 * 1024 * 1024 }],
+          chunks: [
+            { idx: 0, messageId: 10, fileId: "vid_0", size: 50 * 1024 * 1024 },
+          ],
           sha256: "sha_done",
           favorite: false,
           starred: false,
@@ -82,7 +127,14 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
             generator: "webcodecs-360p",
             version: 2,
             isSampled: false,
-            chunks: [{ idx: 1000, messageId: 11, fileId: "prev_vid_0", size: 2 * 1024 * 1024 }],
+            chunks: [
+              {
+                idx: 1000,
+                messageId: 11,
+                fileId: "prev_vid_0",
+                size: 2 * 1024 * 1024,
+              },
+            ],
           },
         },
         // 2 videos needing previews (01.mp4 407 MB, 04.mp4 5 MB)
@@ -110,7 +162,14 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
           size: 5 * 1024 * 1024,
           mime: "video/mp4",
           kind: "file" as const,
-          chunks: [{ idx: 0, messageId: 50, fileId: "chunk_04", size: 5 * 1024 * 1024 }],
+          chunks: [
+            {
+              idx: 0,
+              messageId: 50,
+              fileId: "chunk_04",
+              size: 5 * 1024 * 1024,
+            },
+          ],
           sha256: "sha_04",
           favorite: false,
           starred: false,
@@ -136,9 +195,8 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
 
   describe("WebCodecs support check", () => {
     it("reports unsupported in node/insecure environment gracefully without throwing", async () => {
-      const { checkWebCodecsSupport } = await import(
-        "../apps/web/src/upload/webcodecsPreview"
-      );
+      const { checkWebCodecsSupport } =
+        await import("../apps/web/src/upload/webcodecsPreview");
       const res = await checkWebCodecsSupport();
       expect(res.supported).toBe(false);
       expect(res.reason).toBeDefined();
@@ -147,9 +205,8 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
 
   describe("Upload Center stage display", () => {
     it("displays 'Making preview…' when upload is verified but background preview is processing", async () => {
-      const { getPlainStageText } = await import(
-        "../apps/web/src/components/UploadCenterModal"
-      );
+      const { getPlainStageText } =
+        await import("../apps/web/src/components/UploadCenterModal");
 
       const itemMakingPreview: any = {
         id: "item_123",
@@ -180,15 +237,20 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
 
       // Invariant: original is verified, preview failure leaves item status as Verified
       expect(itemFailedPreview.status).toBe("verified");
-      expect(getPlainStageText(itemFailedPreview)).toBe("Preview not possible: WebCodecs not supported");
+      expect(getPlainStageText(itemFailedPreview)).toBe(
+        "Preview not possible: WebCodecs not supported",
+      );
 
       const itemHevcChrome: any = {
         ...itemMakingPreview,
         subStatus: "verified",
         previewStatus: "missing",
-        previewReason: "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+        previewReason:
+          "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
       };
-      expect(getPlainStageText(itemHevcChrome)).toBe("Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.");
+      expect(getPlainStageText(itemHevcChrome)).toBe(
+        "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+      );
 
       const itemReady: any = {
         ...itemMakingPreview,
@@ -201,9 +263,8 @@ describe("Automatic WebCodecs Previews & Batch Filtering Suite", () => {
 
   describe("BackgroundPreviewManager lifecycle", () => {
     it("initializes with default OFF and manages pause/resume/cancel safely", async () => {
-      const { backgroundPreviewManager } = await import(
-        "../apps/web/src/utils/previewBatchService"
-      );
+      const { backgroundPreviewManager } =
+        await import("../apps/web/src/utils/previewBatchService");
 
       const status = backgroundPreviewManager.getStatus();
       expect(status.isEnabled).toBe(false);

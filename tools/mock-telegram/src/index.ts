@@ -509,7 +509,8 @@ export class MockTelegramServer {
       let msgIds: number[] = [];
       try {
         const json = JSON.parse(bodyBuf.toString("utf8"));
-        if (Array.isArray(json.message_ids)) msgIds = json.message_ids.map(Number);
+        if (Array.isArray(json.message_ids))
+          msgIds = json.message_ids.map(Number);
       } catch {}
       if (!msgIds.length) {
         const params = this.parseParams(req, url, bodyBuf);

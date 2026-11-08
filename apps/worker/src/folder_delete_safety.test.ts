@@ -42,15 +42,21 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     const itemId = "file-photos-01";
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 1, 1, 'hexmanifest', 2048, 2, ?)",
-    ).bind(itemId, Date.now()).run();
+    )
+      .bind(itemId, Date.now())
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, 501, 'fid-501', 1024), (?, 1, 502, 'fid-502', 1024)",
-    ).bind(itemId, itemId).run();
+    )
+      .bind(itemId, itemId)
+      .run();
 
     await env.DB.prepare(
       "INSERT INTO thumbs (item_id, bytes, thumb_blob) VALUES (?, '', X'010203')",
-    ).bind(itemId).run();
+    )
+      .bind(itemId)
+      .run();
 
     // Add messages to mock Telegram
     mockTelegram.messages.set(501, { message_id: 501, text: "chunk0" });
@@ -66,7 +72,7 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     );
 
     expect(res.status).toBe(200);
-    const data = await res.json() as any;
+    const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.deletedChunks).toBe(2);
     expect(data.failedMessages).toEqual([]);
@@ -76,36 +82,64 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     expect(mockTelegram.messages.has(502)).toBe(false);
 
     // Verify D1 items, chunks, and thumbs are deleted
-    const itemRow = await env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(itemId).first();
+    const itemRow = await env.DB.prepare("SELECT * FROM items WHERE id = ?")
+      .bind(itemId)
+      .first();
     expect(itemRow).toBeNull();
-    const chunkCount = await env.DB.prepare("SELECT count(*) as c FROM chunks WHERE item_id = ?").bind(itemId).first<{ c: number }>();
+    const chunkCount = await env.DB.prepare(
+      "SELECT count(*) as c FROM chunks WHERE item_id = ?",
+    )
+      .bind(itemId)
+      .first<{ c: number }>();
     expect(chunkCount?.c).toBe(0);
-    const thumbCount = await env.DB.prepare("SELECT count(*) as c FROM thumbs WHERE item_id = ?").bind(itemId).first<{ c: number }>();
+    const thumbCount = await env.DB.prepare(
+      "SELECT count(*) as c FROM thumbs WHERE item_id = ?",
+    )
+      .bind(itemId)
+      .first<{ c: number }>();
     expect(thumbCount?.c).toBe(0);
 
     // Verify tombstone was recorded
-    const tombRow = await env.DB.prepare("SELECT * FROM tombstones WHERE id = ?").bind(itemId).first();
+    const tombRow = await env.DB.prepare(
+      "SELECT * FROM tombstones WHERE id = ?",
+    )
+      .bind(itemId)
+      .first();
     expect(tombRow).not.toBeNull();
   });
 
   it("2. Safety Invariant: Never deletes pinned message 255 or snapshot message", async () => {
     // Record snapshot message ID in meta table
     const snapshotMsgId = 777;
-    await env.DB.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_msg_id', ?)").bind(String(snapshotMsgId)).run();
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_msg_id', ?)",
+    )
+      .bind(String(snapshotMsgId))
+      .run();
 
     const itemId = "file-safety-test";
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 2, 1, 'hexmanifest', 1024, 3, ?)",
-    ).bind(itemId, Date.now()).run();
+    )
+      .bind(itemId, Date.now())
+      .run();
 
     // Chunks include regular chunk (503), message 255, and snapshotMsgId (777)
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, 503, 'fid-503', 1024), (?, 1, 255, 'fid-255', 1024), (?, 2, 777, 'fid-777', 1024)",
-    ).bind(itemId, itemId, itemId).run();
+    )
+      .bind(itemId, itemId, itemId)
+      .run();
 
     mockTelegram.messages.set(503, { message_id: 503, text: "regular-chunk" });
-    mockTelegram.messages.set(255, { message_id: 255, text: "pinned-root-message-255" });
-    mockTelegram.messages.set(777, { message_id: 777, text: "pinned-snapshot-head-777" });
+    mockTelegram.messages.set(255, {
+      message_id: 255,
+      text: "pinned-root-message-255",
+    });
+    mockTelegram.messages.set(777, {
+      message_id: 777,
+      text: "pinned-snapshot-head-777",
+    });
 
     // Call DELETE /api/items/:id
     const res = await worker.fetch(
@@ -117,7 +151,7 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     );
 
     expect(res.status).toBe(200);
-    const data = await res.json() as any;
+    const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
 
     // Regular chunk was deleted
@@ -132,12 +166,16 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     const itemId = "file-failed-tg-delete";
     await env.DB.prepare(
       "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, 3, 1, 'hexmanifest', 1024, 2, ?)",
-    ).bind(itemId, Date.now()).run();
+    )
+      .bind(itemId, Date.now())
+      .run();
 
     // Chunk 504 exists, chunk 9999 does not exist in mock Telegram (will fail delete)
     await env.DB.prepare(
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, 0, 504, 'fid-504', 1024), (?, 1, 9999, 'fid-9999', 1024)",
-    ).bind(itemId, itemId).run();
+    )
+      .bind(itemId, itemId)
+      .run();
 
     mockTelegram.messages.set(504, { message_id: 504, text: "ok-chunk" });
 
@@ -150,7 +188,7 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     );
 
     expect(res.status).toBe(200);
-    const data = await res.json() as any;
+    const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.deletedChunks).toBe(1);
     expect(data.failedMessages.length).toBe(1);
@@ -160,7 +198,10 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
 
   it("4. POST /api/messages/delete allows retrying Telegram message deletion safely", async () => {
     mockTelegram.messages.set(601, { message_id: 601, text: "retry-me" });
-    mockTelegram.messages.set(255, { message_id: 255, text: "never-touch-255" });
+    mockTelegram.messages.set(255, {
+      message_id: 255,
+      text: "never-touch-255",
+    });
 
     const res = await worker.fetch(
       new Request("http://localhost/api/messages/delete", {
@@ -176,7 +217,7 @@ describe("PART B SAFETY & VERIFICATION: Folder Delete from Trash", () => {
     );
 
     expect(res.status).toBe(200);
-    const data = await res.json() as any;
+    const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.results).toEqual([
       { messageId: 601, ok: true },

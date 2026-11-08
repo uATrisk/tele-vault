@@ -23,7 +23,10 @@ export interface MediaMeta {
  * plus a 25-byte ThumbHash blur placeholder stored in the encrypted manifest.
  * For videos, also attempts client-side 360p preview if decodable and short (<8s).
  */
-export async function processMediaFile(file: File, companionFile?: File): Promise<MediaMeta> {
+export async function processMediaFile(
+  file: File,
+  companionFile?: File,
+): Promise<MediaMeta> {
   const isImage =
     file.type.startsWith("image/") ||
     /\.(jpe?g|png|gif|webp|svg|bmp|ico|heic|heif|avif)$/i.test(file.name);
@@ -250,7 +253,8 @@ async function extractFrameWithWebCodecs(
         // Look for sample 0 (or first sync keyframe within chunk 0)
         const s0 =
           trak.samples.find(
-            (s: any) => s.offset >= 0 && s.offset + s.size <= buf.byteLength && s.is_sync,
+            (s: any) =>
+              s.offset >= 0 && s.offset + s.size <= buf.byteLength && s.is_sync,
           ) ||
           trak.samples.find(
             (s: any) => s.offset >= 0 && s.offset + s.size <= buf.byteLength,
@@ -292,12 +296,20 @@ async function extractFrameWithWebCodecs(
   if (trak?.mdia?.minf?.stbl?.stsd?.entries) {
     for (const entry of trak.mdia.minf.stbl.stsd.entries) {
       if (entry.avcC) {
-        const stream = new MP4Box.DataStream(undefined, 0, MP4Box.DataStream.BIG_ENDIAN);
+        const stream = new MP4Box.DataStream(
+          undefined,
+          0,
+          MP4Box.DataStream.BIG_ENDIAN,
+        );
         entry.avcC.write(stream);
         description = new Uint8Array(stream.buffer.slice(8));
         break;
       } else if (entry.hvcC) {
-        const stream = new MP4Box.DataStream(undefined, 0, MP4Box.DataStream.BIG_ENDIAN);
+        const stream = new MP4Box.DataStream(
+          undefined,
+          0,
+          MP4Box.DataStream.BIG_ENDIAN,
+        );
         entry.hvcC.write(stream);
         description = new Uint8Array(stream.buffer.slice(8));
         break;
@@ -312,8 +324,13 @@ async function extractFrameWithWebCodecs(
     description: description || undefined,
   };
 
-  let support = await VideoDecoder.isConfigSupported(effectiveConfig).catch(() => ({ supported: false }));
-  if (!support.supported && (videoTrack.codec.startsWith("hvc1") || videoTrack.codec.startsWith("hev1"))) {
+  let support = await VideoDecoder.isConfigSupported(effectiveConfig).catch(
+    () => ({ supported: false }),
+  );
+  if (
+    !support.supported &&
+    (videoTrack.codec.startsWith("hvc1") || videoTrack.codec.startsWith("hev1"))
+  ) {
     const candidateCodecs = [
       "hvc1.1.6.L93.B0",
       "hvc1.1.6.L63.90",
@@ -326,7 +343,9 @@ async function extractFrameWithWebCodecs(
         ...effectiveConfig,
         codec: c,
       };
-      const altSupport = await VideoDecoder.isConfigSupported(altConfig).catch(() => ({ supported: false }));
+      const altSupport = await VideoDecoder.isConfigSupported(altConfig).catch(
+        () => ({ supported: false }),
+      );
       if (altSupport.supported) {
         effectiveConfig = altConfig;
         support = altSupport;
@@ -424,7 +443,8 @@ async function extractFrameWithHtmlVideo(
 
     const testVid = document.createElement("video");
     const canPlayQuicktime = Boolean(testVid.canPlayType("video/quicktime"));
-    const isMov = /\.(mov|qt)$/i.test(fileName) || blob.type === "video/quicktime";
+    const isMov =
+      /\.(mov|qt)$/i.test(fileName) || blob.type === "video/quicktime";
     // Ensure effectiveBlob carries a valid MIME type recognized by the engine
     const effectiveType = isMov
       ? canPlayQuicktime
@@ -512,7 +532,10 @@ async function extractFrameWithHtmlVideo(
 
         if ((isSolidWhite || isSolidBlank) && !retriedSeek) {
           retriedSeek = true;
-          const secondSeek = Math.min(4.0, Math.max(0.6, (video.duration || 2) * 0.25));
+          const secondSeek = Math.min(
+            4.0,
+            Math.max(0.6, (video.duration || 2) * 0.25),
+          );
           try {
             video.currentTime = secondSeek;
             return; // Wait for onseeked to capture real content
@@ -549,7 +572,9 @@ async function extractFrameWithHtmlVideo(
       cleanup();
       if (isMov && effectiveBlob !== blob) {
         // Fallback to original blob for Safari / WebKit native MOV support
-        const rawBlob = blob.type ? blob : new Blob([blob], { type: "video/quicktime" });
+        const rawBlob = blob.type
+          ? blob
+          : new Blob([blob], { type: "video/quicktime" });
         const rawUrl = URL.createObjectURL(rawBlob);
         const fallbackVid = document.createElement("video");
         fallbackVid.preload = "auto";
@@ -564,7 +589,8 @@ async function extractFrameWithHtmlVideo(
         document.body.appendChild(fallbackVid);
 
         const fbTimeout = setTimeout(() => {
-          if (fallbackVid.parentNode) fallbackVid.parentNode.removeChild(fallbackVid);
+          if (fallbackVid.parentNode)
+            fallbackVid.parentNode.removeChild(fallbackVid);
           URL.revokeObjectURL(rawUrl);
           reject(new Error("Video metadata decode error (fallback timeout)"));
         }, 4000);
@@ -578,12 +604,19 @@ async function extractFrameWithHtmlVideo(
           c.width = w;
           c.height = h;
           c.getContext("2d")?.drawImage(fallbackVid, 0, 0, w, h);
-          if (fallbackVid.parentNode) fallbackVid.parentNode.removeChild(fallbackVid);
-          resolve({ canvas: c, width: w, height: h, durationMs: Math.round((fallbackVid.duration || 0) * 1000) });
+          if (fallbackVid.parentNode)
+            fallbackVid.parentNode.removeChild(fallbackVid);
+          resolve({
+            canvas: c,
+            width: w,
+            height: h,
+            durationMs: Math.round((fallbackVid.duration || 0) * 1000),
+          });
         };
         fallbackVid.onerror = () => {
           clearTimeout(fbTimeout);
-          if (fallbackVid.parentNode) fallbackVid.parentNode.removeChild(fallbackVid);
+          if (fallbackVid.parentNode)
+            fallbackVid.parentNode.removeChild(fallbackVid);
           URL.revokeObjectURL(rawUrl);
           reject(new Error("Video metadata decode error"));
         };
@@ -622,7 +655,10 @@ export async function extractVideoFrame(
     buf = input;
     blob = new Blob([buf]);
   } else if (input instanceof Uint8Array) {
-    buf = input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
+    buf = input.buffer.slice(
+      input.byteOffset,
+      input.byteOffset + input.byteLength,
+    ) as ArrayBuffer;
     blob = new Blob([buf]);
   } else {
     blob = input;
@@ -696,14 +732,20 @@ export async function extractVideoFrameMultiChunk(
   const buf0: ArrayBuffer =
     chunk0 instanceof ArrayBuffer
       ? chunk0
-      : (chunk0.buffer.slice(chunk0.byteOffset, chunk0.byteOffset + chunk0.byteLength) as ArrayBuffer);
+      : (chunk0.buffer.slice(
+          chunk0.byteOffset,
+          chunk0.byteOffset + chunk0.byteLength,
+        ) as ArrayBuffer);
 
   let bufLast: ArrayBuffer | undefined = undefined;
   if (lastChunk) {
     bufLast =
       lastChunk instanceof ArrayBuffer
         ? lastChunk
-        : (lastChunk.buffer.slice(lastChunk.byteOffset, lastChunk.byteOffset + lastChunk.byteLength) as ArrayBuffer);
+        : (lastChunk.buffer.slice(
+            lastChunk.byteOffset,
+            lastChunk.byteOffset + lastChunk.byteLength,
+          ) as ArrayBuffer);
   }
 
   let canvasResult: {
@@ -715,7 +757,11 @@ export async function extractVideoFrameMultiChunk(
 
   // 1. Primary: WebCodecs + MP4Box with multi-chunk moov support
   try {
-    canvasResult = await extractFrameWithWebCodecs(buf0, bufLast, lastChunkOffset);
+    canvasResult = await extractFrameWithWebCodecs(
+      buf0,
+      bufLast,
+      lastChunkOffset,
+    );
   } catch {
     // Fallback path
   }
@@ -854,7 +900,9 @@ export async function generateBrowserVideoPreview(
 
       let stream: MediaStream;
       try {
-        stream = (canvas as any).captureStream ? (canvas as any).captureStream(24) : null;
+        stream = (canvas as any).captureStream
+          ? (canvas as any).captureStream(24)
+          : null;
       } catch {
         cleanup();
         return resolve(null);
@@ -904,7 +952,11 @@ export async function generateBrowserVideoPreview(
       const startTime = performance.now();
 
       function draw() {
-        if (video.paused || video.ended || performance.now() - startTime >= maxRecordMs) {
+        if (
+          video.paused ||
+          video.ended ||
+          performance.now() - startTime >= maxRecordMs
+        ) {
           if (recorder.state === "recording") {
             recorder.stop();
           }
@@ -1022,7 +1074,10 @@ async function renderThumbnailCanvas(
   return { thumbnailBytes: new Uint8Array(buf), thumbHash };
 }
 
-export function generatePlaceholderThumb(fileName: string, isVideo = false): Uint8Array {
+export function generatePlaceholderThumb(
+  fileName: string,
+  isVideo = false,
+): Uint8Array {
   const canvas = document.createElement("canvas");
   canvas.width = 320;
   canvas.height = 240;

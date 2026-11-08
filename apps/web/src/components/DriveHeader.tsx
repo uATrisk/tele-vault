@@ -65,7 +65,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
     if (uploadQueue) {
       setQueue(uploadQueue);
     } else {
-      const unsub = uploadManager.subscribe((q: UploadQueueItem[]) => setQueue(q));
+      const unsub = uploadManager.subscribe((q: UploadQueueItem[]) =>
+        setQueue(q),
+      );
       return unsub;
     }
   }, [uploadQueue]);
@@ -143,7 +145,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [isSearchOptionsOpen, isSearchFocused]);
 
-  const accountItemsRef = useRef<(HTMLButtonElement | HTMLDivElement | null)[]>([]);
+  const accountItemsRef = useRef<(HTMLButtonElement | HTMLDivElement | null)[]>(
+    [],
+  );
   const [isMobile, setIsMobile] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return window.innerWidth < 640;
@@ -184,10 +188,14 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
         return;
       }
 
-      const actionable = accountItemsRef.current.filter(Boolean) as (HTMLButtonElement | HTMLDivElement)[];
+      const actionable = accountItemsRef.current.filter(Boolean) as (
+        HTMLButtonElement | HTMLDivElement
+      )[];
       if (actionable.length === 0) return;
 
-      const currentIdx = actionable.findIndex((el) => el === document.activeElement);
+      const currentIdx = actionable.findIndex(
+        (el) => el === document.activeElement,
+      );
 
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -201,7 +209,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
         if (currentIdx === -1) {
           actionable[actionable.length - 1]?.focus();
         } else {
-          actionable[(currentIdx - 1 + actionable.length) % actionable.length]?.focus();
+          actionable[
+            (currentIdx - 1 + actionable.length) % actionable.length
+          ]?.focus();
         }
       } else if (e.key === "Home") {
         e.preventDefault();
@@ -343,13 +353,48 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             </div>
             <div className="flex flex-wrap gap-1.5 mb-2.5">
               {[
-                { label: "📸 Live Photos", token: "is:live" },
-                { label: "⭐ Starred", token: "is:starred" },
-                { label: "⚠️ Duplicates", token: "is:duplicate" },
-                { label: "🎥 Videos", token: "type:video" },
-                { label: "🖼️ Photos", token: "type:image" },
-                { label: "📄 Documents", token: "type:doc" },
-                { label: "📦 Archives", token: "type:archive" },
+                {
+                  label: "Live Photos",
+                  token: "is:live",
+                  icon: "live_photo" as const,
+                  color: "text-amber-500",
+                },
+                {
+                  label: "Starred",
+                  token: "is:starred",
+                  icon: "star_filled" as const,
+                  color: "text-amber-400",
+                },
+                {
+                  label: "Duplicates",
+                  token: "is:duplicate",
+                  icon: "copy" as const,
+                  color: "text-amber-500",
+                },
+                {
+                  label: "Videos",
+                  token: "type:video",
+                  icon: "video" as const,
+                  color: "text-red-500 dark:text-red-400",
+                },
+                {
+                  label: "Photos",
+                  token: "type:image",
+                  icon: "image" as const,
+                  color: "text-red-500 dark:text-red-400",
+                },
+                {
+                  label: "Documents",
+                  token: "type:doc",
+                  icon: "doc" as const,
+                  color: "text-blue-500 dark:text-blue-400",
+                },
+                {
+                  label: "Archives",
+                  token: "type:archive",
+                  icon: "archive" as const,
+                  color: "text-amber-500",
+                },
               ].map((item) => (
                 <button
                   key={item.token}
@@ -358,23 +403,35 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     e.preventDefault();
                     const trimmed = searchQuery.trim();
                     if (!trimmed.includes(item.token)) {
-                      onSearchChange(trimmed ? `${trimmed} ${item.token}` : item.token);
+                      onSearchChange(
+                        trimmed ? `${trimmed} ${item.token}` : item.token,
+                      );
                     }
                     searchInputRef.current?.focus();
                   }}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                     searchQuery.includes(item.token)
                       ? "bg-accent/15 text-accent border-accent/30 font-semibold"
                       : "bg-surface-secondary/70 hover:bg-hover text-text-primary border-divider/30"
                   }`}
                 >
-                  {item.label}
+                  <Icon name={item.icon} size={13} className={item.color} />
+                  <span>{item.label}</span>
                 </button>
               ))}
             </div>
             <div className="text-[11px] text-text-secondary/80 flex items-center gap-1.5 pt-1.5 border-t border-divider/15">
               <Icon name="info" size={13} className="text-accent shrink-0" />
-              <span>Combine tokens with search keywords, e.g. <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">trip is:starred</code> or <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">is:live</code></span>
+              <span>
+                Combine tokens with search keywords, e.g.{" "}
+                <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">
+                  trip is:starred
+                </code>{" "}
+                or{" "}
+                <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">
+                  is:live
+                </code>
+              </span>
             </div>
           </div>
         )}
@@ -523,7 +580,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     onClick={() => {
                       const trimmed = searchQuery.trim();
                       if (!trimmed.includes(s.token)) {
-                        onSearchChange(trimmed ? `${trimmed} ${s.token}` : s.token);
+                        onSearchChange(
+                          trimmed ? `${trimmed} ${s.token}` : s.token,
+                        );
                       }
                       setIsSearchOptionsOpen(false);
                     }}
@@ -617,8 +676,8 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     failedCount > 0
                       ? "text-red-500"
                       : isUploading
-                      ? "text-accent"
-                      : "text-text-secondary"
+                        ? "text-accent"
+                        : "text-text-secondary"
                   }
                 />
               )}
@@ -651,8 +710,8 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
         </button>
 
         {/* Account Profile Popover / Mobile Bottom Sheet */}
-        {isAccountMenuOpen && (
-          isMobile ? (
+        {isAccountMenuOpen &&
+          (isMobile ? (
             <div className="fixed inset-0 z-50 flex flex-col justify-end">
               {/* Backdrop */}
               <div
@@ -683,7 +742,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 <div className="pt-1.5 space-y-1">
                   {/* Theme Switch Row */}
                   <div
-                    ref={(el) => { accountItemsRef.current[0] = el; }}
+                    ref={(el) => {
+                      accountItemsRef.current[0] = el;
+                    }}
                     tabIndex={0}
                     role="menuitem"
                     onKeyDown={(e) => {
@@ -713,7 +774,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
                   {/* Settings */}
                   <button
-                    ref={(el) => { accountItemsRef.current[1] = el; }}
+                    ref={(el) => {
+                      accountItemsRef.current[1] = el;
+                    }}
                     type="button"
                     role="menuitem"
                     onClick={() => {
@@ -730,7 +793,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
                   {/* Lock Vault */}
                   <button
-                    ref={(el) => { accountItemsRef.current[2] = el; }}
+                    ref={(el) => {
+                      accountItemsRef.current[2] = el;
+                    }}
                     type="button"
                     role="menuitem"
                     onClick={() => {
@@ -744,7 +809,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                     </span>
                     <div className="flex flex-col">
                       <span>Lock vault</span>
-                      <span className="text-xs text-text-secondary font-normal mt-0.5">Needs your passphrase to open again</span>
+                      <span className="text-xs text-text-secondary font-normal mt-0.5">
+                        Needs your passphrase to open again
+                      </span>
                     </div>
                   </button>
                 </div>
@@ -753,7 +820,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
                 {/* Log Out */}
                 <button
-                  ref={(el) => { accountItemsRef.current[3] = el; }}
+                  ref={(el) => {
+                    accountItemsRef.current[3] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -767,7 +836,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                   </span>
                   <div className="flex flex-col">
                     <span>Log out</span>
-                    <span className="text-xs text-destructive/75 font-normal mt-0.5">Removes this device's session</span>
+                    <span className="text-xs text-destructive/75 font-normal mt-0.5">
+                      Removes this device's session
+                    </span>
                   </div>
                 </button>
               </div>
@@ -792,7 +863,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
               <div className="pt-1 space-y-0.5">
                 {/* Theme Switch Row */}
                 <div
-                  ref={(el) => { accountItemsRef.current[0] = el; }}
+                  ref={(el) => {
+                    accountItemsRef.current[0] = el;
+                  }}
                   tabIndex={0}
                   role="menuitem"
                   onKeyDown={(e) => {
@@ -822,7 +895,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
                 {/* Settings */}
                 <button
-                  ref={(el) => { accountItemsRef.current[1] = el; }}
+                  ref={(el) => {
+                    accountItemsRef.current[1] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -839,7 +914,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
                 {/* Lock Vault */}
                 <button
-                  ref={(el) => { accountItemsRef.current[2] = el; }}
+                  ref={(el) => {
+                    accountItemsRef.current[2] = el;
+                  }}
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -853,7 +930,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                   </span>
                   <div className="flex flex-col">
                     <span>Lock vault</span>
-                    <span className="text-[11px] text-text-secondary font-normal">Needs your passphrase to open again</span>
+                    <span className="text-[11px] text-text-secondary font-normal">
+                      Needs your passphrase to open again
+                    </span>
                   </div>
                 </button>
               </div>
@@ -863,7 +942,9 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
 
               {/* Log Out */}
               <button
-                ref={(el) => { accountItemsRef.current[3] = el; }}
+                ref={(el) => {
+                  accountItemsRef.current[3] = el;
+                }}
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -877,12 +958,13 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 </span>
                 <div className="flex flex-col">
                   <span>Log out</span>
-                  <span className="text-[11px] text-destructive/75 font-normal">Removes this device's session</span>
+                  <span className="text-[11px] text-destructive/75 font-normal">
+                    Removes this device's session
+                  </span>
                 </div>
               </button>
             </div>
-          )
-        )}
+          ))}
       </div>
     </header>
   );

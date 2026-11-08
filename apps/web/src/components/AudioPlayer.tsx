@@ -37,7 +37,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     const handleLoadedMetadata = () => {
       setDuration(audio.duration || 0);
       if (autoPlay) {
-        audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        audio
+          .play()
+          .then(() => setIsPlaying(true))
+          .catch(() => setIsPlaying(false));
       }
     };
     const handleEnded = () => {
@@ -64,7 +67,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       audio.pause();
       setIsPlaying(false);
     } else {
-      audio.play().then(() => setIsPlaying(true)).catch(() => {});
+      audio
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => {});
     }
   };
 
@@ -80,7 +86,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const skipSeconds = (seconds: number) => {
     const audio = audioRef.current;
     if (!audio) return;
-    const newTime = Math.max(0, Math.min(duration, audio.currentTime + seconds));
+    const newTime = Math.max(
+      0,
+      Math.min(duration, audio.currentTime + seconds),
+    );
     audio.currentTime = newTime;
     setCurrentTime(newTime);
     setSeekRipple({
@@ -196,11 +205,17 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           }`}
         >
           <Icon
-            name={seekRipple.direction === "forward" ? "chevron_right" : "chevron_left"}
+            name={
+              seekRipple.direction === "forward"
+                ? "chevron_right"
+                : "chevron_left"
+            }
             size={24}
             className="text-amber-400 mb-0.5 animate-pulse"
           />
-          <span className="text-[11px] font-mono font-bold tracking-wider">{seekRipple.text}</span>
+          <span className="text-[11px] font-mono font-bold tracking-wider">
+            {seekRipple.text}
+          </span>
         </div>
       )}
 
@@ -303,7 +318,10 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             className="p-1 rounded-full text-white/70 hover:text-white transition-colors cursor-pointer"
             aria-label={isMuted ? "Unmute" : "Mute"}
           >
-            <Icon name={isMuted || volume === 0 ? "volume_off" : "volume_up"} size={18} />
+            <Icon
+              name={isMuted || volume === 0 ? "volume_off" : "volume_up"}
+              size={18}
+            />
           </button>
           <input
             type="range"
@@ -322,7 +340,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
           type="button"
           onClick={toggleLoop}
           className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-            isLooping ? "bg-accent/20 text-[#A8C7FA]" : "text-white/60 hover:text-white"
+            isLooping
+              ? "bg-accent/20 text-[#A8C7FA]"
+              : "text-white/60 hover:text-white"
           }`}
           title={isLooping ? "Looping enabled" : "Loop"}
           aria-label="Toggle loop"

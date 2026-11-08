@@ -1,5 +1,16 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { ItemManifest, deriveSubkey, decryptChunk, hexToBytes } from "@televault/crypto";
+import React, {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+} from "react";
+import {
+  ItemManifest,
+  deriveSubkey,
+  decryptChunk,
+  hexToBytes,
+} from "@televault/crypto";
 import { Icon } from "./ui/Icon";
 import { Checkbox } from "./ui/Checkbox";
 import { Menu, MenuItemProps } from "./ui/Menu";
@@ -74,9 +85,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
     return isVideo ? getCompanionItem(item, allItems) : null;
   }, [item, isVideo, allItems]);
 
-  const isLive = Boolean(
-    isLivePhotoItem(item, allItems) || companionItem,
-  );
+  const isLive = Boolean(isLivePhotoItem(item, allItems) || companionItem);
 
   const blurPlaceholder = useMemo(() => {
     return hasVisualThumb
@@ -96,16 +105,12 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       setThumbUrl(videoThumbnailRepairManager.getRepairedUrl(item.id)!);
     }
 
-    const cancel = thumbnailQueue.request(
-      item.id,
-      thumbKey,
-      (url) => {
-        if (url) {
-          setImgError(false);
-          setThumbUrl(url);
-        }
-      },
-    );
+    const cancel = thumbnailQueue.request(item.id, thumbKey, (url) => {
+      if (url) {
+        setImgError(false);
+        setThumbUrl(url);
+      }
+    });
 
     let cancelComp: (() => void) | undefined;
     if (isVideo && companionItem) {
@@ -122,12 +127,15 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
 
     let unsubRepair: (() => void) | undefined;
     if (isVideo) {
-      unsubRepair = videoThumbnailRepairManager.subscribe(item.id, (repairedUrl) => {
-        if (repairedUrl) {
-          setImgError(false);
-          setThumbUrl(repairedUrl);
-        }
-      });
+      unsubRepair = videoThumbnailRepairManager.subscribe(
+        item.id,
+        (repairedUrl) => {
+          if (repairedUrl) {
+            setImgError(false);
+            setThumbUrl(repairedUrl);
+          }
+        },
+      );
       videoThumbnailRepairManager.queueItem(item, (repairedUrl) => {
         if (repairedUrl) {
           setImgError(false);
@@ -157,7 +165,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
     liveHoverTimerRef.current = setTimeout(async () => {
       try {
         const shouldLoadPreview = Boolean(
-          liveMotionTarget.preview?.chunks && liveMotionTarget.preview.chunks.length > 0,
+          liveMotionTarget.preview?.chunks &&
+          liveMotionTarget.preview.chunks.length > 0,
         );
         const chunksToLoad = shouldLoadPreview
           ? liveMotionTarget.preview!.chunks
@@ -356,13 +365,21 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
           }`}
           onClick={(e) => {
             e.stopPropagation();
-            onSelect({ isCheckbox: true, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey } as any);
+            onSelect({
+              isCheckbox: true,
+              shiftKey: e.shiftKey,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+            } as any);
           }}
         >
           <Checkbox
             checked={isSelected}
             onChange={(e) => {
-              onSelect({ isCheckbox: true, shiftKey: (e as any)?.shiftKey } as any);
+              onSelect({
+                isCheckbox: true,
+                shiftKey: (e as any)?.shiftKey,
+              } as any);
             }}
             ariaLabel={`Select ${item.name}`}
           />
@@ -502,7 +519,9 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             {truncateMiddle(item.name, 28)}
           </span>
 
-          {(item.starred || item.favorite || (item.rating && item.rating > 0)) && (
+          {(item.starred ||
+            item.favorite ||
+            (item.rating && item.rating > 0)) && (
             <span
               title={item.rating ? `${item.rating} Stars` : "Starred"}
               className="inline-flex items-center gap-0.5 text-amber-500 shrink-0"

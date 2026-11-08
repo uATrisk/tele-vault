@@ -25,7 +25,10 @@ import { PdfViewer } from "./PdfViewer";
 import { TextViewer } from "./TextViewer";
 import { StarRatingButton } from "./StarRatingButton";
 import { getFileTypeMeta, isTextFile } from "../utils/fileType";
-import { formatBytes, formatRecordedAndUploadedDates } from "../utils/folderTree";
+import {
+  formatBytes,
+  formatRecordedAndUploadedDates,
+} from "../utils/folderTree";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
 import {
   videoThumbnailRepairManager,
@@ -153,7 +156,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const panStartRef = useRef({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const mediaBlobRef = useRef<Blob | null>(null);
-  const [showCreatePreviewConfirm, setShowCreatePreviewConfirm] = useState(false);
+  const [showCreatePreviewConfirm, setShowCreatePreviewConfirm] =
+    useState(false);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
   const [previewGenStage, setPreviewGenStage] = useState<string | null>(null);
   const [previewGenError, setPreviewGenError] = useState<string | null>(null);
@@ -162,15 +166,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
-  const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name);
+  const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
+    item.name,
+  );
   const isImg =
-    meta.category === "image" ||
-    item.mime.startsWith("image/") ||
-    isRawImage;
+    meta.category === "image" || item.mime.startsWith("image/") || isRawImage;
   const isPlayableVideo = isVid && item.size <= 250 * 1024 * 1024;
   const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
-  const isStarred = Boolean(item.starred || item.favorite || (item.rating && item.rating > 0));
+  const isStarred = Boolean(
+    item.starred || item.favorite || (item.rating && item.rating > 0),
+  );
   const itemRating = item.rating || (isStarred ? 5 : 0);
   const [showInfo, setShowInfo] = useState(false);
   const [exifData, setExifData] = useState<ExifData | null>(null);
@@ -286,13 +292,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const previewBadgeText = useMemo(() => {
     if (isImg) {
       if (viewOriginalImage) {
-        return isRawImage ? "Original RAW" : `Original (${formatBytes(item.size)})`;
+        return isRawImage
+          ? "Original RAW"
+          : `Original (${formatBytes(item.size)})`;
       }
       return isRawImage ? "RAW Preview" : "Grid Preview";
     }
     if (isLive && isVid) {
       if (item.preview) {
-        return item.preview.isSampled ? "Live Motion (144p)" : "Live Motion Clip";
+        return item.preview.isSampled
+          ? "Live Motion (144p)"
+          : "Live Motion Clip";
       }
       return "Live Motion Clip";
     }
@@ -310,7 +320,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       return `Original (${formatBytes(item.size)})`;
     }
     return null;
-  }, [item.preview, item.name, forcePlayOriginal, item.size, isImg, isRawImage, viewOriginalImage]);
+  }, [
+    item.preview,
+    item.name,
+    forcePlayOriginal,
+    item.size,
+    isImg,
+    isRawImage,
+    viewOriginalImage,
+  ]);
 
   const formattedDate = useMemo(() => {
     return formatRecordedAndUploadedDates(item);
@@ -342,11 +360,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         const nextIdx = (currentIndex + 1) % allItems.length;
         const prevIdx = (currentIndex - 1 + allItems.length) % allItems.length;
         if (nextIdx !== currentIndex) targetsToPreload.push(allItems[nextIdx]);
-        if (prevIdx !== currentIndex && prevIdx !== nextIdx) targetsToPreload.push(allItems[prevIdx]);
+        if (prevIdx !== currentIndex && prevIdx !== nextIdx)
+          targetsToPreload.push(allItems[prevIdx]);
       }
 
       for (const targetItem of targetsToPreload) {
-        if (!targetItem || preloadedBlobsRef.current.has(targetItem.id)) continue;
+        if (!targetItem || preloadedBlobsRef.current.has(targetItem.id))
+          continue;
 
         (async () => {
           try {
@@ -397,16 +417,27 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             }
 
             // 2. If target item is a photo, preload its decrypted thumbnail/preview via coalesced queue
-            const targetMeta = getFileTypeMeta(targetItem.mime, targetItem.kind, targetItem.name);
-            if (targetMeta.category === "image" || targetItem.mime.startsWith("image/")) {
+            const targetMeta = getFileTypeMeta(
+              targetItem.mime,
+              targetItem.kind,
+              targetItem.name,
+            );
+            if (
+              targetMeta.category === "image" ||
+              targetItem.mime.startsWith("image/")
+            ) {
               const cached = await idb.getCachedThumb(targetItem.id);
               if (cached) {
                 const u8 = new Uint8Array(cached as any);
-                const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+                const isJpeg =
+                  u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
                 const blob = new Blob([cached as BlobPart], {
                   type: isJpeg ? "image/jpeg" : "image/webp",
                 });
-                preloadedBlobsRef.current.set(targetItem.id, URL.createObjectURL(blob));
+                preloadedBlobsRef.current.set(
+                  targetItem.id,
+                  URL.createObjectURL(blob),
+                );
                 return;
               }
 
@@ -426,9 +457,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         return;
       }
 
-      const isVid =
-        meta.category === "video" || item.mime.startsWith("video/");
-      const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name);
+      const isVid = meta.category === "video" || item.mime.startsWith("video/");
+      const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
+        item.name,
+      );
       const isImg =
         meta.category === "image" ||
         item.mime.startsWith("image/") ||
@@ -491,7 +523,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               setMediaUrl(objectUrl);
               setIsLoading(false);
               thumbLoaded = true;
-              idb.setCachedThumb(item.id, new Uint8Array(decrypted)).catch(() => {});
+              idb
+                .setCachedThumb(item.id, new Uint8Array(decrypted))
+                .catch(() => {});
             }
           } catch {}
         }
@@ -547,7 +581,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       try {
-        const shouldLoadPreview = isPreviewAvailable && !forcePlayOriginal && !viewOriginalImage;
+        const shouldLoadPreview =
+          isPreviewAvailable && !forcePlayOriginal && !viewOriginalImage;
         const chunksToLoad = shouldLoadPreview
           ? item.preview!.chunks
           : item.chunks;
@@ -559,11 +594,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         const isChromium =
           typeof navigator !== "undefined" &&
           /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
-        if (!targetMime || targetMime === "application/octet-stream" || targetMime === "video/quicktime") {
+        if (
+          !targetMime ||
+          targetMime === "application/octet-stream" ||
+          targetMime === "video/quicktime"
+        ) {
           const ext = item.name.split(".").pop()?.toLowerCase();
           if (ext === "mp4" || ext === "m4v") targetMime = "video/mp4";
           else if (ext === "webm") targetMime = "video/webm";
-          else if (ext === "mov") targetMime = isChromium ? "video/mp4" : "video/quicktime";
+          else if (ext === "mov")
+            targetMime = isChromium ? "video/mp4" : "video/quicktime";
           else if (ext === "mkv") targetMime = "video/x-matroska";
           else if (meta.category === "video") targetMime = "video/mp4";
           else if (ext === "mp3") targetMime = "audio/mpeg";
@@ -638,7 +678,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [item.id, item.preview, masterKey, meta.previewable, currentIndex, allItems, forcePlayOriginal, viewOriginalImage, previewTrigger]);
+  }, [
+    item.id,
+    item.preview,
+    masterKey,
+    meta.previewable,
+    currentIndex,
+    allItems,
+    forcePlayOriginal,
+    viewOriginalImage,
+    previewTrigger,
+  ]);
 
   useEffect(() => {
     setForcePlayOriginal(false);
@@ -665,8 +715,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       setIsLoadingLiveMotion(true);
       const shouldLoadPreview = Boolean(
         companionItem.preview &&
-          companionItem.preview.chunks &&
-          companionItem.preview.chunks.length > 0,
+        companionItem.preview.chunks &&
+        companionItem.preview.chunks.length > 0,
       );
       const chunksToLoad = shouldLoadPreview
         ? companionItem.preview!.chunks
@@ -692,7 +742,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }),
       );
 
-      const totalBytes = decryptedChunks.reduce((acc, c) => acc + c.byteLength, 0);
+      const totalBytes = decryptedChunks.reduce(
+        (acc, c) => acc + c.byteLength,
+        0,
+      );
       const fullBuffer = new Uint8Array(totalBytes);
       let offset = 0;
       for (const chunk of decryptedChunks) {
@@ -729,8 +782,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       try {
         const shouldLoadPreview = Boolean(
           companionItem.preview &&
-            companionItem.preview.chunks &&
-            companionItem.preview.chunks.length > 0,
+          companionItem.preview.chunks &&
+          companionItem.preview.chunks.length > 0,
         );
         const chunksToLoad = shouldLoadPreview
           ? companionItem.preview!.chunks
@@ -756,7 +809,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         );
 
         if (!active) return;
-        const totalBytes = decryptedChunks.reduce((acc, c) => acc + c.byteLength, 0);
+        const totalBytes = decryptedChunks.reduce(
+          (acc, c) => acc + c.byteLength,
+          0,
+        );
         const fullBuffer = new Uint8Array(totalBytes);
         let offset = 0;
         for (const chunk of decryptedChunks) {
@@ -796,7 +852,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       const { exportItemsAsZip } = await import("../utils/zipExport");
       const dot = item.name.lastIndexOf(".");
       const baseName = dot > 0 ? item.name.slice(0, dot) : item.name;
-      const cleanBase = baseName.replace(/\s*\(\d+\)$/, "").replace(/\s*-\s*copy$/i, "").trim();
+      const cleanBase = baseName
+        .replace(/\s*\(\d+\)$/, "")
+        .replace(/\s*-\s*copy$/i, "")
+        .trim();
       const suggestedFilename = `${cleanBase}_LivePhoto.zip`;
 
       const res = await exportItemsAsZip({
@@ -818,7 +877,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (err: any) {
-      alert("Live Photo bundle download failed: " + (err?.message || "Unknown error"));
+      alert(
+        "Live Photo bundle download failed: " +
+          (err?.message || "Unknown error"),
+      );
     } finally {
       setIsDownloading(false);
       setDownloadProgress(null);
@@ -826,7 +888,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   }, [item, companionItem, allItems, masterKey, isDownloading]);
 
   useEffect(() => {
-    if (zoom > 1.2 && !viewOriginalImage && isImg && !isRawImage && item.size <= 30 * 1024 * 1024) {
+    if (
+      zoom > 1.2 &&
+      !viewOriginalImage &&
+      isImg &&
+      !isRawImage &&
+      item.size <= 30 * 1024 * 1024
+    ) {
       setViewOriginalImage(true);
     }
   }, [zoom, viewOriginalImage, isImg, isRawImage, item.size]);
@@ -847,7 +915,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       // For RAW images, ensure we download the original DNG file, not a preview JPEG
       if (isRawImage) {
         existingBlob = null;
-      } else if (!existingBlob && mediaUrl && (!item.preview || viewOriginalImage)) {
+      } else if (
+        !existingBlob &&
+        mediaUrl &&
+        (!item.preview || viewOriginalImage)
+      ) {
         try {
           const res = await fetch(mediaUrl);
           existingBlob = await res.blob();
@@ -871,23 +943,26 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   }, [item, masterKey, mediaUrl, viewOriginalImage, isDownloading]);
 
   // Clamp pan offset so image cannot be dragged completely off-screen
-  const clampPan = useCallback((newPan: { x: number; y: number }, currentZoom: number) => {
-    if (currentZoom <= 1.01) return { x: 0, y: 0 };
-    const container = imageContainerRef.current;
-    const img = imgRef.current;
-    if (!container || !img) return newPan;
+  const clampPan = useCallback(
+    (newPan: { x: number; y: number }, currentZoom: number) => {
+      if (currentZoom <= 1.01) return { x: 0, y: 0 };
+      const container = imageContainerRef.current;
+      const img = imgRef.current;
+      if (!container || !img) return newPan;
 
-    const containerRect = container.getBoundingClientRect();
-    const naturalW = img.naturalWidth || containerRect.width;
-    const naturalH = img.naturalHeight || containerRect.height;
+      const containerRect = container.getBoundingClientRect();
+      const naturalW = img.naturalWidth || containerRect.width;
+      const naturalH = img.naturalHeight || containerRect.height;
 
-    return clampPanToViewport(
-      newPan,
-      currentZoom,
-      { width: containerRect.width, height: containerRect.height },
-      { width: naturalW, height: naturalH },
-    );
-  }, []);
+      return clampPanToViewport(
+        newPan,
+        currentZoom,
+        { width: containerRect.width, height: containerRect.height },
+        { width: naturalW, height: naturalH },
+      );
+    },
+    [],
+  );
 
   // Create preview for this video directly in the browser
   const handleConfirmAndStartPreview = useCallback(async () => {
@@ -903,9 +978,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setPreviewGenStage("Preparing video...");
     setPreviewGenError(null);
     try {
-      const { processSingleVideoPreview } = await import(
-        "../utils/previewBatchService"
-      );
+      const { processSingleVideoPreview } =
+        await import("../utils/previewBatchService");
       const updated = await processSingleVideoPreview(
         item,
         masterKey,
@@ -937,6 +1011,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
       const isVideoActive =
         meta.category === "video" || item.preview?.kind === "video";
+      const isAudioActive = meta.category === "audio";
+      const isMediaActive = isVideoActive || isAudioActive;
 
       if (e.key === "Escape") {
         e.preventDefault();
@@ -960,7 +1036,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         setZoom(1);
         setPan({ x: 0, y: 0 });
       } else if (e.key === "ArrowRight" || e.key === "j" || e.key === "J") {
-        if (!isVideoActive || e.shiftKey) {
+        if (!isMediaActive || e.shiftKey) {
           if (zoom > 1) {
             e.preventDefault();
             setPan((p) => clampPan({ x: p.x - 60, y: p.y }, zoom));
@@ -970,7 +1046,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           }
         }
       } else if (e.key === "ArrowLeft" || e.key === "k" || e.key === "K") {
-        if (!isVideoActive || e.shiftKey) {
+        if (!isMediaActive || e.shiftKey) {
           if (zoom > 1) {
             e.preventDefault();
             setPan((p) => clampPan({ x: p.x + 60, y: p.y }, zoom));
@@ -1009,9 +1085,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         setZoom((prev) => (prev > 1.05 ? 1 : 2.5));
         setPan({ x: 0, y: 0 });
       } else if (
-        e.key === "l" ||
-        e.key === "L" ||
-        (e.key === " " && companionItem && isVideoItem(companionItem) && !isVideoActive)
+        (!isAudioActive && (e.key === "l" || e.key === "L")) ||
+        (e.key === " " &&
+          companionItem &&
+          isVideoItem(companionItem) &&
+          !isMediaActive)
       ) {
         e.preventDefault();
         if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
@@ -1019,7 +1097,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       } else if (e.key === " " && isSlideshow) {
         e.preventDefault();
         setIsSlideshow(false);
-      } else if (e.key === " " && !isVideoActive) {
+      } else if (e.key === " " && !isMediaActive) {
         e.preventDefault();
         onClose();
       } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
@@ -1144,8 +1222,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       e.stopPropagation();
     };
 
-    window.addEventListener("gesturestart", handleGestureStart, { passive: false });
-    window.addEventListener("gesturechange", handleGestureChange, { passive: false });
+    window.addEventListener("gesturestart", handleGestureStart, {
+      passive: false,
+    });
+    window.addEventListener("gesturechange", handleGestureChange, {
+      passive: false,
+    });
     window.addEventListener("gestureend", handleGestureEnd, { passive: false });
 
     return () => {
@@ -1232,7 +1314,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         isTrackingSwipe = false;
         const t1 = e.touches[0];
         const t2 = e.touches[1];
-        initialTouchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        initialTouchDist = Math.hypot(
+          t2.clientX - t1.clientX,
+          t2.clientY - t1.clientY,
+        );
         initialTouchZoom = zoomRef.current;
         initialTouchPan = { ...panRef.current };
         touchMidpoint = {
@@ -1253,7 +1338,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         e.preventDefault();
         const t1 = e.touches[0];
         const t2 = e.touches[1];
-        const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        const dist = Math.hypot(
+          t2.clientX - t1.clientX,
+          t2.clientY - t1.clientY,
+        );
         const scale = dist / initialTouchDist;
 
         const container = imageContainerRef.current;
@@ -1280,7 +1368,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           );
           setPan(clampPan(newPan, nextZoom));
         }
-      } else if (e.touches.length === 1 && isTrackingSwipe && zoomRef.current <= 1.05) {
+      } else if (
+        e.touches.length === 1 &&
+        isTrackingSwipe &&
+        zoomRef.current <= 1.05
+      ) {
         const t = e.touches[0];
         const dx = t.clientX - singleTouchStartX;
         const dy = t.clientY - singleTouchStartY;
@@ -1309,7 +1401,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             onClose();
           }
           // 2. Horizontal swipe left/right: |dx| > 50 and mostly horizontal within 500ms
-          else if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 500) {
+          else if (
+            Math.abs(dx) > 50 &&
+            Math.abs(dx) > Math.abs(dy) * 1.3 &&
+            dt < 500
+          ) {
             if (dx < 0 && allItems.length > 1) {
               onNext();
             } else if (dx > 0 && allItems.length > 1) {
@@ -1393,7 +1489,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       // If a video is active or image is zoomed in, disable swipe gestures
       const isVideoActive =
         meta.category === "video" || item.preview?.kind === "video";
-      if (isVideoActive || zoom > 1) return;
+      const isMediaActive = isVideoActive || meta.category === "audio";
+      if (isMediaActive || zoom > 1) return;
 
       if (down && my > 0) {
         setIsDismissDragging(true);
@@ -1419,7 +1516,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
       }
     },
-    { enabled: zoom <= 1, filterTaps: true }
+    { enabled: zoom <= 1, filterTaps: true },
   );
 
   const content = (
@@ -1438,9 +1535,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         bottom: 0,
         width: "100vw",
         height: "100vh",
-        backgroundColor: dismissDragY > 0 ? `rgba(10, 10, 10, ${Math.max(0.35, 1 - dismissDragY / 500)})` : "#0a0a0a",
+        backgroundColor:
+          dismissDragY > 0
+            ? `rgba(10, 10, 10, ${Math.max(0.35, 1 - dismissDragY / 500)})`
+            : "#0a0a0a",
         zIndex: 99999,
-        transition: isDismissDragging ? "none" : "background-color 200ms ease-out",
+        transition: isDismissDragging
+          ? "none"
+          : "background-color 200ms ease-out",
       }}
     >
       {/* Top Bar */}
@@ -1515,7 +1617,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   item.preview?.isSampled ? "bg-amber-400" : "bg-emerald-400"
                 }`}
               />
-              {item.preview?.isSampled ? "Sampled" : item.preview ? "Preview" : "Original"}
+              {item.preview?.isSampled
+                ? "Sampled"
+                : item.preview
+                  ? "Preview"
+                  : "Original"}
             </span>
           )}
 
@@ -1567,7 +1673,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   ? "bg-amber-400 text-black font-semibold shadow-md ring-1 ring-amber-300"
                   : "bg-white/10 hover:bg-white/20 text-white/90 border border-white/15"
               }`}
-              title={isPlayingLiveMotion ? "Stop Live Photo motion" : "Play Live Photo motion"}
+              title={
+                isPlayingLiveMotion
+                  ? "Stop Live Photo motion"
+                  : "Play Live Photo motion"
+              }
             >
               <Icon
                 name="live_photo"
@@ -1576,7 +1686,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               />
               <span>LIVE</span>
               {isLoadingLiveMotion && (
-                <Icon name="spinner" size={12} className="animate-spin text-white" />
+                <Icon
+                  name="spinner"
+                  size={12}
+                  className="animate-spin text-white"
+                />
               )}
             </button>
           )}
@@ -1619,7 +1733,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               {!isDownloading &&
                 (isVid ||
                   item.preview ||
-                  /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name)) && (
+                  /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
+                    item.name,
+                  )) && (
                   <span className="hidden sm:inline opacity-80 font-mono">
                     ({formatBytes(item.size)})
                   </span>
@@ -1643,7 +1759,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           )}
 
           {allItems.length > 1 && (
-            <Tooltip text={isSlideshow ? "Pause Slideshow (p)" : "Slideshow (p)"}>
+            <Tooltip
+              text={isSlideshow ? "Pause Slideshow (p)" : "Slideshow (p)"}
+            >
               <IconButton
                 variant="dark"
                 size="md"
@@ -1660,7 +1778,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </Tooltip>
           )}
 
-          <Tooltip text={isFullscreen ? "Exit full screen (f)" : "Full screen (f)"}>
+          <Tooltip
+            text={isFullscreen ? "Exit full screen (f)" : "Full screen (f)"}
+          >
             <IconButton
               variant="dark"
               size="md"
@@ -1668,7 +1788,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               onClick={toggleFullscreen}
               className="text-white hover:text-white hover:bg-white/15"
             >
-              <Icon name={isFullscreen ? "fullscreen_exit" : "fullscreen"} size={20} />
+              <Icon
+                name={isFullscreen ? "fullscreen_exit" : "fullscreen"}
+                size={20}
+              />
             </IconButton>
           </Tooltip>
 
@@ -1767,7 +1890,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             aria-label="Previous item"
             onClick={onPrev}
             className={`absolute left-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-all duration-200 hover:scale-110 focus:outline-none cursor-pointer ${
-              isSlideshow && isChromeHidden ? "opacity-0 pointer-events-none" : "opacity-100"
+              isSlideshow && isChromeHidden
+                ? "opacity-0 pointer-events-none"
+                : "opacity-100"
             }`}
           >
             <Icon name="chevron_left" size={28} />
@@ -1781,7 +1906,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             aria-label="Next item"
             onClick={onNext}
             className={`absolute right-4 z-20 w-12 h-12 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center transition-all duration-200 hover:scale-110 focus:outline-none cursor-pointer ${
-              isSlideshow && isChromeHidden ? "opacity-0 pointer-events-none" : "opacity-100"
+              isSlideshow && isChromeHidden
+                ? "opacity-0 pointer-events-none"
+                : "opacity-100"
             }`}
           >
             <Icon name="chevron_right" size={28} />
@@ -1805,7 +1932,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         {isSlideshow && (
           <div
             className={`absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 px-4 py-2 rounded-full bg-neutral-900/90 dark:bg-black/90 text-white border border-white/20 shadow-2xl backdrop-blur-xl transition-all duration-300 ${
-              isChromeHidden ? "opacity-0 pointer-events-none translate-y-4" : "opacity-100 translate-y-0"
+              isChromeHidden
+                ? "opacity-0 pointer-events-none translate-y-4"
+                : "opacity-100 translate-y-0"
             }`}
           >
             <button
@@ -1818,7 +1947,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </button>
             <div className="h-4 w-px bg-white/20" />
             <div className="flex items-center gap-1 text-[11px] font-mono text-white/80 select-none">
-              <span className="font-semibold text-white">{currentIndex + 1}</span>
+              <span className="font-semibold text-white">
+                {currentIndex + 1}
+              </span>
               <span className="opacity-50">/</span>
               <span>{allItems.length}</span>
             </div>
@@ -1856,7 +1987,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           <div className="absolute top-4 z-20 px-3.5 py-1.5 rounded-lg bg-neutral-900/90 border border-white/10 backdrop-blur-md text-xs text-white/90 shadow-lg flex items-center gap-2 max-w-lg text-center pointer-events-none">
             <Icon name="info" size={16} className="text-amber-400 shrink-0" />
             <span>
-              Camera RAW file ({formatBytes(item.size)}). Browsers cannot render RAW sensor data directly. Use <strong>Download original</strong> to view uncompressed RAW file.
+              Camera RAW file ({formatBytes(item.size)}). Browsers cannot render
+              RAW sensor data directly. Use <strong>Download original</strong>{" "}
+              to view uncompressed RAW file.
             </span>
           </div>
         )}
@@ -1894,11 +2027,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           </div>
         ) : meta.previewable && mediaUrl ? (
           meta.category === "video" || item.preview?.kind === "video" ? (
-            <VideoPlayer
-              src={mediaUrl}
-              autoPlay
-              loop
-            />
+            <VideoPlayer src={mediaUrl} autoPlay loop />
           ) : meta.category === "audio" ? (
             <AudioPlayer
               src={mediaUrl}
@@ -1907,17 +2036,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               autoPlay
             />
           ) : meta.category === "pdf" ? (
-            <PdfViewer
-              blobUrl={mediaUrl}
-              name={item.name}
-              size={item.size}
-            />
+            <PdfViewer blobUrl={mediaUrl} name={item.name} size={item.size} />
           ) : isTextFile(item.mime, item.name) ? (
-            <TextViewer
-              blobUrl={mediaUrl}
-              name={item.name}
-              size={item.size}
-            />
+            <TextViewer blobUrl={mediaUrl} name={item.name} size={item.size} />
           ) : (
             <div
               ref={imageContainerRef}
@@ -1966,7 +2087,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 style={{
                   transform: `translate(${pan.x}px, ${pan.y + dismissDragY}px) scale(${zoom * (dismissDragY > 0 ? Math.max(0.82, 1 - dismissDragY / 1200) : 1)})`,
                   transformOrigin: "center center",
-                  transition: isPanning || isDismissDragging ? "none" : "transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease-out",
+                  transition:
+                    isPanning || isDismissDragging
+                      ? "none"
+                      : "transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease-out",
                   willChange: "transform",
                   opacity: isImgLoaded ? 1 : 0.88,
                 }}
@@ -1977,7 +2101,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               {companionItem && isVideoItem(companionItem) && (
                 <button
                   type="button"
-                  aria-label={isPlayingLiveMotion ? "Stop Live Photo motion" : "Play Live Photo motion"}
+                  aria-label={
+                    isPlayingLiveMotion
+                      ? "Stop Live Photo motion"
+                      : "Play Live Photo motion"
+                  }
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
@@ -1993,11 +2121,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   <Icon
                     name="live_photo"
                     size={14}
-                    className={isPlayingLiveMotion ? "animate-spin text-black" : "text-white"}
+                    className={
+                      isPlayingLiveMotion
+                        ? "animate-spin text-black"
+                        : "text-white"
+                    }
                   />
-                  <span className="text-xs font-semibold tracking-wider">LIVE</span>
+                  <span className="text-xs font-semibold tracking-wider">
+                    LIVE
+                  </span>
                   {isLoadingLiveMotion && (
-                    <Icon name="spinner" size={13} className="animate-spin text-white" />
+                    <Icon
+                      name="spinner"
+                      size={13}
+                      className="animate-spin text-white"
+                    />
                   )}
                 </button>
               )}
@@ -2041,13 +2179,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               </div>
               <p className="text-xs text-white/70 pt-1 font-medium max-w-xs text-center">
                 {isVid
-                  ? (isGeneratingPreview
-                      ? "Generating lightweight preview to keep playback smooth and prevent crashes..."
-                      : item.size > 250 * 1024 * 1024 && !item.preview
-                        ? "This video is larger than 250 MB and was uploaded without a preview. Download original to watch without browser tab crashes."
-                        : !item.preview
-                          ? "Video preview not generated yet. Click 'Generate preview' below to create and watch it in 144p."
-                          : "Preview ready.")
+                  ? isGeneratingPreview
+                    ? "Generating lightweight preview to keep playback smooth and prevent crashes..."
+                    : item.size > 250 * 1024 * 1024 && !item.preview
+                      ? "This video is larger than 250 MB and was uploaded without a preview. Download original to watch without browser tab crashes."
+                      : !item.preview
+                        ? "Video preview not generated yet. Click 'Generate preview' below to create and watch it in 144p."
+                        : "Preview ready."
                   : "Preview not available for this file type"}
               </p>
               {previewGenError && (
@@ -2062,7 +2200,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 {showCreatePreviewConfirm ? (
                   <div className="flex flex-col items-center gap-2 p-3.5 rounded-xl bg-white/10 border border-white/15 text-xs max-w-sm backdrop-blur-sm animate-in fade-in">
                     <p className="text-white/90 text-center font-medium leading-relaxed">
-                      Generating a lightweight preview for {formatBytes(item.size)} will process once in the background. Continue?
+                      Generating a lightweight preview for{" "}
+                      {formatBytes(item.size)} will process once in the
+                      background. Continue?
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                       <button
@@ -2157,7 +2297,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                       className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {isDownloading ? (
-                        <Icon name="spinner" className="animate-spin" size={14} />
+                        <Icon
+                          name="spinner"
+                          className="animate-spin"
+                          size={14}
+                        />
                       ) : (
                         <Icon name="download" size={14} />
                       )}
@@ -2200,7 +2344,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       {/* Bottom Controls Bar (Counter & Zoom & Metadata) */}
       <div
         className={`flex items-center justify-between h-14 px-6 bg-black/40 backdrop-blur-md border-t border-white/10 shrink-0 transition-all duration-300 z-30 ${
-          isSlideshow && isChromeHidden ? "translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
+          isSlideshow && isChromeHidden
+            ? "translate-y-full opacity-0 pointer-events-none"
+            : "translate-y-0 opacity-100"
         }`}
       >
         {/* Counter */}
@@ -2214,7 +2360,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         <div className="hidden sm:flex items-center gap-2 text-xs text-white/60 font-mono">
           {formattedDate && <span>{formattedDate}</span>}
           <span>•</span>
-          <span>Original: {formatBytes(item.size)}{formattedDuration ? ` (${formattedDuration})` : ""}</span>
+          <span>
+            Original: {formatBytes(item.size)}
+            {formattedDuration ? ` (${formattedDuration})` : ""}
+          </span>
           {item.preview && (
             <>
               <span>•</span>
@@ -2229,9 +2378,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           {/\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name) && (
             <>
               <span>•</span>
-              <span className="text-indigo-400 font-medium">
-                RAW Preview
-              </span>
+              <span className="text-indigo-400 font-medium">RAW Preview</span>
             </>
           )}
         </div>
@@ -2317,7 +2464,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           <div className="flex items-center justify-between h-16 px-5 border-b border-white/10 shrink-0">
             <div className="flex items-center gap-2">
               <Icon name="info" size={18} className="text-amber-400" />
-              <h3 className="text-sm font-semibold text-white tracking-wide">File Details</h3>
+              <h3 className="text-sm font-semibold text-white tracking-wide">
+                File Details
+              </h3>
             </div>
             <IconButton
               variant="dark"
@@ -2369,7 +2518,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     onClick={() => {
                       const nextRating = itemRating === stars ? 0 : stars;
                       if (onRate) onRate(item, nextRating);
-                      else if ((nextRating > 0 && !isStarred) || (nextRating === 0 && isStarred)) {
+                      else if (
+                        (nextRating > 0 && !isStarred) ||
+                        (nextRating === 0 && isStarred)
+                      ) {
                         onToggleStar(item);
                       }
                     }}
@@ -2400,162 +2552,209 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             </div>
 
             {/* Camera & Lens Details (EXIF) */}
-            {exifData && (exifData.model || exifData.iso || exifData.fNumber) && (
-              <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/60">
-                  <Icon name="camera" size={14} className="text-amber-400" />
-                  <span>Camera & Settings</span>
-                </div>
-                {exifData.model && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopyExif(
-                        exifData.make &&
-                        !exifData.model!.toLowerCase().includes(exifData.make.toLowerCase())
+            {exifData &&
+              (exifData.model || exifData.iso || exifData.fNumber) && (
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/60">
+                    <Icon name="camera" size={14} className="text-amber-400" />
+                    <span>Camera & Settings</span>
+                  </div>
+                  {exifData.model && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyExif(
+                          exifData.make &&
+                            !exifData
+                              .model!.toLowerCase()
+                              .includes(exifData.make.toLowerCase())
+                            ? `${exifData.make} ${exifData.model}`
+                            : exifData.model!,
+                          "model",
+                        )
+                      }
+                      className="text-left text-sm font-medium text-white/95 hover:text-amber-300 transition-colors cursor-pointer group flex items-center gap-1.5"
+                      title="Click to copy camera model"
+                    >
+                      <span>
+                        {exifData.make &&
+                        !exifData.model
+                          .toLowerCase()
+                          .includes(exifData.make.toLowerCase())
                           ? `${exifData.make} ${exifData.model}`
-                          : exifData.model!,
-                        "model",
-                      )
-                    }
-                    className="text-left text-sm font-medium text-white/95 hover:text-amber-300 transition-colors cursor-pointer group flex items-center gap-1.5"
-                    title="Click to copy camera model"
-                  >
-                    <span>
-                      {exifData.make &&
-                      !exifData.model.toLowerCase().includes(exifData.make.toLowerCase())
-                        ? `${exifData.make} ${exifData.model}`
-                        : exifData.model}
-                    </span>
-                    {copiedExifField === "model" && (
-                      <span className="text-[10px] text-amber-300 font-mono bg-amber-400/20 px-1 rounded">Copied!</span>
+                          : exifData.model}
+                      </span>
+                      {copiedExifField === "model" && (
+                        <span className="text-[10px] text-amber-300 font-mono bg-amber-400/20 px-1 rounded">
+                          Copied!
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  {exifData.lensModel && (
+                    <p className="text-xs text-white/60 font-mono">
+                      {exifData.lensModel}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-mono text-white/80">
+                    {exifData.fNumber && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyExif(`f/${exifData.fNumber}`, "fNumber")
+                        }
+                        className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                        title="Click to copy aperture"
+                      >
+                        {copiedExifField === "fNumber"
+                          ? "Copied!"
+                          : `f/${exifData.fNumber}`}
+                      </button>
                     )}
-                  </button>
-                )}
-                {exifData.lensModel && (
-                  <p className="text-xs text-white/60 font-mono">
-                    {exifData.lensModel}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-mono text-white/80">
-                  {exifData.fNumber && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyExif(`f/${exifData.fNumber}`, "fNumber")}
-                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
-                      title="Click to copy aperture"
-                    >
-                      {copiedExifField === "fNumber" ? "Copied!" : `f/${exifData.fNumber}`}
-                    </button>
-                  )}
-                  {exifData.exposureTime && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyExif(String(exifData.exposureTime), "exposureTime")}
-                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
-                      title="Click to copy shutter speed"
-                    >
-                      {copiedExifField === "exposureTime" ? "Copied!" : exifData.exposureTime}
-                    </button>
-                  )}
-                  {exifData.iso && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyExif(`ISO ${exifData.iso}`, "iso")}
-                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
-                      title="Click to copy ISO"
-                    >
-                      {copiedExifField === "iso" ? "Copied!" : `ISO ${exifData.iso}`}
-                    </button>
-                  )}
-                  {exifData.focalLength && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyExif(`${exifData.focalLength}mm`, "focalLength")}
-                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
-                      title="Click to copy focal length"
-                    >
-                      {copiedExifField === "focalLength" ? "Copied!" : `${exifData.focalLength}mm`}
-                    </button>
-                  )}
+                    {exifData.exposureTime && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyExif(
+                            String(exifData.exposureTime),
+                            "exposureTime",
+                          )
+                        }
+                        className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                        title="Click to copy shutter speed"
+                      >
+                        {copiedExifField === "exposureTime"
+                          ? "Copied!"
+                          : exifData.exposureTime}
+                      </button>
+                    )}
+                    {exifData.iso && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyExif(`ISO ${exifData.iso}`, "iso")
+                        }
+                        className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                        title="Click to copy ISO"
+                      >
+                        {copiedExifField === "iso"
+                          ? "Copied!"
+                          : `ISO ${exifData.iso}`}
+                      </button>
+                    )}
+                    {exifData.focalLength && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyExif(
+                            `${exifData.focalLength}mm`,
+                            "focalLength",
+                          )
+                        }
+                        className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                        title="Click to copy focal length"
+                      >
+                        {copiedExifField === "focalLength"
+                          ? "Copied!"
+                          : `${exifData.focalLength}mm`}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {/* GPS Location & Maps */}
-            {exifData && typeof exifData.latitude === "number" && typeof exifData.longitude === "number" && (
-              <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/60">
-                    <Icon name="location_on" size={14} className="text-rose-400" />
-                    <span>Location</span>
-                  </div>
-                  {exifData.altitude !== undefined && (
-                    <span className="text-[10px] text-white/50 font-mono">
-                      {exifData.altitude}m alt
-                    </span>
-                  )}
-                </div>
-
-                {/* Embedded OpenStreetMap Preview */}
-                <div className="relative w-full h-32 rounded-lg overflow-hidden border border-white/15 bg-neutral-900 group select-none">
-                  <iframe
-                    title="Location preview"
-                    width="100%"
-                    height="100%"
-                    loading="lazy"
-                    className="border-0 pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity"
-                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${exifData.longitude - 0.008}%2C${exifData.latitude - 0.005}%2C${exifData.longitude + 0.008}%2C${exifData.latitude + 0.005}&layer=mapnik&marker=${exifData.latitude}%2C${exifData.longitude}`}
-                  />
-                  <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-black/60 via-transparent to-transparent flex items-end p-2">
-                    <span className="text-[10px] font-mono text-white/90 bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded border border-white/20">
-                      {exifData.latitude.toFixed(4)}°, {exifData.longitude.toFixed(4)}°
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopyExif(
-                        `${exifData.latitude!.toFixed(6)}, ${exifData.longitude!.toFixed(6)}`,
-                        "coords",
-                      )
-                    }
-                    className="text-xs font-mono text-white/90 hover:text-amber-300 transition-colors cursor-pointer text-left flex items-center gap-1"
-                    title="Click to copy coordinates"
-                  >
-                    <span>
-                      {exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°
-                    </span>
-                    {copiedExifField === "coords" && (
-                      <span className="text-[10px] text-amber-300 font-mono bg-amber-400/20 px-1 rounded">Copied!</span>
+            {exifData &&
+              typeof exifData.latitude === "number" &&
+              typeof exifData.longitude === "number" && (
+                <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/60">
+                      <Icon
+                        name="location_on"
+                        size={14}
+                        className="text-rose-400"
+                      />
+                      <span>Location</span>
+                    </div>
+                    {exifData.altitude !== undefined && (
+                      <span className="text-[10px] text-white/50 font-mono">
+                        {exifData.altitude}m alt
+                      </span>
                     )}
-                  </button>
+                  </div>
+
+                  {/* Embedded OpenStreetMap Preview */}
+                  <div className="relative w-full h-32 rounded-lg overflow-hidden border border-white/15 bg-neutral-900 group select-none">
+                    <iframe
+                      title="Location preview"
+                      width="100%"
+                      height="100%"
+                      loading="lazy"
+                      className="border-0 pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity"
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${exifData.longitude - 0.008}%2C${exifData.latitude - 0.005}%2C${exifData.longitude + 0.008}%2C${exifData.latitude + 0.005}&layer=mapnik&marker=${exifData.latitude}%2C${exifData.longitude}`}
+                    />
+                    <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-black/60 via-transparent to-transparent flex items-end p-2">
+                      <span className="text-[10px] font-mono text-white/90 bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded border border-white/20">
+                        {exifData.latitude.toFixed(4)}°,{" "}
+                        {exifData.longitude.toFixed(4)}°
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyExif(
+                          `${exifData.latitude!.toFixed(6)}, ${exifData.longitude!.toFixed(6)}`,
+                          "coords",
+                        )
+                      }
+                      className="text-xs font-mono text-white/90 hover:text-amber-300 transition-colors cursor-pointer text-left flex items-center gap-1"
+                      title="Click to copy coordinates"
+                    >
+                      <span>
+                        {exifData.latitude.toFixed(6)}°,{" "}
+                        {exifData.longitude.toFixed(6)}°
+                      </span>
+                      {copiedExifField === "coords" && (
+                        <span className="text-[10px] text-amber-300 font-mono bg-amber-400/20 px-1 rounded">
+                          Copied!
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <a
+                      href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium border border-white/10 transition-colors"
+                    >
+                      <span>Google Maps</span>
+                      <Icon
+                        name="open_in_new"
+                        size={12}
+                        className="text-white/60"
+                      />
+                    </a>
+                    <a
+                      href={`https://maps.apple.com/?q=${exifData.latitude},${exifData.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium border border-white/10 transition-colors"
+                    >
+                      <span>Apple Maps</span>
+                      <Icon
+                        name="open_in_new"
+                        size={12}
+                        className="text-white/60"
+                      />
+                    </a>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <a
-                    href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium border border-white/10 transition-colors"
-                  >
-                    <span>Google Maps</span>
-                    <Icon name="open_in_new" size={12} className="text-white/60" />
-                  </a>
-                  <a
-                    href={`https://maps.apple.com/?q=${exifData.latitude},${exifData.longitude}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium border border-white/10 transition-colors"
-                  >
-                    <span>Apple Maps</span>
-                    <Icon name="open_in_new" size={12} className="text-white/60" />
-                  </a>
-                </div>
-              </div>
-            )}
+              )}
 
             {/* Information List */}
             <div className="space-y-3.5 text-xs">
@@ -2572,7 +2771,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               {companionItem && (
                 <div className="flex items-center justify-between py-1 border-b border-white/5">
                   <span className="text-white/50">
-                    {isVideoItem(companionItem) ? "Paired Video" : "Paired Photo"}
+                    {isVideoItem(companionItem)
+                      ? "Paired Video"
+                      : "Paired Photo"}
                   </span>
                   {onSelectItem ? (
                     <button
@@ -2593,7 +2794,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
               <div className="flex items-center justify-between py-1 border-b border-white/5">
                 <span className="text-white/50">Size</span>
-                <span className="font-mono text-white/90">{formatBytes(item.size)}</span>
+                <span className="font-mono text-white/90">
+                  {formatBytes(item.size)}
+                </span>
               </div>
 
               {item.width && item.height ? (
@@ -2642,7 +2845,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               <div className="flex items-center justify-between py-1 border-b border-white/5">
                 <span className="text-white/50">Encrypted Chunks</span>
                 <span className="font-mono text-white/90">
-                  {item.chunks?.length || 1} chunk{item.chunks?.length === 1 ? "" : "s"}
+                  {item.chunks?.length || 1} chunk
+                  {item.chunks?.length === 1 ? "" : "s"}
                 </span>
               </div>
 
@@ -2674,5 +2878,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
+  return typeof document !== "undefined"
+    ? createPortal(content, document.body)
+    : content;
 };

@@ -58,8 +58,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPosition, setHoverPosition] = useState<number>(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
-  const [centerAnimation, setCenterAnimation] = useState<"play" | "pause" | null>(null);
-  const [seekRipple, setSeekRipple] = useState<{ direction: "forward" | "backward"; text: string } | null>(null);
+  const [centerAnimation, setCenterAnimation] = useState<
+    "play" | "pause" | null
+  >(null);
+  const [seekRipple, setSeekRipple] = useState<{
+    direction: "forward" | "backward";
+    text: string;
+  } | null>(null);
   const seekTimerRef = useRef<any>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
 
@@ -98,7 +103,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener("fullscreenchange", handleFsChange);
-    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", handleFsChange);
   }, []);
 
   // Controls auto-hide timer
@@ -141,12 +147,18 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     (offsetSec: number) => {
       const v = videoRef.current;
       if (!v) return;
-      const target = Math.max(0, Math.min(v.duration || 0, v.currentTime + offsetSec));
+      const target = Math.max(
+        0,
+        Math.min(v.duration || 0, v.currentTime + offsetSec),
+      );
       v.currentTime = target;
       setCurrentTime(target);
       setSeekRipple({
         direction: offsetSec > 0 ? "forward" : "backward",
-        text: offsetSec > 0 ? `+${Math.abs(offsetSec)}s` : `-${Math.abs(offsetSec)}s`,
+        text:
+          offsetSec > 0
+            ? `+${Math.abs(offsetSec)}s`
+            : `-${Math.abs(offsetSec)}s`,
       });
       if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
       seekTimerRef.current = setTimeout(() => {
@@ -347,7 +359,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           const err = (e.target as HTMLVideoElement).error;
           let msg = "Video playback is not supported directly in this browser.";
           if (err?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) {
-            msg = "This video codec (e.g. QuickTime HEVC) is not supported by your browser's video decoder.";
+            msg =
+              "This video codec (e.g. QuickTime HEVC) is not supported by your browser's video decoder.";
           }
           setPlaybackError(msg);
         }}
@@ -361,14 +374,21 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {playbackError && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center p-6 bg-black/85 backdrop-blur-md text-center max-w-sm mx-auto my-auto rounded-2xl border border-white/10 shadow-2xl space-y-3">
           <div className="w-12 h-12 rounded-full bg-amber-500/15 text-amber-400 flex items-center justify-center border border-amber-500/25">
-            <svg className="w-6 h-6 stroke-current fill-none stroke-2" viewBox="0 0 24 24">
+            <svg
+              className="w-6 h-6 stroke-current fill-none stroke-2"
+              viewBox="0 0 24 24"
+            >
               <circle cx="12" cy="12" r="10" />
               <line x1="12" y1="8" x2="12" y2="12" />
               <line x1="12" y1="16" x2="12.01" y2="16" />
             </svg>
           </div>
-          <h4 className="text-sm font-semibold text-white">Browser Playback Notice</h4>
-          <p className="text-xs text-white/70 leading-relaxed">{playbackError}</p>
+          <h4 className="text-sm font-semibold text-white">
+            Browser Playback Notice
+          </h4>
+          <p className="text-xs text-white/70 leading-relaxed">
+            {playbackError}
+          </p>
           <a
             href={src}
             download
@@ -404,15 +424,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           }`}
         >
           {seekRipple.direction === "forward" ? (
-            <svg className="w-6 h-6 fill-current mb-0.5 animate-pulse" viewBox="0 0 24 24">
+            <svg
+              className="w-6 h-6 fill-current mb-0.5 animate-pulse"
+              viewBox="0 0 24 24"
+            >
               <path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z" />
             </svg>
           ) : (
-            <svg className="w-6 h-6 fill-current mb-0.5 animate-pulse" viewBox="0 0 24 24">
+            <svg
+              className="w-6 h-6 fill-current mb-0.5 animate-pulse"
+              viewBox="0 0 24 24"
+            >
               <path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z" />
             </svg>
           )}
-          <span className="text-[11px] font-mono font-bold tracking-wider">{seekRipple.text}</span>
+          <span className="text-[11px] font-mono font-bold tracking-wider">
+            {seekRipple.text}
+          </span>
         </div>
       )}
 
@@ -462,7 +490,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Scrubber Knob: Perfectly centered horizontally at progressPercent and vertically on track */}
             <div
               className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-lg ring-2 ring-indigo-500 pointer-events-none transition-transform duration-75 ${
-                isScrubbing ? "scale-125" : "scale-100 group-hover/bar:scale-110"
+                isScrubbing
+                  ? "scale-125"
+                  : "scale-100 group-hover/bar:scale-110"
               }`}
               style={{
                 left: `${progressPercent}%`,
@@ -558,7 +588,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+                    <polygon
+                      points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"
+                      fill="currentColor"
+                      stroke="none"
+                    />
                     <line x1="23" y1="9" x2="17" y2="15" />
                     <line x1="17" y1="9" x2="23" y2="15" />
                   </svg>
@@ -569,7 +603,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+                    <polygon
+                      points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"
+                      fill="currentColor"
+                      stroke="none"
+                    />
                     <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
                   </svg>
                 ) : (
@@ -579,7 +617,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+                    <polygon
+                      points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"
+                      fill="currentColor"
+                      stroke="none"
+                    />
                     <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
                     <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
                   </svg>
@@ -621,7 +663,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/15 text-[11px] font-mono font-medium text-white/90 hover:text-white transition-colors focus:outline-none flex items-center gap-0.5 border border-white/5 whitespace-nowrap"
               >
                 <span>{playbackSpeed}x</span>
-                <svg className="w-2.5 h-2.5 fill-current opacity-60" viewBox="0 0 20 20">
+                <svg
+                  className="w-2.5 h-2.5 fill-current opacity-60"
+                  viewBox="0 0 20 20"
+                >
                   <path d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" />
                 </svg>
               </button>
@@ -649,7 +694,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     >
                       <span>{speed === 1 ? "1x (Normal)" : `${speed}x`}</span>
                       {playbackSpeed === speed && (
-                        <svg className="w-3 h-3 fill-current text-indigo-300" viewBox="0 0 20 20">
+                        <svg
+                          className="w-3 h-3 fill-current text-indigo-300"
+                          viewBox="0 0 20 20"
+                        >
                           <path
                             fillRule="evenodd"
                             d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
@@ -689,7 +737,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 <polyline points="7 23 3 19 7 15" />
                 <path d="M21 13v2a4 4 0 0 1-4 4H3" />
               </svg>
-              {isLooping && <span className="w-1 h-1 rounded-full bg-indigo-400" />}
+              {isLooping && (
+                <span className="w-1 h-1 rounded-full bg-indigo-400" />
+              )}
             </button>
 
             {/* Fullscreen Button */}

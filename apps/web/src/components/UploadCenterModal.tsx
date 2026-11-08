@@ -60,11 +60,17 @@ export function getPlainStageText(item: UploadQueueItem): string {
     if (item.previewStatus === "ready") {
       return "Preview ready";
     }
-    if (item.subStatus === "making_preview" || item.previewStatus === "making") {
+    if (
+      item.subStatus === "making_preview" ||
+      item.previewStatus === "making"
+    ) {
       return "Making preview…";
     }
     if (item.previewStatus === "missing" || item.previewStatus === "failed") {
-      if (!item.previewReason || item.previewReason.includes("generated automatically")) {
+      if (
+        !item.previewReason ||
+        item.previewReason.includes("generated automatically")
+      ) {
         return "Preview not possible: Not generated yet";
       }
       return item.previewReason.startsWith("Preview not possible")
@@ -139,9 +145,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   const [budget, setBudget] = useState<BudgetStatus>(budgetGuard.getStatus());
   const [activeTab, setActiveTab] = useState<UploadSectionTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
+  const [expandedDetails, setExpandedDetails] = useState<
+    Record<string, boolean>
+  >({});
   const [confirmCancelAll, setConfirmCancelAll] = useState(false);
-  const [cleanupNotice, setCleanupNotice] = useState(uploadManager.cleanupNotice);
+  const [cleanupNotice, setCleanupNotice] = useState(
+    uploadManager.cleanupNotice,
+  );
 
   // Real-time tick for live countdowns (e.g. Telegram cooling down)
   const [, setTick] = useState(0);
@@ -220,13 +230,26 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
   // Auto-switch away from tab if count drops to 0
   useEffect(() => {
-    if (activeTab === "uploading" && uploadingItems.length === 0) setActiveTab("all");
-    if (activeTab === "waiting" && waitingItems.length === 0) setActiveTab("all");
+    if (activeTab === "uploading" && uploadingItems.length === 0)
+      setActiveTab("all");
+    if (activeTab === "waiting" && waitingItems.length === 0)
+      setActiveTab("all");
     if (activeTab === "failed" && failedItems.length === 0) setActiveTab("all");
-    if (activeTab === "verified" && verifiedItems.length === 0) setActiveTab("all");
-    if (activeTab === "skipped" && skippedItems.length === 0) setActiveTab("all");
-    if (activeTab === "cancelled" && cancelledItems.length === 0) setActiveTab("all");
-  }, [activeTab, uploadingItems.length, waitingItems.length, failedItems.length, verifiedItems.length, skippedItems.length, cancelledItems.length]);
+    if (activeTab === "verified" && verifiedItems.length === 0)
+      setActiveTab("all");
+    if (activeTab === "skipped" && skippedItems.length === 0)
+      setActiveTab("all");
+    if (activeTab === "cancelled" && cancelledItems.length === 0)
+      setActiveTab("all");
+  }, [
+    activeTab,
+    uploadingItems.length,
+    waitingItems.length,
+    failedItems.length,
+    verifiedItems.length,
+    skippedItems.length,
+    cancelledItems.length,
+  ]);
 
   // Overall speed and ETA (Fix 8b & Fix 9: Aggregate active uploading speeds and composite remaining time)
   const currentSpeed = uploadingItems.reduce(
@@ -257,7 +280,17 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
       list = list.filter((item) => item.name.toLowerCase().includes(q));
     }
     return list;
-  }, [queue, activeTab, searchQuery, uploadingItems, waitingItems, failedItems, verifiedItems, skippedItems, cancelledItems]);
+  }, [
+    queue,
+    activeTab,
+    searchQuery,
+    uploadingItems,
+    waitingItems,
+    failedItems,
+    verifiedItems,
+    skippedItems,
+    cancelledItems,
+  ]);
 
   const totalBytes = useMemo(
     () => queue.reduce((acc, i) => acc + (i.size || 0), 0),
@@ -269,8 +302,17 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   );
   const remainingChunksCount = useMemo(() => {
     return queue
-      .filter((i) => i.status !== "verified" && i.status !== "skipped" && i.status !== "ignored")
-      .reduce((acc, i) => acc + Math.max(1, (i.totalChunks || 1) - (i.uploadedChunks || 0)), 0);
+      .filter(
+        (i) =>
+          i.status !== "verified" &&
+          i.status !== "skipped" &&
+          i.status !== "ignored",
+      )
+      .reduce(
+        (acc, i) =>
+          acc + Math.max(1, (i.totalChunks || 1) - (i.uploadedChunks || 0)),
+        0,
+      );
   }, [queue]);
 
   // Summary line text (Requirement 12: Total progress in files and MB, total speed, honest ETA including Telegram pacing)
@@ -302,19 +344,24 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
       // Honest ETA including Telegram 3.0s per-chunk pacing floor
       const minPacingSeconds = remainingChunksCount * 3;
-      const bytesEta = currentSpeed > 0 ? (totalBytes - totalBytesUploaded) / currentSpeed : 0;
+      const bytesEta =
+        currentSpeed > 0 ? (totalBytes - totalBytesUploaded) / currentSpeed : 0;
       const honestEta = Math.round(Math.max(bytesEta, minPacingSeconds));
       if (honestEta > 0) {
         parts.push(`about ${formatEta(honestEta)} left`);
       }
     } else if (failedItems.length > 0) {
-      parts.push(`${verifiedItems.length} verified, ${failedItems.length} failed`);
+      parts.push(
+        `${verifiedItems.length} verified, ${failedItems.length} failed`,
+      );
     } else if (cancelledItems.length > 0) {
       parts.push(
         `${verifiedItems.length} verified, ${cancelledItems.length} cancelled`,
       );
     } else {
-      parts.push(`All ${queue.length} files verified (${formatBytes(totalBytes)})`);
+      parts.push(
+        `All ${queue.length} files verified (${formatBytes(totalBytes)})`,
+      );
     }
 
     return parts.join(" • ");
@@ -436,7 +483,9 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
           >
             <div className="flex items-center gap-2 truncate">
               <Icon
-                name={cleanupNotice.type === "success" ? "check_circle" : "warning"}
+                name={
+                  cleanupNotice.type === "success" ? "check_circle" : "warning"
+                }
                 size={15}
                 className="shrink-0"
               />
@@ -500,9 +549,14 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         {/* Daily limit pause alert banner */}
         {budget.isPaused && (
           <div className="px-4 py-2 bg-amber-500/10 border-b border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2 shrink-0">
-            <Icon name="schedule" size={15} className="text-amber-500 shrink-0" />
+            <Icon
+              name="schedule"
+              size={15}
+              className="text-amber-500 shrink-0"
+            />
             <span>
-              Daily limit reached — uploads will continue automatically at 5:30 AM
+              Daily limit reached — uploads will continue automatically at 5:30
+              AM
             </span>
           </div>
         )}
@@ -714,7 +768,11 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                   >
                     <div className="space-y-2 text-sm">
                       <p className="text-[14px] text-text-primary font-normal leading-relaxed">
-                        {uploadingItems.length + waitingItems.length} active {uploadingItems.length + waitingItems.length === 1 ? "upload" : "uploads"} will be cancelled.
+                        {uploadingItems.length + waitingItems.length} active{" "}
+                        {uploadingItems.length + waitingItems.length === 1
+                          ? "upload"
+                          : "uploads"}{" "}
+                        will be cancelled.
                       </p>
                       <p className="text-xs text-text-secondary/80">
                         This can't be undone.
@@ -773,8 +831,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
             </div>
           ) : (
             filteredQueue.map((item) => {
-              const meta = getFileTypeMeta(item.file?.type || "", "file", item.name);
-              const isFailed = item.status === "failed" || item.status === "error";
+              const meta = getFileTypeMeta(
+                item.file?.type || "",
+                "file",
+                item.name,
+              );
+              const isFailed =
+                item.status === "failed" || item.status === "error";
               const isUploading =
                 item.status === "uploading" ||
                 item.status === "hashing" ||
@@ -824,22 +887,29 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                           className={`font-medium truncate ${
                             isFailed
                               ? "text-red-600 dark:text-red-400"
-                              : item.status === "skipped" || item.status === "ignored"
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-text-secondary"
+                              : item.status === "skipped" ||
+                                  item.status === "ignored"
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-text-secondary"
                           }`}
                         >
                           {isFailed
                             ? item.error || "Upload failed"
-                            : item.status === "skipped" || item.status === "ignored"
-                            ? item.ignoredReason || (item.isDuplicate ? "Already in vault" : "Skipped")
-                            : getPlainStageText(item)}
+                            : item.status === "skipped" ||
+                                item.status === "ignored"
+                              ? item.ignoredReason ||
+                                (item.isDuplicate
+                                  ? "Already in vault"
+                                  : "Skipped")
+                              : getPlainStageText(item)}
                         </span>
 
                         {isUploading && (
                           <span className="text-text-secondary font-normal shrink-0">
                             {item.speed > 0 ? formatSpeed(item.speed) : ""}{" "}
-                            {item.etaSeconds ? `• ${formatEta(item.etaSeconds)} left` : ""}
+                            {item.etaSeconds
+                              ? `• ${formatEta(item.etaSeconds)} left`
+                              : ""}
                           </span>
                         )}
 
@@ -851,33 +921,43 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                       </div>
 
                       {/* Diagnostic line for failed preview & Retry button */}
-                      {item.previewDiagnostic && (item.previewStatus === "missing" || item.previewStatus === "failed") && (
-                        <div className="flex items-center justify-between text-[11px] text-amber-600 dark:text-amber-400 font-mono mt-1 pt-0.5 border-t border-divider/20">
-                          <span className="truncate">
-                            Step: {item.previewDiagnostic.step} · {item.previewDiagnostic.error}
-                          </span>
-                          {item.file && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                uploadManager.retryPreview(item);
-                              }}
-                              className="ml-2 px-2 py-0.5 rounded bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-text-primary font-sans text-[10px] shrink-0 cursor-pointer shadow-xs"
-                            >
-                              Retry
-                            </button>
-                          )}
-                        </div>
-                      )}
+                      {item.previewDiagnostic &&
+                        (item.previewStatus === "missing" ||
+                          item.previewStatus === "failed") && (
+                          <div className="flex items-center justify-between text-[11px] text-amber-600 dark:text-amber-400 font-mono mt-1 pt-0.5 border-t border-divider/20">
+                            <span className="truncate">
+                              Step: {item.previewDiagnostic.step} ·{" "}
+                              {item.previewDiagnostic.error}
+                            </span>
+                            {item.file && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  uploadManager.retryPreview(item);
+                                }}
+                                className="ml-2 px-2 py-0.5 rounded bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-text-primary font-sans text-[10px] shrink-0 cursor-pointer shadow-xs"
+                              >
+                                Retry
+                              </button>
+                            )}
+                          </div>
+                        )}
 
                       {/* Part C.4 Warning: Paused uploads exceeding 48h Telegram limit */}
                       {(isPaused || item.subStatus === "budget_paused") &&
                         item.createdAt &&
                         Date.now() - item.createdAt >= 48 * 3600 * 1000 && (
                           <div className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1.5">
-                            <Icon name="warning" size={13} className="shrink-0" />
-                            <span>Some pieces can no longer be removed automatically.</span>
+                            <Icon
+                              name="warning"
+                              size={13}
+                              className="shrink-0"
+                            />
+                            <span>
+                              Some pieces can no longer be removed
+                              automatically.
+                            </span>
                           </div>
                         )}
 
@@ -991,7 +1071,9 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
                       {isDetailsOpen && (
                         <div className="p-2 rounded-lg bg-black/10 dark:bg-black/40 font-mono text-[10px] text-text-primary break-all whitespace-pre-wrap select-text">
-                          {item.technicalError || item.error || "No error details available"}
+                          {item.technicalError ||
+                            item.error ||
+                            "No error details available"}
                         </div>
                       )}
                     </div>

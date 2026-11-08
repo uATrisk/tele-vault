@@ -47,7 +47,9 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
       () => getCompanionItem(item, allLibraryItems || []),
       [item, allLibraryItems],
     );
-    const isLive = Boolean(companionItem || isLivePhotoItem(item, allLibraryItems));
+    const isLive = Boolean(
+      companionItem || isLivePhotoItem(item, allLibraryItems),
+    );
 
     // 1. Instant ThumbHash blur placeholder
     const blurPlaceholder = useMemo(() => {
@@ -93,11 +95,15 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
       // If Live Photo video with companion photo, request companion thumbnail as well
       let cancelComp: (() => void) | undefined;
       if (isVideo && companionItem) {
-        cancelComp = thumbnailQueue.request(companionItem.id, thumbKey, (compUrl) => {
-          if (compUrl) {
-            setThumbUrl((curr) => curr || compUrl);
-          }
-        });
+        cancelComp = thumbnailQueue.request(
+          companionItem.id,
+          thumbKey,
+          (compUrl) => {
+            if (compUrl) {
+              setThumbUrl((curr) => curr || compUrl);
+            }
+          },
+        );
       }
 
       return () => {
@@ -217,7 +223,11 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
             <Icon
               name="live_photo"
               size={11}
-              className={activeLiveHoverId === item.id ? "animate-spin text-black" : "text-white"}
+              className={
+                activeLiveHoverId === item.id
+                  ? "animate-spin text-black"
+                  : "text-white"
+              }
             />
             <span>LIVE</span>
           </div>

@@ -8,7 +8,11 @@ interface TextViewerProps {
   size: number;
 }
 
-export const TextViewer: React.FC<TextViewerProps> = ({ blobUrl, name, size }) => {
+export const TextViewer: React.FC<TextViewerProps> = ({
+  blobUrl,
+  name,
+  size,
+}) => {
   const [content, setContent] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -57,7 +61,10 @@ export const TextViewer: React.FC<TextViewerProps> = ({ blobUrl, name, size }) =
       <div className="flex items-center justify-between px-4 py-3 bg-[#131314] border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2.5 overflow-hidden">
           <Icon name="doc" size={18} className="text-[#8AB4F8] shrink-0" />
-          <span title={name} className="text-xs font-semibold text-white truncate max-w-sm">
+          <span
+            title={name}
+            className="text-xs font-semibold text-white truncate max-w-sm"
+          >
             {name}
           </span>
           <span className="text-[11px] font-mono text-white/50 shrink-0">
@@ -71,7 +78,11 @@ export const TextViewer: React.FC<TextViewerProps> = ({ blobUrl, name, size }) =
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium transition-colors cursor-pointer"
           title="Copy full content"
         >
-          <Icon name={copied ? "check" : "copy"} size={14} className={copied ? "text-emerald-400" : ""} />
+          <Icon
+            name={copied ? "check" : "copy"}
+            size={14}
+            className={copied ? "text-emerald-400" : ""}
+          />
           <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>

@@ -285,7 +285,12 @@ export const idb = {
 
   async clearAllCaches(): Promise<void> {
     const db = await openDB();
-    const stores = ["thumbCache", "uploadJobs", "fileHandles", "verificationCache"];
+    const stores = [
+      "thumbCache",
+      "uploadJobs",
+      "fileHandles",
+      "verificationCache",
+    ];
     return new Promise((resolve, reject) => {
       const tx = db.transaction(stores, "readwrite");
       for (const s of stores) {

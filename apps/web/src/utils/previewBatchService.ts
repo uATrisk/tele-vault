@@ -35,16 +35,22 @@ export interface PreviewBatchProgress {
   isPaused: boolean;
 }
 
-export function isRealVideoItem(item: ItemManifest | { name: string; mime?: string; kind?: string }): boolean {
+export function isRealVideoItem(
+  item: ItemManifest | { name: string; mime?: string; kind?: string },
+): boolean {
   if (item.kind === "folder" || (item as any).trashed) return false;
   const name = (item.name || "").toLowerCase();
   const mime = (item.mime || "").toLowerCase();
 
   // Exclude images, DNG, HEIC, documents, archives
-  const isImageOrDoc = /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|ico|tiff|dng|raw|cr2|nef|arw|pdf|docx?|xlsx?|txt|zip|tar|gz|7z)$/i.test(name);
+  const isImageOrDoc =
+    /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|ico|tiff|dng|raw|cr2|nef|arw|pdf|docx?|xlsx?|txt|zip|tar|gz|7z)$/i.test(
+      name,
+    );
   if (isImageOrDoc) return false;
 
-  const isVideoExt = /\.(mp4|mov|m4v|mkv|webm|avi|wmv|flv|ts|3gp|m2ts|mts)$/i.test(name);
+  const isVideoExt =
+    /\.(mp4|mov|m4v|mkv|webm|avi|wmv|flv|ts|3gp|m2ts|mts)$/i.test(name);
   const isVideoMime = mime.startsWith("video/");
 
   return isVideoExt || isVideoMime;
@@ -130,7 +136,9 @@ export async function processSingleVideoPreview(
   if (item.sha256) {
     const actualSha = hasher.digestHex();
     if (actualSha !== item.sha256) {
-      throw new Error(`Original file SHA-256 mismatch: expected ${item.sha256}, got ${actualSha}`);
+      throw new Error(
+        `Original file SHA-256 mismatch: expected ${item.sha256}, got ${actualSha}`,
+      );
     }
   }
 
@@ -238,19 +246,14 @@ export async function processSingleVideoPreview(
     updatedItem,
   );
 
-  await api.updateItem(
-    updatedItem.id,
-    bytesToHex(encManifest),
-    item.rev || 1,
-    [
-      {
-        idx: 1000,
-        messageId: uploadRes.messageId,
-        fileId: uploadRes.fileId,
-        size: encChunk.byteLength,
-      },
-    ],
-  );
+  await api.updateItem(updatedItem.id, bytesToHex(encManifest), item.rev || 1, [
+    {
+      idx: 1000,
+      messageId: uploadRes.messageId,
+      fileId: uploadRes.fileId,
+      size: encChunk.byteLength,
+    },
+  ]);
 
   onProgress?.("Preview ready", 100);
   return updatedItem;
@@ -268,8 +271,7 @@ export class BackgroundPreviewManager {
 
   constructor() {
     if (typeof window !== "undefined") {
-      this.isEnabled =
-        localStorage.getItem("televault_bg_previews") === "true";
+      this.isEnabled = localStorage.getItem("televault_bg_previews") === "true";
     }
   }
 

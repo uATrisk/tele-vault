@@ -344,8 +344,13 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
                     <div className="text-lg font-bold text-text-primary">
                       {trashedCount}
                     </div>
-                    <div className="text-xs font-medium truncate">
-                      🗑️ In Trash
+                    <div className="text-xs font-medium truncate flex items-center gap-1.5">
+                      <Icon
+                        name="trash"
+                        size={13}
+                        className="text-text-secondary shrink-0"
+                      />
+                      <span>In Trash</span>
                     </div>
                   </button>
 

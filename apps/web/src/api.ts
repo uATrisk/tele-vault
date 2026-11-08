@@ -61,7 +61,11 @@ export class UploadNetworkError extends Error {
     isTemporary = true,
     status?: number,
     retryAfter?: number,
-    flags?: { isTrueNetworkError?: boolean; isRateLimit?: boolean; isServerBusy?: boolean },
+    flags?: {
+      isTrueNetworkError?: boolean;
+      isRateLimit?: boolean;
+      isServerBusy?: boolean;
+    },
   ) {
     super(message);
     this.name = "UploadNetworkError";
@@ -233,10 +237,13 @@ export const api = {
 
             const isRateLimit =
               xhr.status === 429 ||
-              /rate limit|429|busy|too many requests|retry after/i.test(errorMsg);
+              /rate limit|429|busy|too many requests|retry after/i.test(
+                errorMsg,
+              );
             const isServerBusy = xhr.status >= 500 && xhr.status <= 599;
             const isTrueNetwork =
-              xhr.status === 0 || (typeof navigator !== "undefined" && !navigator.onLine);
+              xhr.status === 0 ||
+              (typeof navigator !== "undefined" && !navigator.onLine);
 
             reject(
               new UploadNetworkError(
@@ -255,7 +262,8 @@ export const api = {
         };
 
         xhr.onerror = () => {
-          const isTrueNetwork = typeof navigator !== "undefined" && !navigator.onLine;
+          const isTrueNetwork =
+            typeof navigator !== "undefined" && !navigator.onLine;
           reject(
             new UploadNetworkError(
               "Network error uploading chunk",
@@ -382,7 +390,8 @@ export const api = {
         data.error || "Conflict (409): Item was modified elsewhere",
       ) as any;
       err.status = 409;
-      err.currentRev = typeof data.currentRev === "number" ? data.currentRev : undefined;
+      err.currentRev =
+        typeof data.currentRev === "number" ? data.currentRev : undefined;
       throw err;
     }
     if (!res.ok) throw new Error(`Failed to update item: HTTP ${res.status}`);
@@ -402,9 +411,7 @@ export const api = {
     return res.json();
   },
 
-  async deleteTelegramMessages(
-    messageIds: number[],
-  ): Promise<{
+  async deleteTelegramMessages(messageIds: number[]): Promise<{
     ok: boolean;
     results: Array<{ messageId: number; ok: boolean; error?: string }>;
   }> {
@@ -434,16 +441,23 @@ export const api = {
   }> {
     try {
       const query = limit ? `?limit=${limit}` : "";
-      const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}${query}`, {
-        method: "DELETE",
-      });
-      return await res.json().catch(() => ({ ok: false, error: "Invalid JSON response" }));
+      const res = await fetch(
+        `/api/uploads/${encodeURIComponent(uploadId)}${query}`,
+        {
+          method: "DELETE",
+        },
+      );
+      return await res
+        .json()
+        .catch(() => ({ ok: false, error: "Invalid JSON response" }));
     } catch (err: any) {
       return { ok: false, error: err.message || "Network error" };
     }
   },
 
-  async keepaliveUploads(uploadIds: string[]): Promise<{ ok: boolean; count?: number }> {
+  async keepaliveUploads(
+    uploadIds: string[],
+  ): Promise<{ ok: boolean; count?: number }> {
     if (!uploadIds || uploadIds.length === 0) return { ok: true, count: 0 };
     try {
       const res = await fetch("/api/uploads/keepalive", {

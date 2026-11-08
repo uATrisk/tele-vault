@@ -1,4 +1,13 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+  vi,
+} from "vitest";
 import worker from "./index";
 import { createMockD1Database } from "./test-d1";
 import { Env } from "./types";
@@ -68,11 +77,16 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
               ('up-committed', 0, 805, 'fid-805', ?, 16384, ?)`,
     )
       .bind(
-        fortyFourHoursAgo, twoHoursAgo,
-        tenHoursAgo, tenHoursAgo,
-        fortyTwoHoursAgo, tenHoursAgo,
-        fiftyHoursAgo, fiftyHoursAgo,
-        fortyTwoHoursAgo, tenHoursAgo,
+        fortyFourHoursAgo,
+        twoHoursAgo,
+        tenHoursAgo,
+        tenHoursAgo,
+        fortyTwoHoursAgo,
+        tenHoursAgo,
+        fiftyHoursAgo,
+        fiftyHoursAgo,
+        fortyTwoHoursAgo,
+        tenHoursAgo,
       )
       .run();
 
@@ -81,7 +95,10 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
       "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES ('item-committed', 0, 805, 'fid-805', 16384)",
     ).run();
 
-    mockTelegram.messages.set(801, { message_id: 801, text: "active-heartbeat" });
+    mockTelegram.messages.set(801, {
+      message_id: 801,
+      text: "active-heartbeat",
+    });
     mockTelegram.messages.set(802, { message_id: 802, text: "abandoned-10h" });
     mockTelegram.messages.set(803, { message_id: 803, text: "eligible-42h" });
     mockTelegram.messages.set(804, { message_id: 804, text: "ancient-50h" });
@@ -108,7 +125,9 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
 
     // Rule 3: Upload abandoned >=40h and <48h IS AUTOMATICALLY DELETED
     expect(mockTelegram.messages.has(803)).toBe(false);
-    const deletedRow803 = await env.DB.prepare("SELECT 1 FROM pending_chunks WHERE message_id = 803").first();
+    const deletedRow803 = await env.DB.prepare(
+      "SELECT 1 FROM pending_chunks WHERE message_id = 803",
+    ).first();
     expect(deletedRow803).toBeNull();
 
     // Rule 4: Upload >=48h cannot be deleted by Telegram; preserved and not pretended deleted
@@ -118,10 +137,14 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     expect(mockTelegram.messages.has(805)).toBe(true);
 
     // Meta table records the counted remaining leftovers (>6h: 802 and 804, total = 2048 + 8192 = 10240 bytes)
-    const countRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_chunks_count'").first<{ value: string }>();
+    const countRow = await env.DB.prepare(
+      "SELECT value FROM meta WHERE key = 'leftover_chunks_count'",
+    ).first<{ value: string }>();
     expect(countRow?.value).toBe("2");
 
-    const bytesRow = await env.DB.prepare("SELECT value FROM meta WHERE key = 'leftover_chunks_bytes'").first<{ value: string }>();
+    const bytesRow = await env.DB.prepare(
+      "SELECT value FROM meta WHERE key = 'leftover_chunks_bytes'",
+    ).first<{ value: string }>();
     expect(bytesRow?.value).toBe("10240");
 
     vi.useRealTimers();
@@ -150,7 +173,7 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
       env,
     );
     expect(defaultRes.status).toBe(200);
-    const defaultData = await defaultRes.json() as any;
+    const defaultData = (await defaultRes.json()) as any;
     expect(defaultData.ok).toBe(true);
     expect(defaultData.orphanCount).toBe(1); // Only stale.mp4
     expect(defaultData.orphans).toHaveLength(1);
@@ -159,13 +182,16 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
 
     // 2. Request with includePausedRecent=true: includes both
     const includeRes = await worker.fetch(
-      new Request("http://localhost/api/uploads/orphans?includePausedRecent=true", {
-        headers: { Host: "localhost", Cookie: authCookie },
-      }),
+      new Request(
+        "http://localhost/api/uploads/orphans?includePausedRecent=true",
+        {
+          headers: { Host: "localhost", Cookie: authCookie },
+        },
+      ),
       env,
     );
     expect(includeRes.status).toBe(200);
-    const includeData = await includeRes.json() as any;
+    const includeData = (await includeRes.json()) as any;
     expect(includeData.ok).toBe(true);
     expect(includeData.orphanCount).toBe(2);
     const fileNames = includeData.orphans.map((o: any) => o.fileName);
@@ -186,9 +212,12 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
               ('up-ancient-50h', 0, 913, 'fid-913', ?, 4096, ?)`,
     )
       .bind(
-        twoHoursAgo, twoHoursAgo,
-        tenHoursAgo, tenHoursAgo,
-        fiftyHoursAgo, fiftyHoursAgo,
+        twoHoursAgo,
+        twoHoursAgo,
+        tenHoursAgo,
+        tenHoursAgo,
+        fiftyHoursAgo,
+        fiftyHoursAgo,
       )
       .run();
 
@@ -203,13 +232,17 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     const res = await worker.fetch(
       new Request("http://localhost/api/uploads/orphans/cleanup", {
         method: "POST",
-        headers: { Host: "localhost", Cookie: authCookie, "Content-Type": "application/json" },
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ includePausedRecent: false }),
       }),
       env,
     );
     expect(res.status).toBe(200);
-    const data = await res.json() as any;
+    const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.deletedCount).toBe(1); // Only 912 was deleted
     expect(data.deletedBytes).toBe(2048);
@@ -232,7 +265,9 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
 
   it("4. Schema & Type Consistency (Part E.1): pending_chunks stores INTEGER timestamps and queries work reliably", async () => {
     // Check D1 table schema definition for pending_chunks
-    const tableInfo = await env.DB.prepare("PRAGMA table_info(pending_chunks)").all<{
+    const tableInfo = await env.DB.prepare(
+      "PRAGMA table_info(pending_chunks)",
+    ).all<{
       cid: number;
       name: string;
       type: string;
@@ -241,7 +276,9 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
       pk: number;
     }>();
 
-    const columnMap = new Map(tableInfo.results.map((c) => [c.name, c.type.toUpperCase()]));
+    const columnMap = new Map(
+      tableInfo.results.map((c) => [c.name, c.type.toUpperCase()]),
+    );
     expect(columnMap.get("created_at")).toBe("INTEGER");
     expect(columnMap.get("last_seen_at")).toBe("INTEGER");
 
@@ -268,7 +305,9 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
       .all<{ upload_id: string; message_id: number }>();
 
     expect(rows.results.length).toBe(2);
-    expect(rows.results.map((r) => r.message_id)).toEqual(expect.arrayContaining([951, 952]));
+    expect(rows.results.map((r) => r.message_id)).toEqual(
+      expect.arrayContaining([951, 952]),
+    );
   });
 
   it("5. Endpoint Aliases (Part E.2): POST /api/upload/cancel and POST /api/cleanup/pending-chunks work identically", async () => {
@@ -291,13 +330,17 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     const cancelRes = await worker.fetch(
       new Request("http://localhost/api/upload/cancel", {
         method: "POST",
-        headers: { Host: "localhost", Cookie: authCookie, "Content-Type": "application/json" },
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ uploadId: "up-cancel-alias" }),
       }),
       env,
     );
     expect(cancelRes.status).toBe(200);
-    const cancelData = await cancelRes.json() as any;
+    const cancelData = (await cancelRes.json()) as any;
     expect(cancelData.ok).toBe(true);
     expect(cancelData.deletedCount).toBe(1);
     expect(mockTelegram.messages.has(961)).toBe(false);
@@ -306,13 +349,17 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     const cleanupRes = await worker.fetch(
       new Request("http://localhost/api/cleanup/pending-chunks", {
         method: "POST",
-        headers: { Host: "localhost", Cookie: authCookie, "Content-Type": "application/json" },
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ includePausedRecent: false }),
       }),
       env,
     );
     expect(cleanupRes.status).toBe(200);
-    const cleanupData = await cleanupRes.json() as any;
+    const cleanupData = (await cleanupRes.json()) as any;
     expect(cleanupData.ok).toBe(true);
     expect(cleanupData.deletedCount).toBe(1);
     expect(mockTelegram.messages.has(962)).toBe(false);

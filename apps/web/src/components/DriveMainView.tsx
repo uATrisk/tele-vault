@@ -340,15 +340,23 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   useEffect(() => {
     const checkLeftoversNotice = async () => {
       try {
-        const lastDismissedStr = localStorage.getItem("tv_cleanup_notice_dismissed");
-        const lastDismissed = lastDismissedStr ? parseInt(lastDismissedStr, 10) : 0;
+        const lastDismissedStr = localStorage.getItem(
+          "tv_cleanup_notice_dismissed",
+        );
+        const lastDismissed = lastDismissedStr
+          ? parseInt(lastDismissedStr, 10)
+          : 0;
         // Show once a day at most if explicitly dismissed
         if (Date.now() - lastDismissed < 86400000) {
           return;
         }
 
         const res = await api.getStats();
-        if (res.ok && res.stats.leftoverChunksBytes && res.stats.leftoverChunksBytes > 0) {
+        if (
+          res.ok &&
+          res.stats.leftoverChunksBytes &&
+          res.stats.leftoverChunksBytes > 0
+        ) {
           setCleanupNotice({
             bytes: res.stats.leftoverChunksBytes,
             count: res.stats.leftoverChunksCount || 1,
@@ -376,17 +384,25 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         totalBytes += res.deletedBytes || 0;
         if (res.over48HoursList && res.over48HoursList.length > 0) {
           await api
-            .pruneStalePendingChunks(res.over48HoursList.map((o) => o.messageId))
+            .pruneStalePendingChunks(
+              res.over48HoursList.map((o) => o.messageId),
+            )
             .catch(() => {});
         }
         remaining = res.remainingCount ?? 0;
-        if ((res.deletedCount || 0) === 0 && (res.over48HoursCount || 0) === 0) break;
+        if ((res.deletedCount || 0) === 0 && (res.over48HoursCount || 0) === 0)
+          break;
       }
 
       setCleanupNotice(null);
-      localStorage.setItem("tv_cleanup_notice_dismissed", Date.now().toString());
+      localStorage.setItem(
+        "tv_cleanup_notice_dismissed",
+        Date.now().toString(),
+      );
       if (totalBytes > 0 || totalDeleted > 0) {
-        toast.success(`Cleaned up ${formatBytes(totalBytes)} of unfinished uploads`);
+        toast.success(
+          `Cleaned up ${formatBytes(totalBytes)} of unfinished uploads`,
+        );
       } else {
         toast.success("Storage cleaned up");
       }
@@ -490,13 +506,22 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [currentRoute, currentFolder?.id, searchQuery, categoryFilter, modifiedFilter, ratingFilter]);
+  }, [
+    currentRoute,
+    currentFolder?.id,
+    searchQuery,
+    categoryFilter,
+    modifiedFilter,
+    ratingFilter,
+  ]);
 
   const isAll = pageSize >= 10000;
 
   // Grid view file pagination
   const totalFiles = sortedFiles.length;
-  const totalFilePages = isAll ? 1 : Math.max(1, Math.ceil(totalFiles / pageSize));
+  const totalFilePages = isAll
+    ? 1
+    : Math.max(1, Math.ceil(totalFiles / pageSize));
   const safeFilePage = Math.min(Math.max(1, currentPage), totalFilePages);
   const paginatedFiles = useMemo(() => {
     if (isAll) return sortedFiles;
@@ -510,7 +535,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     [sortedFolders, sortedFiles],
   );
   const totalListItems = allListItems.length;
-  const totalListPages = isAll ? 1 : Math.max(1, Math.ceil(totalListItems / pageSize));
+  const totalListPages = isAll
+    ? 1
+    : Math.max(1, Math.ceil(totalListItems / pageSize));
   const safeListPage = Math.min(Math.max(1, currentPage), totalListPages);
   const paginatedListItems = useMemo(() => {
     if (isAll) return allListItems;
@@ -559,9 +586,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   const isFiltering = Boolean(
     searchQuery.trim() ||
-      categoryFilter !== "all" ||
-      modifiedFilter !== "all" ||
-      (ratingFilter && ratingFilter !== "all"),
+    categoryFilter !== "all" ||
+    modifiedFilter !== "all" ||
+    (ratingFilter && ratingFilter !== "all"),
   );
 
   // Determine empty state type
@@ -608,7 +635,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     }
 
     const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
-    const initialSelected = isAdditive ? new Set(selectedIds) : new Set<string>();
+    const initialSelected = isAdditive
+      ? new Set(selectedIds)
+      : new Set<string>();
 
     marqueeDragRef.current = {
       startX: e.clientX,
@@ -645,7 +674,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           contentContainerRef.current.querySelectorAll<HTMLElement>(
             "[data-item-id]",
           );
-        const nextSelected = new Set<string>(marqueeDragRef.current.initialSelected);
+        const nextSelected = new Set<string>(
+          marqueeDragRef.current.initialSelected,
+        );
         for (const el of elements) {
           const id = el.getAttribute("data-item-id");
           if (!id) continue;
@@ -869,7 +900,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           );
         }
         if (currIdx === -1) {
-          currIdx = visibleActiveItems.findIndex((it) => selectedIds.has(it.id));
+          currIdx = visibleActiveItems.findIndex((it) =>
+            selectedIds.has(it.id),
+          );
         }
         if (currIdx === -1) {
           currIdx = 0;
@@ -1102,7 +1135,9 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             currentFolder ? () => onTrashItems([currentFolder]) : undefined
           }
           onCleanDuplicatesFolder={
-            viewDuplicates.length > 0 ? () => onTrashItems(viewDuplicates) : undefined
+            viewDuplicates.length > 0
+              ? () => onTrashItems(viewDuplicates)
+              : undefined
           }
           viewDuplicatesCount={viewDuplicates.length}
         />
@@ -1154,7 +1189,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                localStorage.setItem("tv_cleanup_notice_dismissed", Date.now().toString());
+                localStorage.setItem(
+                  "tv_cleanup_notice_dismissed",
+                  Date.now().toString(),
+                );
                 setCleanupNotice(null);
               }}
               className="p-1 rounded-md text-text-secondary/70 hover:text-text-primary hover:bg-hover transition-colors cursor-pointer"
@@ -1174,7 +1212,12 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               <Icon name="info" size={13} />
             </span>
             <span className="truncate text-text-secondary text-[12px]">
-              Found <strong className="font-semibold text-text-primary">{viewDuplicates.length}</strong> duplicate document{viewDuplicates.length === 1 ? "" : "s"} in {currentFolder ? currentFolder.name : "this view"}.
+              Found{" "}
+              <strong className="font-semibold text-text-primary">
+                {viewDuplicates.length}
+              </strong>{" "}
+              duplicate document{viewDuplicates.length === 1 ? "" : "s"} in{" "}
+              {currentFolder ? currentFolder.name : "this view"}.
             </span>
           </div>
           <button
@@ -1183,7 +1226,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-black transition-colors cursor-pointer shrink-0 shadow-xs"
           >
             <Icon name="trash" size={13} />
-            <span>Remove {viewDuplicates.length} duplicate{viewDuplicates.length === 1 ? "" : "s"}</span>
+            <span>
+              Remove {viewDuplicates.length} duplicate
+              {viewDuplicates.length === 1 ? "" : "s"}
+            </span>
           </button>
         </div>
       )}
@@ -1284,107 +1330,120 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             )}
 
             {/* Starred Rating Tier Sections (5★, 4★, 3★, 2★, 1★) */}
-            {starredTierGroups && starredTierGroups.length > 0 ? (
-              starredTierGroups.map((group) => (
-                <section key={group.rating} className="space-y-3">
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-0.5 text-amber-500">
-                      {Array.from({ length: group.rating }).map((_, i) => (
-                        <Icon key={i} name="star_filled" size={13} className="text-amber-400" />
+            {starredTierGroups && starredTierGroups.length > 0
+              ? starredTierGroups.map((group) => (
+                  <section key={group.rating} className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-0.5 text-amber-500">
+                        {Array.from({ length: group.rating }).map((_, i) => (
+                          <Icon
+                            key={i}
+                            name="star_filled"
+                            size={13}
+                            className="text-amber-400"
+                          />
+                        ))}
+                      </div>
+                      <h3 className="text-sm font-semibold text-text-primary tracking-tight">
+                        {group.title}
+                      </h3>
+                      <span className="text-xs text-text-secondary font-mono">
+                        ({group.files.length})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4.5">
+                      {group.files.map((file) => (
+                        <DriveFileCard
+                          key={file.id}
+                          item={file}
+                          allItems={allItems}
+                          thumbKey={thumbKey}
+                          masterKey={masterKey}
+                          isSelected={selectedIds.has(file.id)}
+                          selectedItemIds={Array.from(selectedIds)}
+                          onSelect={(e) => onToggleSelect(file.id, e)}
+                          onOpen={() => onOpenFile(file)}
+                          onDownload={() => onDownloadItem(file)}
+                          onRename={() => onRenameItem(file)}
+                          onMoveTo={() => onMoveItems([file])}
+                          onTrash={() => onTrashItems([file])}
+                          onToggleStar={() => onToggleStarItems([file])}
+                          onRate={
+                            onRateItems
+                              ? (rating) => onRateItems([file], rating)
+                              : undefined
+                          }
+                          onOpenDetails={onToggleDetails}
+                          isTrashView={false}
+                          onRestore={() => onRestoreItems([file])}
+                          onDeleteForever={() => onDeleteForeverItems([file])}
+                        />
                       ))}
                     </div>
+                  </section>
+                ))
+              : (sortedFiles.length > 0 || activeFolderUploads.length > 0) && (
+                  <section className="space-y-3">
                     <h3 className="text-sm font-semibold text-text-primary tracking-tight">
-                      {group.title}
+                      Files
                     </h3>
-                    <span className="text-xs text-text-secondary font-mono">
-                      ({group.files.length})
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4.5">
-                    {group.files.map((file) => (
-                      <DriveFileCard
-                        key={file.id}
-                        item={file}
-                        allItems={allItems}
-                        thumbKey={thumbKey}
-                        masterKey={masterKey}
-                        isSelected={selectedIds.has(file.id)}
-                        selectedItemIds={Array.from(selectedIds)}
-                        onSelect={(e) => onToggleSelect(file.id, e)}
-                        onOpen={() => onOpenFile(file)}
-                        onDownload={() => onDownloadItem(file)}
-                        onRename={() => onRenameItem(file)}
-                        onMoveTo={() => onMoveItems([file])}
-                        onTrash={() => onTrashItems([file])}
-                        onToggleStar={() => onToggleStarItems([file])}
-                        onRate={onRateItems ? (rating) => onRateItems([file], rating) : undefined}
-                        onOpenDetails={onToggleDetails}
-                        isTrashView={false}
-                        onRestore={() => onRestoreItems([file])}
-                        onDeleteForever={() => onDeleteForeverItems([file])}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))
-            ) : (sortedFiles.length > 0 || activeFolderUploads.length > 0) && (
-              <section className="space-y-3">
-                <h3 className="text-sm font-semibold text-text-primary tracking-tight">
-                  Files
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4.5">
-                  {/* Optimistic In-Grid Uploading Cards */}
-                  {activeFolderUploads.map((item) => (
-                    <DriveUploadingCard
-                      key={item.id}
-                      item={item}
-                      onCancel={
-                        onCancelUpload
-                          ? () => onCancelUpload(item.id)
-                          : undefined
-                      }
-                    />
-                  ))}
-                  {paginatedFiles.map((file) => (
-                    <DriveFileCard
-                      key={file.id}
-                      item={file}
-                      allItems={allItems}
-                      thumbKey={thumbKey}
-                      masterKey={masterKey}
-                      isSelected={selectedIds.has(file.id)}
-                      selectedItemIds={Array.from(selectedIds)}
-                      onSelect={(e) => onToggleSelect(file.id, e)}
-                      onOpen={() => onOpenFile(file)}
-                      onDownload={() => onDownloadItem(file)}
-                      onRename={() => onRenameItem(file)}
-                      onMoveTo={() => onMoveItems([file])}
-                      onTrash={() => onTrashItems([file])}
-                      onToggleStar={() => onToggleStarItems([file])}
-                      onRate={onRateItems ? (rating) => onRateItems([file], rating) : undefined}
-                      onOpenDetails={onToggleDetails}
-                      isTrashView={currentRoute === "trash"}
-                      onRestore={() => onRestoreItems([file])}
-                      onDeleteForever={() => onDeleteForeverItems([file])}
-                    />
-                  ))}
-                </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5 sm:gap-4.5">
+                      {/* Optimistic In-Grid Uploading Cards */}
+                      {activeFolderUploads.map((item) => (
+                        <DriveUploadingCard
+                          key={item.id}
+                          item={item}
+                          onCancel={
+                            onCancelUpload
+                              ? () => onCancelUpload(item.id)
+                              : undefined
+                          }
+                        />
+                      ))}
+                      {paginatedFiles.map((file) => (
+                        <DriveFileCard
+                          key={file.id}
+                          item={file}
+                          allItems={allItems}
+                          thumbKey={thumbKey}
+                          masterKey={masterKey}
+                          isSelected={selectedIds.has(file.id)}
+                          selectedItemIds={Array.from(selectedIds)}
+                          onSelect={(e) => onToggleSelect(file.id, e)}
+                          onOpen={() => onOpenFile(file)}
+                          onDownload={() => onDownloadItem(file)}
+                          onRename={() => onRenameItem(file)}
+                          onMoveTo={() => onMoveItems([file])}
+                          onTrash={() => onTrashItems([file])}
+                          onToggleStar={() => onToggleStarItems([file])}
+                          onRate={
+                            onRateItems
+                              ? (rating) => onRateItems([file], rating)
+                              : undefined
+                          }
+                          onOpenDetails={onToggleDetails}
+                          isTrashView={currentRoute === "trash"}
+                          onRestore={() => onRestoreItems([file])}
+                          onDeleteForever={() => onDeleteForeverItems([file])}
+                        />
+                      ))}
+                    </div>
 
-                {/* Pagination Bar for Grid View */}
-                {totalFiles > 25 && (
-                  <div className="pt-2">
-                    <Pagination
-                      currentPage={safeFilePage}
-                      totalPages={totalFilePages}
-                      totalItems={totalFiles}
-                      pageSize={pageSize}
-                      onPageChange={setCurrentPage}
-                      onPageSizeChange={handlePageSizeChange}
-                    />
-                  </div>
+                    {/* Pagination Bar for Grid View */}
+                    {totalFiles > 25 && (
+                      <div className="pt-2">
+                        <Pagination
+                          currentPage={safeFilePage}
+                          totalPages={totalFilePages}
+                          totalItems={totalFiles}
+                          pageSize={pageSize}
+                          onPageChange={setCurrentPage}
+                          onPageSizeChange={handlePageSizeChange}
+                        />
+                      </div>
+                    )}
+                  </section>
                 )}
-              </section>
-            )}
           </div>
         ) : (
           /* List View */
@@ -1395,7 +1454,12 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-0.5 text-amber-500">
                       {Array.from({ length: group.rating }).map((_, i) => (
-                        <Icon key={i} name="star_filled" size={13} className="text-amber-400" />
+                        <Icon
+                          key={i}
+                          name="star_filled"
+                          size={13}
+                          className="text-amber-400"
+                        />
                       ))}
                     </div>
                     <h3 className="text-sm font-semibold text-text-primary tracking-tight">

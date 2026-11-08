@@ -124,8 +124,14 @@ export function clampPanToViewport(
   const scaledW = base.width * zoom;
   const scaledH = base.height * zoom;
 
-  const maxPanX = Math.max(0, (scaledW - container.width) / 2 + overscrollMargin);
-  const maxPanY = Math.max(0, (scaledH - container.height) / 2 + overscrollMargin);
+  const maxPanX = Math.max(
+    0,
+    (scaledW - container.width) / 2 + overscrollMargin,
+  );
+  const maxPanY = Math.max(
+    0,
+    (scaledH - container.height) / 2 + overscrollMargin,
+  );
 
   return {
     x: Math.max(-maxPanX, Math.min(maxPanX, candidatePan.x)),

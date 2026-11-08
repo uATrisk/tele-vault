@@ -23,10 +23,16 @@ import {
 } from "@televault/crypto";
 
 const STAGING_URL = "https://televault-staging-cancel.dc-78b7430f.workers.dev";
-const TRACKED_FILE = path.resolve(process.cwd(), ".staging-cancel-tracked-messages.json");
+const TRACKED_FILE = path.resolve(
+  process.cwd(),
+  ".staging-cancel-tracked-messages.json",
+);
 
 // Read credentials from .dev.vars
-const devVars = fs.readFileSync(path.resolve(process.cwd(), ".dev.vars"), "utf8");
+const devVars = fs.readFileSync(
+  path.resolve(process.cwd(), ".dev.vars"),
+  "utf8",
+);
 const botTokenMatch = devVars.match(/^TELEGRAM_BOT_TOKEN=(.*)$/m);
 const chatIdMatch = devVars.match(/^TELEGRAM_CHAT_ID=(.*)$/m);
 const accessTokenMatch = devVars.match(/^ACCESS_TOKEN=(.*)$/m);
@@ -49,10 +55,14 @@ function trackCreated(id: number) {
     trackedCreatedMessageIds.add(id);
     fs.writeFileSync(
       TRACKED_FILE,
-      JSON.stringify({
-        created: [...trackedCreatedMessageIds],
-        deleted: [...trackedDeletedMessageIds],
-      }, null, 2),
+      JSON.stringify(
+        {
+          created: [...trackedCreatedMessageIds],
+          deleted: [...trackedDeletedMessageIds],
+        },
+        null,
+        2,
+      ),
     );
   }
 }
@@ -62,10 +72,14 @@ function trackDeleted(id: number) {
     trackedDeletedMessageIds.add(id);
     fs.writeFileSync(
       TRACKED_FILE,
-      JSON.stringify({
-        created: [...trackedCreatedMessageIds],
-        deleted: [...trackedDeletedMessageIds],
-      }, null, 2),
+      JSON.stringify(
+        {
+          created: [...trackedCreatedMessageIds],
+          deleted: [...trackedDeletedMessageIds],
+        },
+        null,
+        2,
+      ),
     );
   }
 }
@@ -88,7 +102,9 @@ async function tgRequest(method: string, body: any): Promise<any> {
       continue;
     }
     if (!res.ok || !data.ok) {
-      throw new Error(`Telegram ${method} failed: ${data.description || res.status}`);
+      throw new Error(
+        `Telegram ${method} failed: ${data.description || res.status}`,
+      );
     }
     return data.result;
   }
@@ -112,24 +128,36 @@ async function checkMessageExists(msgId: number): Promise<boolean> {
   if (res.ok && data.ok) {
     // Message exists! Clean up the forwarded copy immediately
     const fwdId = data.result.message_id;
-    await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, message_id: fwdId }),
-    }).catch(() => {});
+    await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteMessage`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, message_id: fwdId }),
+      },
+    ).catch(() => {});
     return true;
   }
   // If not found
-  if (data?.description && /message to forward not found/i.test(data.description)) {
+  if (
+    data?.description &&
+    /message to forward not found/i.test(data.description)
+  ) {
     return false;
   }
   return false;
 }
 
 export async function runCancelDrill() {
-  console.log("==================================================================");
-  console.log("   TeleVault Real-Telegram Cancel & Orphan Drill (Part C)         ");
-  console.log("==================================================================\n");
+  console.log(
+    "==================================================================",
+  );
+  console.log(
+    "   TeleVault Real-Telegram Cancel & Orphan Drill (Part C)         ",
+  );
+  console.log(
+    "==================================================================\n",
+  );
 
   // 1. Initial Telegram Channel State
   const initialChat = await tgRequest("getChat", { chat_id: TELEGRAM_CHAT_ID });
@@ -144,7 +172,9 @@ export async function runCancelDrill() {
     body: JSON.stringify({ token: ACCESS_TOKEN }),
   });
   if (!loginRes.ok) {
-    throw new Error(`Login failed: ${loginRes.status} ${await loginRes.text()}`);
+    throw new Error(
+      `Login failed: ${loginRes.status} ${await loginRes.text()}`,
+    );
   }
   const setCookie = loginRes.headers.get("set-cookie") || "";
   const authCookie = setCookie.split(";")[0];
@@ -166,7 +196,9 @@ export async function runCancelDrill() {
   } else if (initRes.status === 409) {
     console.log("ℹ️ Staging vault already initialized.");
   } else {
-    throw new Error(`Vault init failed: ${initRes.status} ${await initRes.text()}`);
+    throw new Error(
+      `Vault init failed: ${initRes.status} ${await initRes.text()}`,
+    );
   }
 
   const chunkKey = await deriveSubkey(masterKey, "chunk-encryption");
@@ -175,9 +207,13 @@ export async function runCancelDrill() {
   // =========================================================================
   // DRILL 1: 200 MB UPLOAD CANCEL AT ~50%
   // =========================================================================
-  console.log("\n==================================================================");
+  console.log(
+    "\n==================================================================",
+  );
   console.log(" DRILL 1: 200 MB Synthetic File Upload Cancelled at ~50%");
-  console.log("==================================================================");
+  console.log(
+    "==================================================================",
+  );
 
   // 200 MB = 12.5 chunks of 16 MiB (16,777,216 bytes). 13 chunks total = 208 MB.
   // We upload 6 chunks (~96 MiB = ~50%), plus a preview chunk, then CANCEL.
@@ -187,12 +223,20 @@ export async function runCancelDrill() {
   const chunkMessageIds: number[] = [];
 
   console.log(`Starting upload for ID: ${uploadId}`);
-  console.log(`Uploading ${numChunksToUpload} chunks of 16 MiB (~100 MB uploaded)...`);
+  console.log(
+    `Uploading ${numChunksToUpload} chunks of 16 MiB (~100 MB uploaded)...`,
+  );
 
   const drill1FileIdBytes = crypto.randomBytes(16);
   for (let idx = 0; idx < numChunksToUpload; idx++) {
     const rawPlain = crypto.randomBytes(CHUNK_SIZE);
-    const encrypted = await encryptChunk(chunkKey, drill1FileIdBytes, idx, 13, rawPlain);
+    const encrypted = await encryptChunk(
+      chunkKey,
+      drill1FileIdBytes,
+      idx,
+      13,
+      rawPlain,
+    );
     const bodyBuf = Buffer.from(encrypted);
 
     const upRes = await fetch(`${STAGING_URL}/api/chunks`, {
@@ -208,10 +252,14 @@ export async function runCancelDrill() {
     });
 
     if (!upRes.ok) {
-      throw new Error(`Chunk ${idx} upload failed: ${upRes.status} ${await upRes.text()}`);
+      throw new Error(
+        `Chunk ${idx} upload failed: ${upRes.status} ${await upRes.text()}`,
+      );
     }
     const upData: any = await upRes.json();
-    console.log(`  Uploaded chunk ${idx} (size: ${(bodyBuf.length / (1024*1024)).toFixed(1)} MB) -> TG msg ID: ${upData.messageId}`);
+    console.log(
+      `  Uploaded chunk ${idx} (size: ${(bodyBuf.length / (1024 * 1024)).toFixed(1)} MB) -> TG msg ID: ${upData.messageId}`,
+    );
     trackCreated(upData.messageId);
     chunkMessageIds.push(upData.messageId);
   }
@@ -220,7 +268,13 @@ export async function runCancelDrill() {
   console.log(`Uploading 1 preview chunk for ${uploadId}_prev...`);
   const prevFileIdBytes = crypto.randomBytes(16);
   const prevPlain = crypto.randomBytes(512 * 1024); // 512 KB preview
-  const prevEncrypted = await encryptChunk(chunkKey, prevFileIdBytes, 1000, 1001, prevPlain);
+  const prevEncrypted = await encryptChunk(
+    chunkKey,
+    prevFileIdBytes,
+    1000,
+    1001,
+    prevPlain,
+  );
   const prevBodyBuf = Buffer.from(prevEncrypted);
   const prevRes = await fetch(`${STAGING_URL}/api/chunks`, {
     method: "POST",
@@ -234,14 +288,18 @@ export async function runCancelDrill() {
     body: prevBodyBuf,
   });
   if (!prevRes.ok) {
-    throw new Error(`Preview chunk upload failed: ${prevRes.status} ${await prevRes.text()}`);
+    throw new Error(
+      `Preview chunk upload failed: ${prevRes.status} ${await prevRes.text()}`,
+    );
   }
   const prevData: any = await prevRes.json();
   console.log(`  Uploaded preview chunk -> TG msg ID: ${prevData.messageId}`);
   trackCreated(prevData.messageId);
   chunkMessageIds.push(prevData.messageId);
 
-  console.log(`\n~50% reached (${chunkMessageIds.length} chunks uploaded to Telegram). Triggering CANCEL...`);
+  console.log(
+    `\n~50% reached (${chunkMessageIds.length} chunks uploaded to Telegram). Triggering CANCEL...`,
+  );
   const cancelRes = await fetch(`${STAGING_URL}/api/uploads/${uploadId}`, {
     method: "DELETE",
     headers: {
@@ -250,16 +308,22 @@ export async function runCancelDrill() {
   });
 
   if (!cancelRes.ok) {
-    throw new Error(`Cancel request failed: ${cancelRes.status} ${await cancelRes.text()}`);
+    throw new Error(
+      `Cancel request failed: ${cancelRes.status} ${await cancelRes.text()}`,
+    );
   }
   const cancelData: any = await cancelRes.json();
   console.log("Cancel API response:", JSON.stringify(cancelData, null, 2));
 
   if (!cancelData.ok) {
-    throw new Error(`Cancel response ok is not true: ${JSON.stringify(cancelData)}`);
+    throw new Error(
+      `Cancel response ok is not true: ${JSON.stringify(cancelData)}`,
+    );
   }
   if (cancelData.deletedCount !== chunkMessageIds.length) {
-    throw new Error(`Expected ${chunkMessageIds.length} deleted, got ${cancelData.deletedCount}`);
+    throw new Error(
+      `Expected ${chunkMessageIds.length} deleted, got ${cancelData.deletedCount}`,
+    );
   }
   for (const id of chunkMessageIds) {
     trackDeleted(id);
@@ -273,22 +337,36 @@ export async function runCancelDrill() {
       throw new Error(`Message ${id} still exists in Telegram! Cancel failed.`);
     }
   }
-  console.log("✅ Verified: all 7 chunks (main + preview) deleted from Telegram.");
+  console.log(
+    "✅ Verified: all 7 chunks (main + preview) deleted from Telegram.",
+  );
 
   // =========================================================================
   // DRILL 2: CRASH SIMULATION & ORPHAN CLEANUP
   // =========================================================================
-  console.log("\n==================================================================");
+  console.log(
+    "\n==================================================================",
+  );
   console.log(" DRILL 2: Mid-Upload Crash Simulation & Orphan Cleanup");
-  console.log("==================================================================");
+  console.log(
+    "==================================================================",
+  );
 
   // 1. First, create a legitimate committed item (1 chunk)
-  console.log("Creating 1 committed item to verify it is NEVER touched by orphan cleanup...");
+  console.log(
+    "Creating 1 committed item to verify it is NEVER touched by orphan cleanup...",
+  );
   const committedUploadId = `committed-item-${Date.now()}`;
   const commitChunkPlain = crypto.randomBytes(1024 * 1024); // 1 MB
   const itemIdBytes = crypto.randomBytes(16);
   const itemId = bytesToHex(itemIdBytes);
-  const commitEnc = await encryptChunk(chunkKey, itemIdBytes, 0, 1, commitChunkPlain);
+  const commitEnc = await encryptChunk(
+    chunkKey,
+    itemIdBytes,
+    0,
+    1,
+    commitChunkPlain,
+  );
   const commitBody = Buffer.from(commitEnc);
 
   const commitUpRes = await fetch(`${STAGING_URL}/api/chunks`, {
@@ -305,7 +383,9 @@ export async function runCancelDrill() {
   const commitUpData: any = await commitUpRes.json();
   const committedMessageId = commitUpData.messageId;
   trackCreated(committedMessageId);
-  console.log(`  Committed item chunk uploaded -> TG msg ID: ${committedMessageId}`);
+  console.log(
+    `  Committed item chunk uploaded -> TG msg ID: ${committedMessageId}`,
+  );
 
   // Commit item to items table
   const manifest: any = {
@@ -316,7 +396,14 @@ export async function runCancelDrill() {
     size: 1024 * 1024,
     sha256: crypto.createHash("sha256").update(commitChunkPlain).digest("hex"),
     chunkSize: 16 * 1024 * 1024,
-    chunks: [{ idx: 0, messageId: committedMessageId, fileId: commitUpData.fileId, size: commitBody.length }],
+    chunks: [
+      {
+        idx: 0,
+        messageId: committedMessageId,
+        fileId: commitUpData.fileId,
+        size: commitBody.length,
+      },
+    ],
     takenAt: null,
     uploadedAt: new Date().toISOString(),
     width: null,
@@ -326,7 +413,12 @@ export async function runCancelDrill() {
     starred: false,
     albumIds: [],
   };
-  const encManifestBytes = await encryptManifest(manifestKey, itemIdBytes, 1, manifest);
+  const encManifestBytes = await encryptManifest(
+    manifestKey,
+    itemIdBytes,
+    1,
+    manifest,
+  );
   const itemRes = await fetch(`${STAGING_URL}/api/items`, {
     method: "POST",
     headers: {
@@ -343,7 +435,9 @@ export async function runCancelDrill() {
     }),
   });
   if (!itemRes.ok) {
-    throw new Error(`Failed to commit item: ${itemRes.status} ${await itemRes.text()}`);
+    throw new Error(
+      `Failed to commit item: ${itemRes.status} ${await itemRes.text()}`,
+    );
   }
   console.log("✅ Legitimate item committed to items table.");
 
@@ -376,11 +470,13 @@ export async function runCancelDrill() {
   }
 
   // 3. Age the crashed chunks in D1 by 2 hours (> 1 hr old threshold)
-  console.log("\nSetting crashed chunks created_at to 2 hours ago in D1 (simulating > 1 hr orphan)...");
+  console.log(
+    "\nSetting crashed chunks created_at to 2 hours ago in D1 (simulating > 1 hr orphan)...",
+  );
   const twoHoursAgo = Date.now() - 2 * 3600 * 1000;
   child_process.execSync(
     `npx wrangler d1 execute televault-staging-cancel-db --remote --command "UPDATE pending_chunks SET created_at = ${twoHoursAgo} WHERE upload_id = '${crashUploadId}'" --yes`,
-    { cwd: path.resolve(process.cwd(), "apps/worker"), stdio: "inherit" }
+    { cwd: path.resolve(process.cwd(), "apps/worker"), stdio: "inherit" },
   );
 
   // 4. Test GET /api/uploads/orphans
@@ -400,18 +496,25 @@ export async function runCancelDrill() {
 
   // 5. Test POST /api/uploads/orphans/cleanup
   console.log("\nTriggering POST /api/uploads/orphans/cleanup...");
-  const cleanOrphansRes = await fetch(`${STAGING_URL}/api/uploads/orphans/cleanup`, {
-    method: "POST",
-    headers: { Cookie: authCookie },
-  });
+  const cleanOrphansRes = await fetch(
+    `${STAGING_URL}/api/uploads/orphans/cleanup`,
+    {
+      method: "POST",
+      headers: { Cookie: authCookie },
+    },
+  );
   if (!cleanOrphansRes.ok) {
-    throw new Error(`POST /api/uploads/orphans/cleanup failed: ${cleanOrphansRes.status}`);
+    throw new Error(
+      `POST /api/uploads/orphans/cleanup failed: ${cleanOrphansRes.status}`,
+    );
   }
   const cleanData: any = await cleanOrphansRes.json();
   console.log("Cleanup result:", JSON.stringify(cleanData, null, 2));
 
   if (!cleanData.ok || cleanData.deletedCount !== 3) {
-    throw new Error(`Expected 3 deleted orphans, got ${cleanData.deletedCount}`);
+    throw new Error(
+      `Expected 3 deleted orphans, got ${cleanData.deletedCount}`,
+    );
   }
   for (const id of crashMessageIds) {
     trackDeleted(id);
@@ -425,15 +528,21 @@ export async function runCancelDrill() {
       throw new Error(`Crashed chunk ${id} was NOT deleted from Telegram!`);
     }
   }
-  console.log("✅ Verified: all 3 crashed orphan chunks deleted from Telegram.");
+  console.log(
+    "✅ Verified: all 3 crashed orphan chunks deleted from Telegram.",
+  );
 
   // CRITICAL CHECK: Verify committed item chunk is STILL IN TELEGRAM!
-  console.log("CRITICAL: Verifying committed item message is UNTOUCHED in Telegram...");
+  console.log(
+    "CRITICAL: Verifying committed item message is UNTOUCHED in Telegram...",
+  );
   const committedExists = await checkMessageExists(committedMessageId);
   if (!committedExists) {
     throw new Error("FATAL: Committed item message was erroneously deleted!");
   }
-  console.log("✅ Verified: Committed item chunk is 100% UNTOUCHED and intact in Telegram!");
+  console.log(
+    "✅ Verified: Committed item chunk is 100% UNTOUCHED and intact in Telegram!",
+  );
 
   // Clean up the committed item now
   console.log("\nCleaning up test committed item...");
@@ -446,16 +555,24 @@ export async function runCancelDrill() {
   // =========================================================================
   // FINAL RECONCILIATION
   // =========================================================================
-  console.log("\n==================================================================");
+  console.log(
+    "\n==================================================================",
+  );
   console.log(" FINAL DRILL RECONCILIATION");
-  console.log("==================================================================");
+  console.log(
+    "==================================================================",
+  );
   console.log(`Total messages created: ${trackedCreatedMessageIds.size}`);
   console.log(`Total messages deleted: ${trackedDeletedMessageIds.size}`);
 
   if (trackedCreatedMessageIds.size !== trackedDeletedMessageIds.size) {
-    throw new Error(`Discrepancy: created ${trackedCreatedMessageIds.size} != deleted ${trackedDeletedMessageIds.size}`);
+    throw new Error(
+      `Discrepancy: created ${trackedCreatedMessageIds.size} != deleted ${trackedDeletedMessageIds.size}`,
+    );
   }
-  console.log("✅ PERFECT 1:1 RECONCILIATION (created === deleted). Zero stray messages left in Telegram!");
+  console.log(
+    "✅ PERFECT 1:1 RECONCILIATION (created === deleted). Zero stray messages left in Telegram!",
+  );
 
   // Verify pinned message unchanged
   const finalChat = await tgRequest("getChat", { chat_id: TELEGRAM_CHAT_ID });
@@ -463,9 +580,13 @@ export async function runCancelDrill() {
   console.log("Initial pinned message ID:", initialPinnedId);
   console.log("Final pinned message ID:  ", finalPinnedId);
   if (initialPinnedId !== finalPinnedId) {
-    throw new Error(`Pinned message changed! Was ${initialPinnedId}, now ${finalPinnedId}`);
+    throw new Error(
+      `Pinned message changed! Was ${initialPinnedId}, now ${finalPinnedId}`,
+    );
   }
-  console.log("✅ Verified: Telegram channel pinned message completely unchanged.");
+  console.log(
+    "✅ Verified: Telegram channel pinned message completely unchanged.",
+  );
 
   console.log("\n🎉 REAL-TELEGRAM STAGING DRILL PASSED FLAWLESSLY!\n");
 }

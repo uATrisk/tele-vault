@@ -249,7 +249,10 @@ describe("STORAGE INDICATOR: Real storage calculations (Part E)", () => {
       expect(label2_4MB).toContain("∞");
       expect(label2_4MB).not.toContain("1000 TB");
 
-      const label50GB = formatStorageBarLabel(50 * 1024 * 1024 * 1024, formatBytes);
+      const label50GB = formatStorageBarLabel(
+        50 * 1024 * 1024 * 1024,
+        formatBytes,
+      );
       expect(label50GB).toBe("50 GB used of ∞");
       expect(label50GB).toContain("∞");
       expect(label50GB).not.toContain("1000 TB");

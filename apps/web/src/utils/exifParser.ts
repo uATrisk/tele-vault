@@ -18,9 +18,12 @@ export interface ExifData {
   altitude?: number;
 }
 
-export function parseExifFromBuffer(buffer: ArrayBuffer | Uint8Array): ExifData | null {
+export function parseExifFromBuffer(
+  buffer: ArrayBuffer | Uint8Array,
+): ExifData | null {
   try {
-    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    const bytes =
+      buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     if (bytes.length < 32) return null;
 
     // Check for JPEG SOI (0xFF, 0xD8)
@@ -54,7 +57,11 @@ export function parseExifFromBuffer(buffer: ArrayBuffer | Uint8Array): ExifData 
           bytes[offset + 7],
         );
 
-        if (exifHeader === "Exif" && bytes[offset + 8] === 0 && bytes[offset + 9] === 0) {
+        if (
+          exifHeader === "Exif" &&
+          bytes[offset + 8] === 0 &&
+          bytes[offset + 9] === 0
+        ) {
           const tiffStart = offset + 10;
           return parseTiffHeader(bytes, tiffStart);
         }
@@ -69,7 +76,10 @@ export function parseExifFromBuffer(buffer: ArrayBuffer | Uint8Array): ExifData 
   }
 }
 
-function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null {
+function parseTiffHeader(
+  bytes: Uint8Array,
+  tiffStart: number,
+): ExifData | null {
   try {
     const view = new DataView(bytes.buffer, bytes.byteOffset + tiffStart);
     if (view.byteLength < 8) return null;
@@ -94,7 +104,11 @@ function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null 
       const entryCount = view.getUint16(ifdOffset, isLE);
       let curOffset = ifdOffset + 2;
 
-      for (let i = 0; i < entryCount && curOffset + 12 <= view.byteLength; i++, curOffset += 12) {
+      for (
+        let i = 0;
+        i < entryCount && curOffset + 12 <= view.byteLength;
+        i++, curOffset += 12
+      ) {
         const tag = view.getUint16(curOffset, isLE);
         const type = view.getUint16(curOffset + 2, isLE);
         const count = view.getUint32(curOffset + 4, isLE);
@@ -152,7 +166,8 @@ function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null 
               if (num > 0 && den > 0) {
                 if (num === 1) result.exposureTime = `1/${den}s`;
                 else if (den === 1) result.exposureTime = `${num}s`;
-                else if (num < den) result.exposureTime = `1/${Math.round(den / num)}s`;
+                else if (num < den)
+                  result.exposureTime = `1/${Math.round(den / num)}s`;
                 else result.exposureTime = `${(num / den).toFixed(1)}s`;
               }
             }
@@ -202,20 +217,28 @@ function parseTiffHeader(bytes: Uint8Array, tiffStart: number): ExifData | null 
         return deg + min / 60 + sec / 3600;
       };
 
-      for (let i = 0; i < entryCount && curOffset + 12 <= view.byteLength; i++, curOffset += 12) {
+      for (
+        let i = 0;
+        i < entryCount && curOffset + 12 <= view.byteLength;
+        i++, curOffset += 12
+      ) {
         const tag = view.getUint16(curOffset, isLE);
         const valOffset = view.getUint32(curOffset + 8, isLE);
 
         if (tag === 0x0001) {
           // GPSLatitudeRef ('N' or 'S')
-          const ch = String.fromCharCode(view.getUint8(curOffset + 8)).toUpperCase();
+          const ch = String.fromCharCode(
+            view.getUint8(curOffset + 8),
+          ).toUpperCase();
           if (ch === "N" || ch === "S") latRef = ch;
         } else if (tag === 0x0002) {
           // GPSLatitude
           rawLat = readGpsCoordinate(valOffset);
         } else if (tag === 0x0003) {
           // GPSLongitudeRef ('E' or 'W')
-          const ch = String.fromCharCode(view.getUint8(curOffset + 8)).toUpperCase();
+          const ch = String.fromCharCode(
+            view.getUint8(curOffset + 8),
+          ).toUpperCase();
           if (ch === "E" || ch === "W") lonRef = ch;
         } else if (tag === 0x0004) {
           // GPSLongitude

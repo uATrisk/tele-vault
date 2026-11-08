@@ -11,21 +11,43 @@ import {
 describe("Part B: Upload Center Header, Sections, Retry, Red Badge & Export", () => {
   it("formats plain-English error reasons and does NOT show raw stack traces by default", () => {
     // 1. Network failure
-    expect(formatPlainEnglishError(new Error("Failed to fetch: net::ERR_INTERNET_DISCONNECTED"))).toBe("Network lost");
-    expect(formatPlainEnglishError(new Error("NetworkError when attempting to fetch resource"))).toBe("Network lost");
+    expect(
+      formatPlainEnglishError(
+        new Error("Failed to fetch: net::ERR_INTERNET_DISCONNECTED"),
+      ),
+    ).toBe("Network lost");
+    expect(
+      formatPlainEnglishError(
+        new Error("NetworkError when attempting to fetch resource"),
+      ),
+    ).toBe("Network lost");
 
     // 2. Telegram rate limits / busy
-    expect(formatPlainEnglishError(new Error("Telegram API 429 Too Many Requests: retry after 45"))).toBe("Telegram busy, try again");
-    expect(formatPlainEnglishError(new Error("FLOOD_WAIT_30"))).toBe("Telegram busy, try again");
+    expect(
+      formatPlainEnglishError(
+        new Error("Telegram API 429 Too Many Requests: retry after 45"),
+      ),
+    ).toBe("Telegram busy, try again");
+    expect(formatPlainEnglishError(new Error("FLOOD_WAIT_30"))).toBe(
+      "Telegram busy, try again",
+    );
 
     // 3. File modified during upload
-    expect(formatPlainEnglishError(new Error("File size modified or changed on disk"))).toBe("File changed during upload");
+    expect(
+      formatPlainEnglishError(
+        new Error("File size modified or changed on disk"),
+      ),
+    ).toBe("File changed during upload");
 
     // 4. Daily budget quota exceeded
-    expect(formatPlainEnglishError(new Error("Daily limit budget quota exceeded"))).toBe("Daily limit reached");
+    expect(
+      formatPlainEnglishError(new Error("Daily limit budget quota exceeded")),
+    ).toBe("Daily limit reached");
 
     // 5. Aborted / cancelled
-    expect(formatPlainEnglishError(new Error("The user aborted a request"))).toBe("Cancelled");
+    expect(
+      formatPlainEnglishError(new Error("The user aborted a request")),
+    ).toBe("Cancelled");
   });
 
   it("categorizes items cleanly into sections: Uploading, Waiting, FAILED in red, Verified, Skipped", () => {
@@ -141,8 +163,12 @@ describe("Part B: Upload Center Header, Sections, Retry, Red Badge & Export", ()
     expect(verifiedItems.map((i) => i.id)).toEqual(["u4"]);
     expect(skippedItems.map((i) => i.id)).toEqual(["u5"]);
     expect(cancelledItems.map((i) => i.id)).toEqual(["u6"]);
-    expect(getPlainStageText(queue.find((i) => i.id === "u6")!)).toBe("Cancelled");
-    expect(getPlainStageText(queue.find((i) => i.id === "u5")!)).toBe("Skipped");
+    expect(getPlainStageText(queue.find((i) => i.id === "u6")!)).toBe(
+      "Cancelled",
+    );
+    expect(getPlainStageText(queue.find((i) => i.id === "u5")!)).toBe(
+      "Skipped",
+    );
   });
 
   it("failed upload preserves uploaded chunks so Retry resumes from where it stopped", () => {

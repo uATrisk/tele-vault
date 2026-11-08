@@ -104,7 +104,8 @@ class ThumbnailQueue {
       this.listeners.get(id)!.add(onReady);
 
       // Check IndexedDB cache first for instant 0ms load without network
-      idb.getCachedThumb(id)
+      idb
+        .getCachedThumb(id)
         .then((cachedBytes) => {
           if (cachedBytes && (cachedBytes as any).byteLength >= 64) {
             const u8 = new Uint8Array(cachedBytes as any);

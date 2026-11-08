@@ -39,7 +39,10 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
   const trashPct = totalUsed > 0 ? (trash.bytes / totalUsed) * 100 : 0;
 
   return (
-    <DialogRoot open={isOpen} onOpenChange={(open: boolean) => !open && onClose()}>
+    <DialogRoot
+      open={isOpen}
+      onOpenChange={(open: boolean) => !open && onClose()}
+    >
       <DialogPortal>
         <DialogOverlay />
         <DialogContent className="max-w-md p-6 overflow-hidden">
@@ -62,7 +65,9 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
                 {totalUsed.toLocaleString()} B • Unlimited Telegram Storage
               </div>
               <div className="text-[11px] text-text-secondary/80 pt-1">
-                Original files: {formatBytes(breakdown.originalsBytes || 0)} • Thumbnails &amp; previews: {formatBytes(breakdown.previewsBytes || 0)}
+                Original files: {formatBytes(breakdown.originalsBytes || 0)} •
+                Thumbnails &amp; previews:{" "}
+                {formatBytes(breakdown.previewsBytes || 0)}
               </div>
             </div>
 
@@ -118,7 +123,8 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
                   )}
                 </div>
                 <div className="text-text-secondary font-medium">
-                  {formatBytes(photos.bytes)} • {photos.count} file{photos.count === 1 ? "" : "s"}
+                  {formatBytes(photos.bytes)} • {photos.count} file
+                  {photos.count === 1 ? "" : "s"}
                 </div>
               </div>
 
@@ -134,7 +140,8 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
                   )}
                 </div>
                 <div className="text-text-secondary font-medium">
-                  {formatBytes(videos.bytes)} • {videos.count} file{videos.count === 1 ? "" : "s"}
+                  {formatBytes(videos.bytes)} • {videos.count} file
+                  {videos.count === 1 ? "" : "s"}
                 </div>
               </div>
 
@@ -142,7 +149,9 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
               <div className="p-2.5 rounded-xl bg-surface-secondary/40 border border-divider/20 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-                  <span className="font-medium text-text-primary">Other files</span>
+                  <span className="font-medium text-text-primary">
+                    Other files
+                  </span>
                   {totalUsed > 0 && (
                     <span className="text-[11px] text-text-secondary">
                       ({otherPct.toFixed(1)}%)
@@ -150,7 +159,8 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
                   )}
                 </div>
                 <div className="text-text-secondary font-medium">
-                  {formatBytes(others.bytes)} • {others.count} file{others.count === 1 ? "" : "s"}
+                  {formatBytes(others.bytes)} • {others.count} file
+                  {others.count === 1 ? "" : "s"}
                 </div>
               </div>
 
@@ -166,33 +176,41 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
                   )}
                 </div>
                 <div className="text-text-secondary font-medium">
-                  {formatBytes(trash.bytes)} • {trash.count} file{trash.count === 1 ? "" : "s"}
+                  {formatBytes(trash.bytes)} • {trash.count} file
+                  {trash.count === 1 ? "" : "s"}
                 </div>
               </div>
             </div>
 
             {/* Duplicates notice & 1-click review action */}
-            {duplicatesCount !== undefined && duplicatesCount > 0 && onOpenCleanup && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-medium">
-                  <Icon name="warning" size={16} className="shrink-0 text-amber-500" />
-                  <span>
-                    {duplicatesCount} duplicate file{duplicatesCount === 1 ? "" : "s"} detected
-                  </span>
+            {duplicatesCount !== undefined &&
+              duplicatesCount > 0 &&
+              onOpenCleanup && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-medium">
+                    <Icon
+                      name="warning"
+                      size={16}
+                      className="shrink-0 text-amber-500"
+                    />
+                    <span>
+                      {duplicatesCount} duplicate file
+                      {duplicatesCount === 1 ? "" : "s"} detected
+                    </span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onClose();
+                      onOpenCleanup();
+                    }}
+                    className="text-xs h-7 px-2.5 font-medium border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer shrink-0"
+                  >
+                    Review duplicates
+                  </Button>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    onClose();
-                    onOpenCleanup();
-                  }}
-                  className="text-xs h-7 px-2.5 font-medium border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer shrink-0"
-                >
-                  Review duplicates
-                </Button>
-              </div>
-            )}
+              )}
 
             {/* Empty Trash Button if trash is not empty */}
             {trash.count > 0 && onEmptyTrash && (
@@ -214,7 +232,12 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
           </div>
 
           <DialogFooter className="pt-2 border-t border-divider/20">
-            <Button size="sm" variant="outline" onClick={onClose} className="text-xs cursor-pointer">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onClose}
+              className="text-xs cursor-pointer"
+            >
               Close
             </Button>
           </DialogFooter>
