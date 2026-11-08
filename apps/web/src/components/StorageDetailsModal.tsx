@@ -18,6 +18,8 @@ interface StorageDetailsModalProps {
   onClose: () => void;
   breakdown: StorageBreakdown;
   onEmptyTrash?: () => void;
+  onOpenCleanup?: () => void;
+  duplicatesCount?: number;
 }
 
 export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
@@ -25,6 +27,8 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
   onClose,
   breakdown,
   onEmptyTrash,
+  onOpenCleanup,
+  duplicatesCount,
 }) => {
   const { photos, videos, others, trash, totalUsed } = breakdown;
 
@@ -166,6 +170,29 @@ export const StorageDetailsModal: React.FC<StorageDetailsModalProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Duplicates notice & 1-click review action */}
+            {duplicatesCount !== undefined && duplicatesCount > 0 && onOpenCleanup && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-medium">
+                  <Icon name="warning" size={16} className="shrink-0 text-amber-500" />
+                  <span>
+                    {duplicatesCount} duplicate file{duplicatesCount === 1 ? "" : "s"} detected
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onClose();
+                    onOpenCleanup();
+                  }}
+                  className="text-xs h-7 px-2.5 font-medium border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer shrink-0"
+                >
+                  Review duplicates
+                </Button>
+              </div>
+            )}
 
             {/* Empty Trash Button if trash is not empty */}
             {trash.count > 0 && onEmptyTrash && (

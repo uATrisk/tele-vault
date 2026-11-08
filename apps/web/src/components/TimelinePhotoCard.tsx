@@ -113,7 +113,14 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
         tabIndex={0}
         data-filename={item.name}
         data-item-id={item.id}
-        onClick={() => onItemClick(item)}
+        onClick={(e) => {
+          if (e.shiftKey || e.metaKey || e.ctrlKey) {
+            e.stopPropagation();
+            onToggleSelect(item.id, e);
+          } else {
+            onItemClick(item);
+          }
+        }}
         onContextMenu={(e) => onContextMenu(e, item)}
         onMouseEnter={() => {
           if (isLive) onMouseEnterLive(item);

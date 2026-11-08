@@ -3,9 +3,11 @@ import { Icon } from "./ui/Icon";
 import { Tooltip } from "./ui/Tooltip";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import NumberFlow from "@number-flow/react";
+import { formatBytes } from "../utils/folderTree";
 
 export interface MultiSelectActionDockProps {
   selectedCount: number;
+  selectedTotalBytes?: number;
   onClearSelection: () => void;
   onDownloadZip: () => void;
   onToggleStar?: () => void;
@@ -21,6 +23,7 @@ export interface MultiSelectActionDockProps {
 
 export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
   selectedCount,
+  selectedTotalBytes,
   onClearSelection,
   onDownloadZip,
   onToggleStar,
@@ -90,9 +93,19 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
         >
           <Icon name="close" size={16} />
         </button>
-        <span className="text-xs font-semibold tracking-tight text-white flex items-center gap-1 whitespace-nowrap">
-          <NumberFlow value={selectedCount} />
-          <span className="text-white/80 font-normal">selected</span>
+        <span className="text-xs font-semibold tracking-tight text-white flex items-center gap-1.5 whitespace-nowrap">
+          <span className="flex items-center gap-1">
+            <NumberFlow value={selectedCount} />
+            <span className="text-white/80 font-normal">selected</span>
+          </span>
+          {selectedTotalBytes !== undefined && selectedTotalBytes > 0 && (
+            <>
+              <span className="text-white/30">•</span>
+              <span className="text-[11px] font-mono text-amber-300 font-medium">
+                {formatBytes(selectedTotalBytes)}
+              </span>
+            </>
+          )}
         </span>
       </div>
 

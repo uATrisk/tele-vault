@@ -930,6 +930,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [duplicateGroups]);
 
   const [trashingDuplicates, setTrashingDuplicates] = useState(false);
+  const [trashingGroupKey, setTrashingGroupKey] = useState<string | null>(null);
+
+  const handleTrashSingleDuplicateGroup = async (group: {
+    sha256: string;
+    original: ItemManifest;
+    duplicates: ItemManifest[];
+  }) => {
+    setTrashingGroupKey(group.sha256);
+    try {
+      const manifestKey = await deriveSubkey(masterKey, "manifest");
+      for (const dup of group.duplicates) {
+        const updatedManifest: ItemManifest = {
+          ...dup,
+          trashed: true,
+        };
+        const encManifest = await encryptManifest(
+          manifestKey,
+          hexToBytes(dup.id),
+          (dup as any).rev ? (dup as any).rev + 1 : 2,
+          updatedManifest,
+        );
+        await api.updateItem(
+          dup.id,
+          bytesToHex(encManifest),
+          (dup as any).rev || 1,
+        );
+      }
+      toast.success(
+        `Safely moved ${group.duplicates.length} duplicate cop${group.duplicates.length === 1 ? "y" : "ies"} of "${group.original.name}" to Trash`,
+      );
+      onVaultUpdated(header);
+    } catch (err: any) {
+      toast.error(`Failed to move duplicates: ${err.message || String(err)}`);
+    } finally {
+      setTrashingGroupKey(null);
+    }
+  };
+
   const handleTrashDuplicates = async () => {
     if (duplicateGroups.length === 0) return;
     setTrashingDuplicates(true);
@@ -1610,19 +1648,74 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {totalDuplicatesCount > 0 && (
-                  <div className="space-y-2 p-3 rounded-xl bg-card border border-divider/30 text-xs max-h-48 overflow-y-auto">
+                  <div className="space-y-3 p-3.5 rounded-2xl bg-card border border-divider/30 text-xs max-h-72 overflow-y-auto">
                     {duplicateGroups.map((g) => (
                       <div
                         key={g.sha256}
-                        className="space-y-1 border-b border-divider/20 pb-2 last:border-b-0 last:pb-0"
+                        className="p-3 rounded-xl bg-surface-secondary/50 border border-divider/25 space-y-2.5 transition-all hover:border-divider/50"
                       >
-                        <div className="text-text-primary font-medium flex items-center justify-between">
-                          <span className="truncate max-w-[260px]">
-                            {g.original.name} ({formatBytes(g.original.size)})
-                          </span>
-                          <span className="text-text-secondary text-[11px] font-mono">
-                            {g.duplicates.length} duplicate copy
-                          </span>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                            <span className="font-semibold text-text-primary text-xs truncate">
+                              {g.original.name}
+                            </span>
+                            <span className="text-[11px] font-mono text-text-secondary bg-surface px-1.5 py-0.5 rounded border border-divider/20 shrink-0">
+                              {formatBytes(g.original.size)}
+                            </span>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={trashingGroupKey === g.sha256}
+                            onClick={() => handleTrashSingleDuplicateGroup(g)}
+                            className="text-[11px] h-7 px-2.5 font-medium border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0 cursor-pointer"
+                          >
+                            <Icon name="trash" size={13} className="mr-1" />
+                            {trashingGroupKey === g.sha256
+                              ? "Moving..."
+                              : "Keep Canonical, Trash Copy"}
+                          </Button>
+                        </div>
+
+                        {/* Side-by-side / comparison rows */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                          {/* Canonical */}
+                          <div className="p-2 rounded-lg bg-surface border border-emerald-500/30 flex items-center justify-between">
+                            <div className="min-w-0 pr-2">
+                              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                                <Icon name="check" size={13} />
+                                <span>Canonical Original</span>
+                              </div>
+                              <div className="truncate text-text-primary mt-0.5 font-mono text-[10.5px]">
+                                {g.original.name}
+                              </div>
+                            </div>
+                            <span className="text-[10px] text-text-secondary whitespace-nowrap">
+                              {new Date(g.original.uploadedAt).toLocaleDateString()}
+                            </span>
+                          </div>
+
+                          {/* Redundant Copy */}
+                          {g.duplicates.map((dup) => (
+                            <div
+                              key={dup.id}
+                              className="p-2 rounded-lg bg-surface border border-amber-500/30 flex items-center justify-between"
+                            >
+                              <div className="min-w-0 pr-2">
+                                <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
+                                  <Icon name="copy" size={13} />
+                                  <span>Duplicate Copy</span>
+                                </div>
+                                <div className="truncate text-text-primary mt-0.5 font-mono text-[10.5px]">
+                                  {dup.name}
+                                </div>
+                              </div>
+                              <span className="text-[10px] text-text-secondary whitespace-nowrap">
+                                {new Date(dup.uploadedAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     ))}

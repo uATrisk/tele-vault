@@ -56,6 +56,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   const avatarButtonRef = useRef<HTMLButtonElement>(null);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isSearchOptionsOpen, setIsSearchOptionsOpen] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
 
   // Upload progress tracking for header button (Part B)
   const [queue, setQueue] = useState<UploadQueueItem[]>(uploadQueue || []);
@@ -126,20 +127,21 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // Close search options popover when clicking outside
+  // Close search options popover and suggestions when clicking outside
   useEffect(() => {
-    if (!isSearchOptionsOpen) return;
+    if (!isSearchOptionsOpen && !isSearchFocused) return;
     const handleOutside = (e: MouseEvent) => {
       if (
         searchContainerRef.current &&
         !searchContainerRef.current.contains(e.target as Node)
       ) {
         setIsSearchOptionsOpen(false);
+        setIsSearchFocused(false);
       }
     };
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
-  }, [isSearchOptionsOpen]);
+  }, [isSearchOptionsOpen, isSearchFocused]);
 
   const accountItemsRef = useRef<(HTMLButtonElement | HTMLDivElement | null)[]>([]);
   const [isMobile, setIsMobile] = useState<boolean>(() => {
@@ -278,6 +280,16 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             ref={searchInputRef}
             type="text"
             value={searchQuery}
+            onFocus={() => setIsSearchFocused(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                onSearchChange("");
+                setIsSearchFocused(false);
+                setIsSearchOptionsOpen(false);
+                searchInputRef.current?.blur();
+              }
+            }}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search files (e.g. ext:pdf, is:starred)"
             className="w-full bg-transparent text-[15px] text-text-primary placeholder:text-text-secondary/70 focus:outline-none"
@@ -287,7 +299,10 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             <IconButton
               size="sm"
               aria-label="Clear search"
-              onClick={() => onSearchChange("")}
+              onClick={() => {
+                onSearchChange("");
+                searchInputRef.current?.focus();
+              }}
               className="text-text-secondary hover:text-text-primary shrink-0 mr-1"
             >
               <Icon name="close" size={18} />
@@ -298,7 +313,10 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             <IconButton
               size="sm"
               aria-label="Search filters"
-              onClick={() => setIsSearchOptionsOpen((prev) => !prev)}
+              onClick={() => {
+                setIsSearchOptionsOpen((prev) => !prev);
+                setIsSearchFocused(false);
+              }}
               className={`shrink-0 ml-1 transition-colors ${
                 categoryFilter !== "all" ||
                 modifiedFilter !== "all" ||
@@ -311,6 +329,55 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
             </IconButton>
           </Tooltip>
         </div>
+
+        {/* Quick Filters Suggestions Dropdown on Focus */}
+        {isSearchFocused && !isSearchOptionsOpen && (
+          <div className="absolute top-full left-0 right-0 mt-2 p-3.5 bg-surface rounded-2xl shadow-dialog border border-divider/40 text-text-primary text-xs z-50 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-divider/20">
+              <span className="font-semibold text-text-secondary text-[11px] uppercase tracking-wider">
+                Quick Filters
+              </span>
+              <span className="text-[10px] text-text-secondary/70 font-mono">
+                Press Esc to close
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 mb-2.5">
+              {[
+                { label: "📸 Live Photos", token: "is:live" },
+                { label: "⭐ Starred", token: "is:starred" },
+                { label: "⚠️ Duplicates", token: "is:duplicate" },
+                { label: "🎥 Videos", token: "type:video" },
+                { label: "🖼️ Photos", token: "type:image" },
+                { label: "📄 Documents", token: "type:doc" },
+                { label: "📦 Archives", token: "type:archive" },
+              ].map((item) => (
+                <button
+                  key={item.token}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const trimmed = searchQuery.trim();
+                    if (!trimmed.includes(item.token)) {
+                      onSearchChange(trimmed ? `${trimmed} ${item.token}` : item.token);
+                    }
+                    searchInputRef.current?.focus();
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                    searchQuery.includes(item.token)
+                      ? "bg-accent/15 text-accent border-accent/30 font-semibold"
+                      : "bg-surface-secondary/70 hover:bg-hover text-text-primary border-divider/30"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="text-[11px] text-text-secondary/80 flex items-center gap-1.5 pt-1.5 border-t border-divider/15">
+              <Icon name="info" size={13} className="text-accent shrink-0" />
+              <span>Combine tokens with search keywords, e.g. <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">trip is:starred</code> or <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">is:live</code></span>
+            </div>
+          </div>
+        )}
 
         {/* Google Drive-style Search Options Popover */}
         {isSearchOptionsOpen && (

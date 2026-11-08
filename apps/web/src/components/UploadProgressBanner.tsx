@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef, useEffect, useState } from "react";
 import { UploadQueueItem } from "../upload/uploader";
 import { Icon } from "./ui/Icon";
 import { formatBytes } from "../utils/folderTree";
@@ -10,12 +10,12 @@ interface UploadProgressBannerProps {
 
 function formatEta(seconds?: number): string {
   if (!seconds || seconds <= 0 || !isFinite(seconds)) return "";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 60) return `~${Math.round(seconds)}s remaining`;
   const mins = Math.floor(seconds / 60);
   const secs = Math.round(seconds % 60);
-  if (mins < 60) return `${mins}m ${secs}s`;
+  if (mins < 60) return `~${mins}m ${secs}s remaining`;
   const hours = Math.floor(mins / 60);
-  return `${hours}h ${mins % 60}m`;
+  return `~${hours}h ${mins % 60}m remaining`;
 }
 
 function formatSpeed(bytesPerSec?: number): string {
@@ -85,13 +85,33 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
       ? Math.min(99, Math.round((uploadedBytes / totalBytes) * 100))
       : 0;
 
+  const lastProgressRef = useRef<{ bytes: number; timestamp: number }>({
+    bytes: 0,
+    timestamp: Date.now(),
+  });
+  const [smoothedSpeed, setSmoothedSpeed] = useState<number>(0);
+
+  useEffect(() => {
+    const now = Date.now();
+    const dt = (now - lastProgressRef.current.timestamp) / 1000;
+    if (dt >= 0.5) {
+      const dBytes = uploadedBytes - lastProgressRef.current.bytes;
+      if (dBytes > 0) {
+        const instantSpeed = dBytes / dt;
+        setSmoothedSpeed((prev) => (prev === 0 ? instantSpeed : prev * 0.7 + instantSpeed * 0.3));
+      }
+      lastProgressRef.current = { bytes: uploadedBytes, timestamp: now };
+    }
+  }, [uploadedBytes]);
+
   const currentSpeed = inProgressItems.reduce(
     (acc, q) => acc + (q.speed || 0),
     0,
   );
+  const effectiveSpeed = currentSpeed > 0 ? currentSpeed : smoothedSpeed;
   const remainingBytes = Math.max(0, totalBytes - uploadedBytes);
   const activeEta =
-    currentSpeed > 0 ? Math.round(remainingBytes / currentSpeed) : undefined;
+    effectiveSpeed > 0 ? Math.round(remainingBytes / effectiveSpeed) : undefined;
 
   return (
     <div
@@ -107,14 +127,14 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
           <span className="text-text-primary">
             Uploading {inProgressCount} file{inProgressCount === 1 ? "" : "s"} — {overallPct}%
           </span>
-          {currentSpeed > 0 && (
-            <span className="hidden sm:inline text-text-secondary font-normal">
-              • {formatSpeed(currentSpeed)}
+          {effectiveSpeed > 0 && (
+            <span className="hidden sm:inline text-text-secondary font-mono text-[11px]">
+              • {formatSpeed(effectiveSpeed)}
             </span>
           )}
           {activeEta && activeEta > 0 && (
             <span className="hidden md:inline text-text-secondary font-normal">
-              • about {formatEta(activeEta)} left
+              • {formatEta(activeEta)}
             </span>
           )}
         </div>

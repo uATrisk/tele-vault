@@ -650,9 +650,10 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 <button
                   type="button"
                   onClick={() => uploadManager.pauseAll()}
-                  className="px-2 py-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer text-[11px]"
+                  className="px-2.5 py-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-hover cursor-pointer text-xs font-medium flex items-center gap-1 border border-divider/40 transition-colors"
                 >
-                  Pause all
+                  <Icon name="pause" size={13} />
+                  <span>Pause all</span>
                 </button>
               )}
 
@@ -660,9 +661,10 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 <button
                   type="button"
                   onClick={() => uploadManager.resumeAll()}
-                  className="px-2 py-1 rounded-lg text-accent font-medium hover:bg-accent/10 cursor-pointer text-[11px]"
+                  className="px-2.5 py-1 rounded-lg text-accent font-medium hover:bg-accent/10 cursor-pointer text-xs flex items-center gap-1 border border-accent/30 transition-colors"
                 >
-                  Resume all
+                  <Icon name="play_arrow" size={13} />
+                  <span>Resume all</span>
                 </button>
               )}
 

@@ -174,12 +174,25 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const itemRating = item.rating || (isStarred ? 5 : 0);
   const [showInfo, setShowInfo] = useState(false);
   const [exifData, setExifData] = useState<ExifData | null>(null);
+  const [copiedExifField, setCopiedExifField] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const blurPlaceholder = useMemo(() => {
+    return thumbnailQueue.getBlurPlaceholder(item.id, item.thumbHash);
+  }, [item.id, item.thumbHash]);
+
+  const cachedThumbUrl = useMemo(() => {
+    return thumbnailQueue.getCachedUrl(item.id);
+  }, [item.id]);
+
+  const [isImgLoaded, setIsImgLoaded] = useState(false);
+  const [dismissDragY, setDismissDragY] = useState(0);
+  const [isDismissDragging, setIsDismissDragging] = useState(false);
 
   const companionItem = useMemo(
     () => getCompanionItem(item, allItems),
@@ -193,6 +206,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [isSlideshow, setIsSlideshow] = useState(false);
   const [slideshowSpeed, setSlideshowSpeed] = useState<number>(3.5);
   const [isChromeHidden, setIsChromeHidden] = useState(false);
+
+  const handleCopyExif = (value: string, fieldName: string) => {
+    try {
+      navigator.clipboard?.writeText(value);
+      setCopiedExifField(fieldName);
+      setTimeout(() => setCopiedExifField(null), 1500);
+    } catch {}
+  };
 
   // Auto-hide chrome during slideshow on mouse inactivity
   useEffect(() => {
@@ -309,6 +330,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     let active = true;
     let objectUrl: string | null = null;
     setIsLoading(true);
+    setIsImgLoaded(false);
+    setDismissDragY(0);
     setZoom(1);
     setPan({ x: 0, y: 0 });
 
@@ -1364,7 +1387,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     }
   };
 
-  // Drag down to dismiss, swipe left/right for next/prev (only active when not zoomed in)
+  // Drag down to dismiss with dynamic rubber-band feedback, swipe left/right for next/prev (only active when not zoomed in)
   const bind = useDrag(
     ({ down, movement: [mx, my], velocity: [vx, vy], direction: [dx] }) => {
       // If a video is active or image is zoomed in, disable swipe gestures
@@ -1372,16 +1395,27 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         meta.category === "video" || item.preview?.kind === "video";
       if (isVideoActive || zoom > 1) return;
 
-      if (!down && my > 100 && (vy > 0.4 || my > 180)) {
-        onClose();
+      if (down && my > 0) {
+        setIsDismissDragging(true);
+        setDismissDragY(my);
         return;
       }
 
-      if (!down && Math.abs(mx) > 80 && (vx > 0.4 || Math.abs(mx) > 150)) {
-        if (dx < 0 && allItems.length > 1) {
-          onNext();
-        } else if (dx > 0 && allItems.length > 1) {
-          onPrev();
+      if (!down) {
+        setIsDismissDragging(false);
+        if (my > 90 && (vy > 0.35 || my > 150)) {
+          setDismissDragY(0);
+          onClose();
+          return;
+        }
+        setDismissDragY(0);
+
+        if (Math.abs(mx) > 80 && (vx > 0.4 || Math.abs(mx) > 150)) {
+          if (dx < 0 && allItems.length > 1) {
+            onNext();
+          } else if (dx > 0 && allItems.length > 1) {
+            onPrev();
+          }
         }
       }
     },
@@ -1395,7 +1429,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       aria-modal="true"
       aria-label={`Preview: ${item.name}`}
       tabIndex={0}
-      className="fixed inset-0 z-[99999] flex flex-col bg-[#0a0a0a] text-white select-none w-screen h-screen overflow-hidden"
+      className="fixed inset-0 z-[99999] flex flex-col text-white select-none w-screen h-screen overflow-hidden"
       style={{
         position: "fixed",
         top: 0,
@@ -1404,8 +1438,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         bottom: 0,
         width: "100vw",
         height: "100vh",
-        backgroundColor: "#0a0a0a",
+        backgroundColor: dismissDragY > 0 ? `rgba(10, 10, 10, ${Math.max(0.35, 1 - dismissDragY / 500)})` : "#0a0a0a",
         zIndex: 99999,
+        transition: isDismissDragging ? "none" : "background-color 200ms ease-out",
       }}
     >
       {/* Top Bar */}
@@ -1753,6 +1788,19 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           </button>
         )}
 
+        {/* Slideshow Active Countdown Hairline */}
+        {isSlideshow && (
+          <div className="absolute top-0 inset-x-0 h-1 bg-white/10 z-40 overflow-hidden pointer-events-none">
+            <div
+              key={`${item.id}-${slideshowSpeed}`}
+              style={{
+                animation: `slideshowProgress ${slideshowSpeed}s linear forwards`,
+              }}
+              className="h-full bg-amber-400 origin-left"
+            />
+          </div>
+        )}
+
         {/* Floating Slideshow Controller */}
         {isSlideshow && (
           <div
@@ -1886,16 +1934,41 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               onPointerCancel={handleImagePointerUp}
               onDoubleClick={handleImageDoubleClick}
             >
+              {/* Cinema Ambient Background Glow */}
+              {mediaUrl && zoom <= 1.05 && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none overflow-hidden select-none"
+                >
+                  <img
+                    src={cachedThumbUrl || mediaUrl}
+                    alt=""
+                    className="w-full h-full max-w-[85vw] max-h-[75vh] object-contain filter blur-3xl opacity-25 scale-110 select-none pointer-events-none transition-opacity duration-700"
+                  />
+                </div>
+              )}
+
+              {/* Smooth progressive blur placeholder underlay while full resolution loads */}
+              {!isImgLoaded && (blurPlaceholder || cachedThumbUrl) && (
+                <img
+                  src={cachedThumbUrl || blurPlaceholder || undefined}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 m-auto max-h-[82vh] max-w-[92vw] object-contain rounded-lg filter blur-lg scale-95 opacity-60 transition-opacity duration-300 pointer-events-none select-none"
+                />
+              )}
               <img
                 ref={imgRef}
                 src={mediaUrl}
                 alt={item.name}
                 draggable={false}
+                onLoad={() => setIsImgLoaded(true)}
                 style={{
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transform: `translate(${pan.x}px, ${pan.y + dismissDragY}px) scale(${zoom * (dismissDragY > 0 ? Math.max(0.82, 1 - dismissDragY / 1200) : 1)})`,
                   transformOrigin: "center center",
-                  transition: isPanning ? "none" : "transform 150ms cubic-bezier(0.2, 0, 0, 1)",
+                  transition: isPanning || isDismissDragging ? "none" : "transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease-out",
                   willChange: "transform",
+                  opacity: isImgLoaded ? 1 : 0.88,
                 }}
                 className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl pointer-events-none select-none"
               />
@@ -2334,12 +2407,30 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   <span>Camera & Settings</span>
                 </div>
                 {exifData.model && (
-                  <p className="text-sm font-medium text-white/95">
-                    {exifData.make &&
-                    !exifData.model.toLowerCase().includes(exifData.make.toLowerCase())
-                      ? `${exifData.make} ${exifData.model}`
-                      : exifData.model}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyExif(
+                        exifData.make &&
+                        !exifData.model!.toLowerCase().includes(exifData.make.toLowerCase())
+                          ? `${exifData.make} ${exifData.model}`
+                          : exifData.model!,
+                        "model",
+                      )
+                    }
+                    className="text-left text-sm font-medium text-white/95 hover:text-amber-300 transition-colors cursor-pointer group flex items-center gap-1.5"
+                    title="Click to copy camera model"
+                  >
+                    <span>
+                      {exifData.make &&
+                      !exifData.model.toLowerCase().includes(exifData.make.toLowerCase())
+                        ? `${exifData.make} ${exifData.model}`
+                        : exifData.model}
+                    </span>
+                    {copiedExifField === "model" && (
+                      <span className="text-[10px] text-amber-300 font-mono bg-amber-400/20 px-1 rounded">Copied!</span>
+                    )}
+                  </button>
                 )}
                 {exifData.lensModel && (
                   <p className="text-xs text-white/60 font-mono">
@@ -2348,16 +2439,44 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 )}
                 <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-mono text-white/80">
                   {exifData.fNumber && (
-                    <span className="bg-white/10 px-2 py-0.5 rounded">f/{exifData.fNumber}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyExif(`f/${exifData.fNumber}`, "fNumber")}
+                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                      title="Click to copy aperture"
+                    >
+                      {copiedExifField === "fNumber" ? "Copied!" : `f/${exifData.fNumber}`}
+                    </button>
                   )}
                   {exifData.exposureTime && (
-                    <span className="bg-white/10 px-2 py-0.5 rounded">{exifData.exposureTime}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyExif(String(exifData.exposureTime), "exposureTime")}
+                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                      title="Click to copy shutter speed"
+                    >
+                      {copiedExifField === "exposureTime" ? "Copied!" : exifData.exposureTime}
+                    </button>
                   )}
                   {exifData.iso && (
-                    <span className="bg-white/10 px-2 py-0.5 rounded">ISO {exifData.iso}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyExif(`ISO ${exifData.iso}`, "iso")}
+                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                      title="Click to copy ISO"
+                    >
+                      {copiedExifField === "iso" ? "Copied!" : `ISO ${exifData.iso}`}
+                    </button>
                   )}
                   {exifData.focalLength && (
-                    <span className="bg-white/10 px-2 py-0.5 rounded">{exifData.focalLength}mm</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyExif(`${exifData.focalLength}mm`, "focalLength")}
+                      className="bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                      title="Click to copy focal length"
+                    >
+                      {copiedExifField === "focalLength" ? "Copied!" : `${exifData.focalLength}mm`}
+                    </button>
                   )}
                 </div>
               </div>
@@ -2377,9 +2496,44 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="text-xs font-mono text-white/90">
-                  {exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°
-                </p>
+
+                {/* Embedded OpenStreetMap Preview */}
+                <div className="relative w-full h-32 rounded-lg overflow-hidden border border-white/15 bg-neutral-900 group select-none">
+                  <iframe
+                    title="Location preview"
+                    width="100%"
+                    height="100%"
+                    loading="lazy"
+                    className="border-0 pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity"
+                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${exifData.longitude - 0.008}%2C${exifData.latitude - 0.005}%2C${exifData.longitude + 0.008}%2C${exifData.latitude + 0.005}&layer=mapnik&marker=${exifData.latitude}%2C${exifData.longitude}`}
+                  />
+                  <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-black/60 via-transparent to-transparent flex items-end p-2">
+                    <span className="text-[10px] font-mono text-white/90 bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded border border-white/20">
+                      {exifData.latitude.toFixed(4)}°, {exifData.longitude.toFixed(4)}°
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyExif(
+                        `${exifData.latitude!.toFixed(6)}, ${exifData.longitude!.toFixed(6)}`,
+                        "coords",
+                      )
+                    }
+                    className="text-xs font-mono text-white/90 hover:text-amber-300 transition-colors cursor-pointer text-left flex items-center gap-1"
+                    title="Click to copy coordinates"
+                  >
+                    <span>
+                      {exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°
+                    </span>
+                    {copiedExifField === "coords" && (
+                      <span className="text-[10px] text-amber-300 font-mono bg-amber-400/20 px-1 rounded">Copied!</span>
+                    )}
+                  </button>
+                </div>
                 <div className="flex items-center gap-2 pt-1">
                   <a
                     href={`https://www.google.com/maps?q=${exifData.latitude},${exifData.longitude}`}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { ItemManifest } from "@televault/crypto";
 import { Dialog } from "./ui/Dialog";
 import { Button } from "./ui/Button";
@@ -173,8 +173,44 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
   onCreateFolderInTarget,
 }) => {
   const [browseFolderId, setBrowseFolderId] = useState<string | null>(null);
+  const [folderSearch, setFolderSearch] = useState("");
   const [isCreatingSubfolder, setIsCreatingSubfolder] = useState(false);
   const [newSubfolderName, setNewSubfolderName] = useState("Untitled folder");
+
+  const allFolders = useMemo(() => {
+    return allItems.filter((i) => i.kind === "folder" && !i.trashed);
+  }, [allItems]);
+
+  const folderPathMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const getPath = (fId: string | null): string => {
+      if (!fId) return "My Drive";
+      const cached = map.get(fId);
+      if (cached) return cached;
+      const f = allItems.find((i) => i.id === fId);
+      if (!f) return "My Drive";
+      const p = `${getPath(f.parentId || null)} / ${f.name}`;
+      map.set(fId, p);
+      return p;
+    };
+    for (const f of allFolders) {
+      map.set(f.id, getPath(f.id));
+    }
+    return map;
+  }, [allFolders, allItems]);
+
+  const searchFilteredFolders = useMemo(() => {
+    const q = folderSearch.trim().toLowerCase();
+    if (!q) return null;
+    return allFolders.filter((f) => {
+      const isInvalid = itemsToMove.some(
+        (i) => i.kind === "folder" && isInvalidMoveTarget(allItems, i.id, f.id),
+      );
+      if (isInvalid) return false;
+      const path = folderPathMap.get(f.id) || f.name;
+      return path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q);
+    });
+  }, [allFolders, folderSearch, itemsToMove, allItems, folderPathMap]);
 
   const contents = getFolderContents(allItems, browseFolderId);
   const currentBrowseFolder = allItems.find((i) => i.id === browseFolderId);
@@ -223,84 +259,153 @@ export const MoveDialog: React.FC<MoveDialogProps> = ({
       }
     >
       <div className="space-y-3">
-        {/* Breadcrumb row */}
-        <div className="flex items-center gap-1.5 p-2 rounded-lg bg-card text-xs font-medium overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setBrowseFolderId(null)}
-            className="hover:underline text-text-primary"
-          >
-            My Drive
-          </button>
-          {browseFolderId && (
-            <>
-              <Icon
-                name="chevron_right"
-                size={14}
-                className="text-text-secondary"
-              />
-              <span className="truncate text-text-primary font-semibold">
-                {currentBrowseFolder?.name || "Folder"}
-              </span>
-            </>
+        {/* Quick Folder Search */}
+        <div className="relative flex items-center">
+          <Icon
+            name="search"
+            size={15}
+            className="absolute left-3 text-text-secondary pointer-events-none"
+          />
+          <input
+            type="text"
+            value={folderSearch}
+            onChange={(e) => setFolderSearch(e.target.value)}
+            placeholder="Search folders..."
+            className="w-full pl-8 pr-7 py-1.5 bg-card border border-divider/40 rounded-lg text-xs text-text-primary placeholder:text-text-secondary/70 focus:outline-none focus:ring-1 focus:ring-accent"
+          />
+          {folderSearch && (
+            <button
+              type="button"
+              onClick={() => setFolderSearch("")}
+              className="absolute right-2 text-text-secondary hover:text-text-primary text-xs cursor-pointer"
+            >
+              <Icon name="close" size={14} />
+            </button>
           )}
         </div>
 
-        {/* Folder List Picker */}
-        <div className="h-56 overflow-y-auto border border-divider/40 rounded-xl divide-y divide-divider/20 text-sm">
-          {browseFolderId && (
+        {/* Breadcrumb row */}
+        {!searchFilteredFolders && (
+          <div className="flex items-center gap-1.5 p-2 rounded-lg bg-card text-xs font-medium overflow-x-auto">
             <button
               type="button"
-              onClick={() =>
-                setBrowseFolderId(currentBrowseFolder?.parentId ?? null)
-              }
-              className="flex items-center gap-3 w-full p-2.5 hover:bg-hover text-text-secondary text-left font-medium"
+              onClick={() => setBrowseFolderId(null)}
+              className="hover:underline text-text-primary cursor-pointer shrink-0"
             >
-              <Icon name="arrow_back" size={18} />
-              <span>Back</span>
+              My Drive
             </button>
-          )}
+            {browseFolderId && (
+              <>
+                <Icon
+                  name="chevron_right"
+                  size={14}
+                  className="text-text-secondary shrink-0"
+                />
+                <span className="truncate text-text-primary font-semibold">
+                  {currentBrowseFolder?.name || "Folder"}
+                </span>
+              </>
+            )}
+          </div>
+        )}
 
-          {contents.folders.length === 0 ? (
-            <div className="p-8 text-center text-xs text-text-secondary">
-              No folders inside this location
-            </div>
+        {/* Folder List Picker */}
+        <div className="h-56 overflow-y-auto border border-divider/40 rounded-xl divide-y divide-divider/20 text-sm">
+          {searchFilteredFolders ? (
+            searchFilteredFolders.length === 0 ? (
+              <div className="p-8 text-center text-xs text-text-secondary">
+                No matching folders found
+              </div>
+            ) : (
+              searchFilteredFolders.map((folder) => {
+                const path = folderPathMap.get(folder.id) || folder.name;
+                const isCurrent = browseFolderId === folder.id;
+                return (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    onClick={() => {
+                      setBrowseFolderId(folder.id);
+                      setFolderSearch("");
+                    }}
+                    className={`flex flex-col items-start w-full p-2.5 text-left transition-colors cursor-pointer ${
+                      isCurrent
+                        ? "bg-accent/10 text-accent font-semibold"
+                        : "hover:bg-hover text-text-primary"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Icon
+                        name="folder"
+                        size={18}
+                        className={isCurrent ? "text-accent" : "text-[#5F6368] dark:text-[#9AA0A6]"}
+                      />
+                      <span className="font-medium text-xs">{folder.name}</span>
+                    </div>
+                    <span className="text-[10px] text-text-secondary font-mono truncate max-w-full pl-6">
+                      {path}
+                    </span>
+                  </button>
+                );
+              })
+            )
           ) : (
-            contents.folders.map((folder) => {
-              const isDisabled = itemsToMove.some(
-                (m) =>
-                  m.kind === "folder" &&
-                  isInvalidMoveTarget(allItems, m.id, folder.id),
-              );
-
-              return (
+            <>
+              {browseFolderId && (
                 <button
-                  key={folder.id}
                   type="button"
-                  disabled={isDisabled}
-                  onClick={() => setBrowseFolderId(folder.id)}
-                  className={`flex items-center justify-between w-full p-3 text-left transition-colors ${
-                    isDisabled
-                      ? "opacity-40 cursor-not-allowed bg-card"
-                      : "hover:bg-hover text-text-primary cursor-pointer"
-                  }`}
+                  onClick={() =>
+                    setBrowseFolderId(currentBrowseFolder?.parentId ?? null)
+                  }
+                  className="flex items-center gap-3 w-full p-2.5 hover:bg-hover text-text-secondary text-left font-medium cursor-pointer"
                 >
-                  <div className="flex items-center gap-3 overflow-hidden">
-                    <Icon
-                      name="folder"
-                      size={20}
-                      className="text-[#5F6368] dark:text-[#9AA0A6]"
-                    />
-                    <span className="truncate">{folder.name}</span>
-                  </div>
-                  <Icon
-                    name="chevron_right"
-                    size={16}
-                    className="text-text-secondary"
-                  />
+                  <Icon name="arrow_back" size={18} />
+                  <span>Back</span>
                 </button>
-              );
-            })
+              )}
+
+              {contents.folders.length === 0 ? (
+                <div className="p-8 text-center text-xs text-text-secondary">
+                  No folders inside this location
+                </div>
+              ) : (
+                contents.folders.map((folder) => {
+                  const isDisabled = itemsToMove.some(
+                    (m) =>
+                      m.kind === "folder" &&
+                      isInvalidMoveTarget(allItems, m.id, folder.id),
+                  );
+
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => setBrowseFolderId(folder.id)}
+                      className={`flex items-center justify-between w-full p-3 text-left transition-colors ${
+                        isDisabled
+                          ? "opacity-40 cursor-not-allowed bg-card"
+                          : "hover:bg-hover text-text-primary cursor-pointer"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 overflow-hidden">
+                        <Icon
+                          name="folder"
+                          size={20}
+                          className="text-[#5F6368] dark:text-[#9AA0A6]"
+                        />
+                        <span className="truncate">{folder.name}</span>
+                      </div>
+                      <Icon
+                        name="chevron_right"
+                        size={16}
+                        className="text-text-secondary"
+                      />
+                    </button>
+                  );
+                })
+              )}
+            </>
           )}
         </div>
 

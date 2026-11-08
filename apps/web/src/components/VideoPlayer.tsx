@@ -59,6 +59,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [hoverPosition, setHoverPosition] = useState<number>(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [centerAnimation, setCenterAnimation] = useState<"play" | "pause" | null>(null);
+  const [seekRipple, setSeekRipple] = useState<{ direction: "forward" | "backward"; text: string } | null>(null);
+  const seekTimerRef = useRef<any>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -142,6 +144,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       const target = Math.max(0, Math.min(v.duration || 0, v.currentTime + offsetSec));
       v.currentTime = target;
       setCurrentTime(target);
+      setSeekRipple({
+        direction: offsetSec > 0 ? "forward" : "backward",
+        text: offsetSec > 0 ? `+${Math.abs(offsetSec)}s` : `-${Math.abs(offsetSec)}s`,
+      });
+      if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+      seekTimerRef.current = setTimeout(() => {
+        setSeekRipple(null);
+      }, 650);
       resetHideTimer();
     },
     [resetHideTimer],
@@ -383,6 +393,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               </svg>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Seeking Ripple Overlay Feedback Badge (Arrow Keys Seeking) */}
+      {seekRipple && (
+        <div
+          className={`absolute top-1/2 -translate-y-1/2 pointer-events-none z-30 flex flex-col items-center justify-center w-20 h-20 rounded-full bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-2xl transition-all duration-150 animate-in fade-in zoom-in-95 ${
+            seekRipple.direction === "forward" ? "right-12" : "left-12"
+          }`}
+        >
+          {seekRipple.direction === "forward" ? (
+            <svg className="w-6 h-6 fill-current mb-0.5 animate-pulse" viewBox="0 0 24 24">
+              <path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z" />
+            </svg>
+          ) : (
+            <svg className="w-6 h-6 fill-current mb-0.5 animate-pulse" viewBox="0 0 24 24">
+              <path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z" />
+            </svg>
+          )}
+          <span className="text-[11px] font-mono font-bold tracking-wider">{seekRipple.text}</span>
         </div>
       )}
 

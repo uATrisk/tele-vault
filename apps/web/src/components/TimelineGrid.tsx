@@ -408,6 +408,39 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
   const [isScrubberHovered, setIsScrubberHovered] = useState(false);
   const scrollTimerRef = useRef<NodeJS.Timeout | null>(null);
   const scrubberTrackRef = useRef<HTMLDivElement>(null);
+  const lastSelectedIdRef = useRef<string | null>(null);
+
+  // Chronologically sorted items matching visual timeline sequence for continuous Shift-click range selection
+  const chronoSortedItems = useMemo(() => {
+    return [...items].sort((a, b) => {
+      const da = new Date(a.takenAt || a.uploadedAt).getTime();
+      const db = new Date(b.takenAt || b.uploadedAt).getTime();
+      return db - da; // Newest first
+    });
+  }, [items]);
+
+  const handleCardToggleSelect = useCallback(
+    (id: string, e: React.MouseEvent) => {
+      if (e.shiftKey && lastSelectedIdRef.current && onSetSelection) {
+        const idxA = chronoSortedItems.findIndex((it) => it.id === lastSelectedIdRef.current);
+        const idxB = chronoSortedItems.findIndex((it) => it.id === id);
+        if (idxA !== -1 && idxB !== -1) {
+          const start = Math.min(idxA, idxB);
+          const end = Math.max(idxA, idxB);
+          const next = new Set(selectedIds);
+          for (let i = start; i <= end; i++) {
+            next.add(chronoSortedItems[i].id);
+          }
+          onSetSelection(next);
+          lastSelectedIdRef.current = id;
+          return;
+        }
+      }
+      lastSelectedIdRef.current = id;
+      onToggleSelect(id, e);
+    },
+    [chronoSortedItems, selectedIds, onSetSelection, onToggleSelect],
+  );
 
   useEffect(() => {
     const el = parentRef.current;
@@ -815,14 +848,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                       e.stopPropagation();
                       setContextMenu({ x: e.clientX, y: e.clientY, item: it });
                     }}
-                    onToggleSelect={(id, e) => {
-                      onToggleSelect(id, {
-                        isCheckbox: true,
-                        shiftKey: e.shiftKey,
-                        ctrlKey: e.ctrlKey,
-                        metaKey: e.metaKey,
-                      } as any);
-                    }}
+                    onToggleSelect={handleCardToggleSelect}
                     onToggleStarItem={onToggleStarItem}
                     onRateItem={onRateItem}
                     activeLiveHoverId={activeLiveHoverId}
@@ -920,26 +946,66 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
             {monthMilestones.map((m) => {
               const isActive = (activeMonthTitle || monthMilestones[0]?.title) === m.title;
               return (
-                <div
+                <button
+                  type="button"
                   key={m.title}
-                  onClick={(e) => {
+                  onPointerDown={(e) => {
                     e.stopPropagation();
+                    e.preventDefault();
                     rowVirtualizer.scrollToIndex(m.rowIndex, { align: "start" });
                     setActiveMonthTitle(m.title);
+                    setHoveredScrubMilestone({
+                      title: m.title,
+                      itemCount: m.itemCount,
+                    });
+                    const track = scrubberTrackRef.current;
+                    if (track) {
+                      const rect = track.getBoundingClientRect();
+                      const dotRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      const relY = Math.max(
+                        0,
+                        Math.min(
+                          1,
+                          (dotRect.top + dotRect.height / 2 - rect.top) / rect.height,
+                        ),
+                      );
+                      setScrubberYPercent(relY);
+                    }
                   }}
-                  className={`w-full flex items-center justify-center py-0.5 transition-all cursor-pointer ${
-                    isActive ? "scale-125" : "hover:scale-110 opacity-70 hover:opacity-100"
+                  onMouseEnter={(e) => {
+                    setIsScrubberHovered(true);
+                    setHoveredScrubMilestone({
+                      title: m.title,
+                      itemCount: m.itemCount,
+                    });
+                    const track = scrubberTrackRef.current;
+                    if (track) {
+                      const rect = track.getBoundingClientRect();
+                      const dotRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      const relY = Math.max(
+                        0,
+                        Math.min(
+                          1,
+                          (dotRect.top + dotRect.height / 2 - rect.top) / rect.height,
+                        ),
+                      );
+                      setScrubberYPercent(relY);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-center py-1 transition-all cursor-pointer group/dot focus:outline-none ${
+                    isActive ? "scale-125" : "hover:scale-125 opacity-70 hover:opacity-100"
                   }`}
+                  aria-label={`Jump to ${m.title} (${m.itemCount} items)`}
                   title={`${m.title} (${m.itemCount} items)`}
                 >
                   <div
                     className={`rounded-full transition-all ${
                       isActive
                         ? "w-2.5 h-2.5 bg-amber-400 shadow-sm ring-2 ring-amber-400/40"
-                        : "w-1.5 h-1.5 bg-white/60 hover:bg-white"
+                        : "w-1.5 h-1.5 bg-white/60 group-hover/dot:bg-white group-hover/dot:scale-125"
                     }`}
                   />
-                </div>
+                </button>
               );
             })}
           </div>

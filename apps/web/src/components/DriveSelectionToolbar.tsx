@@ -4,9 +4,11 @@ import { IconButton } from "./ui/IconButton";
 import { Tooltip } from "./ui/Tooltip";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import NumberFlow from "@number-flow/react";
+import { formatBytes } from "../utils/folderTree";
 
 interface DriveSelectionToolbarProps {
   selectedCount: number;
+  selectedTotalBytes?: number;
   onClearSelection: () => void;
   onDownload: () => void;
   onMoveTo: () => void;
@@ -24,6 +26,7 @@ interface DriveSelectionToolbarProps {
 
 export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
   selectedCount,
+  selectedTotalBytes,
   onClearSelection,
   onDownload,
   onMoveTo,
@@ -85,8 +88,18 @@ export const DriveSelectionToolbar: React.FC<DriveSelectionToolbarProps> = ({
             <Icon name="close" size={20} />
           </button>
         </Tooltip>
-        <span className="text-sm font-medium tracking-tight flex items-center gap-1">
-          <NumberFlow value={selectedCount} /> selected
+        <span className="text-sm font-medium tracking-tight flex items-center gap-1.5">
+          <span className="flex items-center gap-1">
+            <NumberFlow value={selectedCount} /> selected
+          </span>
+          {selectedTotalBytes !== undefined && selectedTotalBytes > 0 && (
+            <>
+              <span className="opacity-30">•</span>
+              <span className="text-xs font-mono opacity-85">
+                {formatBytes(selectedTotalBytes)}
+              </span>
+            </>
+          )}
         </span>
       </div>
 

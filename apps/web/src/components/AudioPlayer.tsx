@@ -23,6 +23,11 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isLooping, setIsLooping] = useState(false);
+  const [seekRipple, setSeekRipple] = useState<{
+    direction: "forward" | "backward";
+    text: string;
+  } | null>(null);
+  const seekTimerRef = useRef<any>(null);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -78,7 +83,61 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     const newTime = Math.max(0, Math.min(duration, audio.currentTime + seconds));
     audio.currentTime = newTime;
     setCurrentTime(newTime);
+    setSeekRipple({
+      direction: seconds > 0 ? "forward" : "backward",
+      text: seconds > 0 ? `+${Math.abs(seconds)}s` : `-${Math.abs(seconds)}s`,
+    });
+    if (seekTimerRef.current) clearTimeout(seekTimerRef.current);
+    seekTimerRef.current = setTimeout(() => setSeekRipple(null), 650);
   };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea") return;
+
+      if (e.key === " " || e.key === "k" || e.key === "K") {
+        e.preventDefault();
+        e.stopPropagation();
+        togglePlay();
+      } else if (e.key === "ArrowLeft" || e.key === "j" || e.key === "J") {
+        e.preventDefault();
+        e.stopPropagation();
+        skipSeconds(-5);
+      } else if (e.key === "ArrowRight" || e.key === "l" || e.key === "L") {
+        e.preventDefault();
+        e.stopPropagation();
+        skipSeconds(5);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        const audio = audioRef.current;
+        if (audio) {
+          const nextVol = Math.min(1, Math.round((volume + 0.1) * 10) / 10);
+          audio.volume = nextVol;
+          audio.muted = false;
+          setVolume(nextVol);
+          setIsMuted(false);
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        const audio = audioRef.current;
+        if (audio) {
+          const nextVol = Math.max(0, Math.round((volume - 0.1) * 10) / 10);
+          audio.volume = nextVol;
+          setVolume(nextVol);
+        }
+      } else if (e.key === "m" || e.key === "M") {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleMute();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [togglePlay, skipSeconds, volume, isMuted]);
 
   const toggleMute = () => {
     const audio = audioRef.current;
@@ -125,9 +184,25 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   return (
     <div
       data-testid="audio-player"
-      className="flex flex-col items-center justify-center w-full max-w-lg p-6 sm:p-8 rounded-3xl bg-[#18191A]/95 text-white border border-white/10 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200"
+      className="relative flex flex-col items-center justify-center w-full max-w-lg p-6 sm:p-8 rounded-3xl bg-[#18191A]/95 text-white border border-white/10 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200"
     >
       <audio ref={audioRef} src={src} preload="metadata" />
+
+      {/* Seeking Ripple Overlay Feedback Badge */}
+      {seekRipple && (
+        <div
+          className={`absolute top-1/2 -translate-y-1/2 pointer-events-none z-30 flex flex-col items-center justify-center w-20 h-20 rounded-full bg-black/80 backdrop-blur-md border border-white/20 text-white shadow-2xl transition-all duration-150 animate-in fade-in zoom-in-95 ${
+            seekRipple.direction === "forward" ? "right-8" : "left-8"
+          }`}
+        >
+          <Icon
+            name={seekRipple.direction === "forward" ? "chevron_right" : "chevron_left"}
+            size={24}
+            className="text-amber-400 mb-0.5 animate-pulse"
+          />
+          <span className="text-[11px] font-mono font-bold tracking-wider">{seekRipple.text}</span>
+        </div>
+      )}
 
       {/* Visual Audio Disc Art */}
       <div className="relative w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-gradient-to-tr from-[#9334E6]/25 to-[#4285F4]/20 border border-white/15 flex items-center justify-center mb-6 shadow-inner">

@@ -13,6 +13,7 @@ import { idb } from "../db";
 import { decryptThumbnail, hexToBytes } from "@televault/crypto";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
 import { getCompanionItem, isLivePhotoItem } from "../utils/repairThumbnails";
+import { toast } from "./ui/Toaster";
 
 interface DriveDetailsPanelProps {
   isOpen: boolean;
@@ -407,8 +408,30 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                   )}
                 </div>
 
-                <div className="text-xs font-mono text-text-primary bg-surface/80 px-2.5 py-1.5 rounded-lg border border-divider/30">
-                  {exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°
+                {/* Embedded OpenStreetMap Preview Tile */}
+                <div className="relative w-full h-28 rounded-lg overflow-hidden border border-divider/40 bg-surface select-none">
+                  <iframe
+                    title="Location preview"
+                    width="100%"
+                    height="100%"
+                    loading="lazy"
+                    className="border-0 pointer-events-none opacity-90"
+                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${exifData.longitude - 0.008}%2C${exifData.latitude - 0.005}%2C${exifData.longitude + 0.008}%2C${exifData.latitude + 0.005}&layer=mapnik&marker=${exifData.latitude}%2C${exifData.longitude}`}
+                  />
+                </div>
+
+                <div className="text-xs font-mono text-text-primary bg-surface/80 px-2.5 py-1.5 rounded-lg border border-divider/30 flex items-center justify-between">
+                  <span>{exifData.latitude.toFixed(6)}°, {exifData.longitude.toFixed(6)}°</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(`${exifData.latitude!.toFixed(6)}, ${exifData.longitude!.toFixed(6)}`);
+                      toast.success("Coordinates copied to clipboard");
+                    }}
+                    className="text-[10px] text-accent hover:underline font-sans cursor-pointer"
+                  >
+                    Copy
+                  </button>
                 </div>
 
                 <div className="flex items-center gap-2 pt-0.5">

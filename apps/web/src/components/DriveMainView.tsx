@@ -517,6 +517,24 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     const start = (safeListPage - 1) * pageSize;
     return allListItems.slice(start, start + pageSize);
   }, [allListItems, safeListPage, pageSize, isAll]);
+
+  const visibleGridItems = useMemo(
+    () => [...sortedFolders, ...paginatedFiles],
+    [sortedFolders, paginatedFiles],
+  );
+
+  const visibleActiveItems = useMemo(
+    () => (isGridView ? visibleGridItems : paginatedListItems),
+    [isGridView, visibleGridItems, paginatedListItems],
+  );
+
+  const allTrashedItems = useMemo(
+    () => (allItems || []).filter((i) => i.trashed),
+    [allItems],
+  );
+  const hasTrashItems =
+    sortedFolders.length + sortedFiles.length > 0 || allTrashedItems.length > 0;
+  const lastFocusedIdRef = useRef<string | null>(null);
   const totalItemsCount = folders.length + files.length;
   const activeFolderUploads = (uploadQueue || []).filter(
     (u) =>
@@ -530,7 +548,14 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   );
   const hasContent = totalItemsCount > 0 || activeFolderUploads.length > 0;
   const selectedCount = selectedIds.size;
-  const selectedItems = allItems.filter((i) => selectedIds.has(i.id));
+  const selectedItems = useMemo(
+    () => allItems.filter((i) => selectedIds.has(i.id)),
+    [allItems, selectedIds],
+  );
+  const selectedTotalBytes = useMemo(
+    () => selectedItems.reduce((acc, i) => acc + (i.size || 0), 0),
+    [selectedItems],
+  );
 
   const isFiltering = Boolean(
     searchQuery.trim() ||
@@ -743,6 +768,257 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     isGridView,
   ]);
 
+  // Desktop keyboard navigation (Delete/Backspace, F2 Rename, Enter, Space Quick Look, Esc)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        (e.target as HTMLElement)?.isContentEditable
+      ) {
+        return;
+      }
+
+      // Delete / Backspace: Trash selected items
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        selectedItems.length > 0
+      ) {
+        e.preventDefault();
+        if (currentRoute === "trash") {
+          onDeleteForeverItems(selectedItems);
+        } else {
+          onTrashItems(selectedItems);
+        }
+        return;
+      }
+
+      // F2: Rename single selected item
+      if (e.key === "F2" && selectedItems.length === 1 && onRenameItem) {
+        e.preventDefault();
+        onRenameItem(selectedItems[0]);
+        return;
+      }
+
+      // Enter: Open file or navigate folder
+      if (e.key === "Enter" && selectedItems.length === 1) {
+        e.preventDefault();
+        const single = selectedItems[0];
+        if (single.kind === "folder") {
+          onNavigateFolder(single.id);
+        } else {
+          onOpenFile(single);
+        }
+        return;
+      }
+
+      // Spacebar: Quick Look preview for single file
+      if (
+        e.key === " " &&
+        selectedItems.length === 1 &&
+        selectedItems[0].kind !== "folder"
+      ) {
+        e.preventDefault();
+        onOpenFile(selectedItems[0]);
+        return;
+      }
+
+      // Escape: Clear selection
+      if (e.key === "Escape" && selectedCount > 0) {
+        e.preventDefault();
+        onClearSelection();
+        return;
+      }
+
+      // Arrow Key Navigation for Drive Explorer cards and list rows
+      if (
+        (e.key === "ArrowDown" ||
+          e.key === "ArrowUp" ||
+          e.key === "ArrowLeft" ||
+          e.key === "ArrowRight") &&
+        visibleActiveItems.length > 0
+      ) {
+        if (document.querySelector('[role="dialog"]')) {
+          return;
+        }
+
+        e.preventDefault();
+
+        // 1. If nothing is selected, select the first visible item
+        if (selectedCount === 0) {
+          const firstItem = visibleActiveItems[0];
+          lastFocusedIdRef.current = firstItem.id;
+          if (onSetSelection) {
+            onSetSelection(new Set([firstItem.id]));
+          } else {
+            onToggleSelect(firstItem.id);
+          }
+          const el = document.querySelector<HTMLElement>(
+            `[data-item-id="${firstItem.id}"]`,
+          );
+          el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          return;
+        }
+
+        // 2. Find current selected index
+        let currIdx = -1;
+        if (lastFocusedIdRef.current) {
+          currIdx = visibleActiveItems.findIndex(
+            (it) => it.id === lastFocusedIdRef.current,
+          );
+        }
+        if (currIdx === -1) {
+          currIdx = visibleActiveItems.findIndex((it) => selectedIds.has(it.id));
+        }
+        if (currIdx === -1) {
+          currIdx = 0;
+        }
+
+        let nextIdx = currIdx;
+
+        if (!isGridView) {
+          // List View: 1D vertical navigation
+          if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+            nextIdx = Math.min(currIdx + 1, visibleActiveItems.length - 1);
+          } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+            nextIdx = Math.max(currIdx - 1, 0);
+          }
+        } else {
+          // Grid View: 2D spatial & sequential navigation
+          if (e.key === "ArrowRight") {
+            nextIdx = Math.min(currIdx + 1, visibleActiveItems.length - 1);
+          } else if (e.key === "ArrowLeft") {
+            nextIdx = Math.max(currIdx - 1, 0);
+          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            const currentId = visibleActiveItems[currIdx].id;
+            const currentEl = document.querySelector<HTMLElement>(
+              `[data-item-id="${currentId}"]`,
+            );
+            let targetCardId: string | null = null;
+
+            if (currentEl) {
+              const currentRect = currentEl.getBoundingClientRect();
+              const allCardEls = Array.from(
+                document.querySelectorAll<HTMLElement>("[data-item-id]"),
+              ).filter((el) => el !== currentEl);
+
+              if (e.key === "ArrowDown") {
+                const below = allCardEls.filter(
+                  (el) => el.getBoundingClientRect().top > currentRect.top + 15,
+                );
+                if (below.length > 0) {
+                  const minTop = Math.min(
+                    ...below.map((el) => el.getBoundingClientRect().top),
+                  );
+                  const nextRow = below.filter(
+                    (el) =>
+                      Math.abs(el.getBoundingClientRect().top - minTop) < 30,
+                  );
+                  nextRow.sort(
+                    (a, b) =>
+                      Math.abs(
+                        a.getBoundingClientRect().left - currentRect.left,
+                      ) -
+                      Math.abs(
+                        b.getBoundingClientRect().left - currentRect.left,
+                      ),
+                  );
+                  targetCardId = nextRow[0].getAttribute("data-item-id");
+                }
+              } else {
+                const above = allCardEls.filter(
+                  (el) => el.getBoundingClientRect().top < currentRect.top - 15,
+                );
+                if (above.length > 0) {
+                  const maxTop = Math.max(
+                    ...above.map((el) => el.getBoundingClientRect().top),
+                  );
+                  const prevRow = above.filter(
+                    (el) =>
+                      Math.abs(el.getBoundingClientRect().top - maxTop) < 30,
+                  );
+                  prevRow.sort(
+                    (a, b) =>
+                      Math.abs(
+                        a.getBoundingClientRect().left - currentRect.left,
+                      ) -
+                      Math.abs(
+                        b.getBoundingClientRect().left - currentRect.left,
+                      ),
+                  );
+                  targetCardId = prevRow[0].getAttribute("data-item-id");
+                }
+              }
+            }
+
+            if (targetCardId) {
+              const foundIdx = visibleActiveItems.findIndex(
+                (it) => it.id === targetCardId,
+              );
+              if (foundIdx !== -1) {
+                nextIdx = foundIdx;
+              } else {
+                nextIdx =
+                  e.key === "ArrowDown"
+                    ? Math.min(currIdx + 4, visibleActiveItems.length - 1)
+                    : Math.max(currIdx - 4, 0);
+              }
+            } else {
+              nextIdx =
+                e.key === "ArrowDown"
+                  ? Math.min(currIdx + 4, visibleActiveItems.length - 1)
+                  : Math.max(currIdx - 4, 0);
+            }
+          }
+        }
+
+        const nextItem = visibleActiveItems[nextIdx];
+        if (nextItem) {
+          lastFocusedIdRef.current = nextItem.id;
+          if (e.shiftKey) {
+            const nextSet = new Set(selectedIds);
+            nextSet.add(nextItem.id);
+            if (onSetSelection) {
+              onSetSelection(nextSet);
+            } else {
+              onToggleSelect(nextItem.id);
+            }
+          } else {
+            if (onSetSelection) {
+              onSetSelection(new Set([nextItem.id]));
+            } else {
+              onToggleSelect(nextItem.id);
+            }
+          }
+          const targetEl = document.querySelector<HTMLElement>(
+            `[data-item-id="${nextItem.id}"]`,
+          );
+          targetEl?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+        return;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    selectedItems,
+    selectedCount,
+    selectedIds,
+    currentRoute,
+    visibleActiveItems,
+    isGridView,
+    onSetSelection,
+    onToggleSelect,
+    onTrashItems,
+    onDeleteForeverItems,
+    onRenameItem,
+    onNavigateFolder,
+    onOpenFile,
+    onClearSelection,
+  ]);
+
   return (
     <div
       className="relative flex-1 flex flex-col h-full bg-white dark:bg-[#131314] rounded-panel overflow-hidden border border-divider/30 shadow-[0_1px_3px_0_rgba(60,64,67,0.08),0_4px_12px_2px_rgba(60,64,67,0.05)]"
@@ -773,6 +1049,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       {selectedCount > 0 ? (
         <DriveSelectionToolbar
           selectedCount={selectedCount}
+          selectedTotalBytes={selectedTotalBytes}
           onClearSelection={onClearSelection}
           onDownload={onBulkDownloadZip}
           onMoveTo={() => onMoveItems(selectedItems)}
@@ -913,22 +1190,47 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
       {/* 3. Trash View Banner */}
       {currentRoute === "trash" && (
-        <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 bg-[#EDF2FA] dark:bg-[#1E1F20] border-b border-divider/40 text-xs text-text-secondary shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Icon name="info" size={16} className="text-accent shrink-0" />
-            <span className="truncate">
-              Items stay in trash until you delete them forever.
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 bg-[#EDF2FA] dark:bg-[#1E1F20] border-b border-divider/40 text-xs text-text-secondary shrink-0 transition-colors">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-accent/10 text-accent shrink-0">
+              <Icon name="lock" size={13} />
             </span>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 min-w-0 text-[12px]">
+              <span className="font-medium text-text-primary">
+                Trash is end-to-end encrypted.
+              </span>
+              <span className="text-text-secondary truncate">
+                Items stay here until you restore them or delete them forever.
+              </span>
+            </div>
           </div>
-          {totalItemsCount > 0 && (
-            <button
-              type="button"
-              onClick={onEmptyTrash}
-              className="px-3 py-1.5 rounded-xl text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
-            >
-              <Icon name="delete_forever" size={15} />
-              <span>Empty trash</span>
-            </button>
+          {hasTrashItems && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onRestoreItems(
+                    allTrashedItems.length > 0
+                      ? allTrashedItems
+                      : [...sortedFolders, ...sortedFiles],
+                  )
+                }
+                className="px-3 py-1.5 rounded-xl text-xs font-medium text-accent hover:text-accent/90 hover:bg-accent/10 active:bg-accent/15 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+                title="Restore all items from trash"
+              >
+                <Icon name="restore" size={14} />
+                <span>Restore all</span>
+              </button>
+              <button
+                type="button"
+                onClick={onEmptyTrash}
+                className="px-3 py-1.5 rounded-xl text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+                title="Permanently erase all items in trash"
+              >
+                <Icon name="delete_forever" size={14} />
+                <span>Empty trash</span>
+              </button>
+            </div>
           )}
         </div>
       )}

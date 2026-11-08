@@ -190,11 +190,27 @@ export const App: React.FC = () => {
   >("general");
   const [isStorageDetailsOpen, setIsStorageDetailsOpen] = useState(false);
   const [flyPayload, setFlyPayload] = useState<FlyAnimationPayload | null>(null);
+  const [isWindowDragging, setIsWindowDragging] = useState(false);
+  const dragCounterRef = useRef(0);
 
   const storageBreakdown: StorageBreakdown = useMemo(
     () => calculateStorageBreakdown(items),
     [items],
   );
+  const duplicateItemsCount = useMemo(
+    () => detectDuplicatesInView(items).length,
+    [items],
+  );
+
+  const selectedTotalBytes = useMemo(() => {
+    let total = 0;
+    for (const item of items) {
+      if (selectedIds.has(item.id)) {
+        total += item.size || 0;
+      }
+    }
+    return total;
+  }, [items, selectedIds]);
 
   // Hidden File Inputs
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1702,6 +1718,56 @@ export const App: React.FC = () => {
     }
   };
 
+  // Window-wide drag and drop listener when vault is unlocked
+  useEffect(() => {
+    if (!manifestKey || appState !== "unlocked") return;
+
+    const handleDragEnter = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) {
+        dragCounterRef.current++;
+        setIsWindowDragging(true);
+      }
+    };
+
+    const handleDragLeave = (e: DragEvent) => {
+      dragCounterRef.current--;
+      if (dragCounterRef.current <= 0) {
+        dragCounterRef.current = 0;
+        setIsWindowDragging(false);
+      }
+    };
+
+    const handleDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    };
+
+    const handleDrop = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) {
+        e.preventDefault();
+        dragCounterRef.current = 0;
+        setIsWindowDragging(false);
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleDropFiles(e.dataTransfer.files, { x: e.clientX, y: e.clientY });
+        }
+      }
+    };
+
+    window.addEventListener("dragenter", handleDragEnter);
+    window.addEventListener("dragleave", handleDragLeave);
+    window.addEventListener("dragover", handleDragOver);
+    window.addEventListener("drop", handleDrop);
+
+    return () => {
+      window.removeEventListener("dragenter", handleDragEnter);
+      window.removeEventListener("dragleave", handleDragLeave);
+      window.removeEventListener("dragover", handleDragOver);
+      window.removeEventListener("drop", handleDrop);
+    };
+  }, [manifestKey, appState, handleDropFiles]);
+
   // 15. Render Views based on AppState
   if (appState === "loading") {
     return (
@@ -1962,6 +2028,7 @@ export const App: React.FC = () => {
       {!previewItem && selectedIds.size >= 2 && (
         <MultiSelectActionDock
           selectedCount={selectedIds.size}
+          selectedTotalBytes={selectedTotalBytes}
           onClearSelection={() => setSelectedIds(new Set())}
           onDownloadZip={handleBulkDownloadZip}
           isStarred={
@@ -2058,6 +2125,11 @@ export const App: React.FC = () => {
         isOpen={isStorageDetailsOpen}
         onClose={() => setIsStorageDetailsOpen(false)}
         breakdown={storageBreakdown}
+        duplicatesCount={duplicateItemsCount}
+        onOpenCleanup={() => {
+          setSettingsInitialTab("storage");
+          setIsSettingsOpen(true);
+        }}
         onEmptyTrash={() => {
           const trashed = items.filter((i) => i.trashed);
           if (trashed.length > 0) {
@@ -2283,6 +2355,35 @@ export const App: React.FC = () => {
           />
         )}
       </React.Suspense>
+
+      {/* Window-wide Drag and Drop Scrim */}
+      {isWindowDragging && (
+        <div className="fixed inset-0 z-[9999] pointer-events-none flex items-center justify-center p-6 bg-surface/80 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
+          <div className="max-w-md w-full p-8 rounded-3xl border-2 border-dashed border-accent bg-surface/95 dark:bg-[#1E1F20]/95 shadow-2xl flex flex-col items-center text-center">
+            <div className="w-20 h-20 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mb-4 animate-bounce">
+              <Icon name="upload" size={40} />
+            </div>
+            <h3 className="text-xl font-bold text-text-primary tracking-tight">
+              Drop files anywhere to upload
+            </h3>
+            <p className="text-sm text-text-secondary mt-1.5">
+              Uploading to:{" "}
+              <strong className="text-accent font-semibold">
+                {currentFolder
+                  ? currentFolder.name
+                  : currentRoute === "photos"
+                    ? "Photos"
+                    : currentRoute === "videos"
+                      ? "Videos"
+                      : "My Drive"}
+              </strong>
+            </p>
+            <span className="text-xs text-text-secondary/70 mt-3 font-mono">
+              End-to-end encrypted & stored in your vault
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 11. Sonner Toaster */}
       <Toaster />

@@ -63,13 +63,21 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
     items.length > 0 && items.every((i) => selectedIds.has(i.id));
 
   const renderSortIndicator = (field: SortField) => {
-    if (sortField !== field) return null;
+    if (sortField !== field) {
+      return (
+        <span className="opacity-0 group-hover/col:opacity-40 transition-opacity">
+          <Icon name="chevron_down" size={14} className="inline-block" />
+        </span>
+      );
+    }
     return (
-      <Icon
-        name={sortOrder === "asc" ? "chevron_down" : "chevron_down"}
-        size={16}
-        className={`inline-block transition-transform ${sortOrder === "desc" ? "rotate-180" : ""}`}
-      />
+      <span className="text-accent inline-flex items-center">
+        <Icon
+          name="chevron_down"
+          size={14}
+          className={`inline-block transition-transform duration-150 ${sortOrder === "desc" ? "rotate-180" : ""}`}
+        />
+      </span>
     );
   };
 
@@ -89,28 +97,40 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
               />
             </th>
             <th
-              className="px-4 py-3 cursor-pointer hover:text-text-primary"
+              className={`px-4 py-3 cursor-pointer group/col transition-colors select-none ${
+                sortField === "name"
+                  ? "text-accent font-semibold"
+                  : "hover:text-text-primary"
+              }`}
               onClick={() => onSortChange("name")}
             >
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <span>Name</span>
                 {renderSortIndicator("name")}
               </div>
             </th>
             <th
-              className="px-4 py-3 cursor-pointer hover:text-text-primary w-40 hidden sm:table-cell"
+              className={`px-4 py-3 cursor-pointer group/col transition-colors select-none w-44 hidden sm:table-cell ${
+                sortField === "modified"
+                  ? "text-accent font-semibold"
+                  : "hover:text-text-primary"
+              }`}
               onClick={() => onSortChange("modified")}
             >
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <span>{isTrashView ? "Trashed date" : "Last modified"}</span>
                 {renderSortIndicator("modified")}
               </div>
             </th>
             <th
-              className="px-4 py-3 cursor-pointer hover:text-text-primary w-28 hidden md:table-cell"
+              className={`px-4 py-3 cursor-pointer group/col transition-colors select-none w-32 hidden md:table-cell ${
+                sortField === "size"
+                  ? "text-accent font-semibold"
+                  : "hover:text-text-primary"
+              }`}
               onClick={() => onSortChange("size")}
             >
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <span>File size</span>
                 {renderSortIndicator("size")}
               </div>
