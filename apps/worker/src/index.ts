@@ -1295,6 +1295,7 @@ app.post("/api/items", async (c) => {
           body.chunkCount ?? body.chunks.length,
           now,
         ),
+        c.env.DB.prepare("DELETE FROM tombstones WHERE id = ?").bind(body.id),
       ];
 
       if (body.thumb) {
@@ -1456,6 +1457,35 @@ app.delete("/api/items/:id", async (c) => {
   if (!id || typeof id !== "string" || id.length > 64) {
     return c.json({ ok: false, error: "Invalid item ID" }, 400);
   }
+
+  // Verify item exists before creating tombstones or touching seq counter
+  const existingItem = await c.env.DB.prepare(
+    "SELECT id FROM items WHERE id = ?",
+  )
+    .bind(id)
+    .first<{ id: string }>();
+
+  if (!existingItem) {
+    // Check if already deleted (idempotent delete)
+    const existingTombstone = await c.env.DB.prepare(
+      "SELECT seq FROM tombstones WHERE id = ?",
+    )
+      .bind(id)
+      .first<{ seq: number }>();
+
+    if (existingTombstone) {
+      return c.json({
+        ok: true,
+        tombstoneSeq: existingTombstone.seq,
+        deletedChunks: 0,
+        failedMessages: [],
+        idempotent: true,
+      });
+    }
+
+    return c.json({ ok: false, error: "Item not found" }, 404);
+  }
+
   const tg = new TelegramClient(c.env);
 
   // Protected messages safety invariant: never touch message 255 or snapshot messages

@@ -156,6 +156,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const panStartRef = useRef({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const mediaBlobRef = useRef<Blob | null>(null);
+  const downloadAbortRef = useRef<AbortController | null>(null);
   const [showCreatePreviewConfirm, setShowCreatePreviewConfirm] =
     useState(false);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
@@ -846,6 +847,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     if (!companionItem || isDownloading) return;
     try {
       if (!masterKey) return;
+      downloadAbortRef.current?.abort();
+      const ac = new AbortController();
+      downloadAbortRef.current = ac;
+
       setIsDownloading(true);
       setDownloadProgress("Bundling Live Photo...");
 
@@ -863,6 +868,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         allItems: allItems || [item, companionItem],
         masterKey,
         suggestedFilename,
+        signal: ac.signal,
         onProgress: (p) => {
           setDownloadProgress(`Zipping ${p.current}/${p.total}`);
         },
@@ -877,6 +883,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (err: any) {
+      if (err?.name === "AbortError" || downloadAbortRef.current?.signal.aborted) {
+        return;
+      }
       alert(
         "Live Photo bundle download failed: " +
           (err?.message || "Unknown error"),
@@ -899,11 +908,21 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     }
   }, [zoom, viewOriginalImage, isImg, isRawImage, item.size]);
 
+  useEffect(() => {
+    return () => {
+      downloadAbortRef.current?.abort();
+    };
+  }, []);
+
   // Download media file
   const handleDownload = useCallback(async () => {
     if (isDownloading) return;
     try {
       if (!masterKey) return;
+      downloadAbortRef.current?.abort();
+      const ac = new AbortController();
+      downloadAbortRef.current = ac;
+
       setIsDownloading(true);
       setDownloadProgress(null);
 
@@ -929,12 +948,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         item,
         masterKey,
         existingBlob,
+        signal: ac.signal,
         onProgress: (part, total) => {
           setDownloadProgress(`${part}/${total}`);
         },
       });
       if (res.cancelled) return;
     } catch (err: any) {
+      if (err?.name === "AbortError" || downloadAbortRef.current?.signal.aborted) {
+        return;
+      }
       alert("Download failed: " + (err?.message || "Unknown error"));
     } finally {
       setIsDownloading(false);

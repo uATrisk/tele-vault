@@ -330,8 +330,8 @@ export const api = {
     return res.json();
   },
 
-  async downloadChunk(fileId: string): Promise<Uint8Array> {
-    const res = await fetch(`/api/chunks/${encodeURIComponent(fileId)}`);
+  async downloadChunk(fileId: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const res = await fetch(`/api/chunks/${encodeURIComponent(fileId)}`, { signal });
     if (!res.ok) {
       throw new Error(`Failed to download chunk: HTTP ${res.status}`);
     }
@@ -605,12 +605,41 @@ export const api = {
 
   async getThumbs(ids: string[]): Promise<Record<string, string>> {
     if (ids.length === 0) return {};
-    const res = await fetch(
-      `/api/thumbs?ids=${ids.map(encodeURIComponent).join(",")}`,
+    const BATCH_SIZE = 50;
+    if (ids.length <= BATCH_SIZE) {
+      const res = await fetch(
+        `/api/thumbs?ids=${ids.map(encodeURIComponent).join(",")}`,
+      );
+      if (!res.ok) return {};
+      const data = await res.json();
+      return data.thumbs || {};
+    }
+
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+      batches.push(ids.slice(i, i + BATCH_SIZE));
+    }
+
+    const batchResults = await Promise.all(
+      batches.map(async (batch) => {
+        try {
+          const res = await fetch(
+            `/api/thumbs?ids=${batch.map(encodeURIComponent).join(",")}`,
+          );
+          if (!res.ok) return {};
+          const data = await res.json();
+          return (data.thumbs || {}) as Record<string, string>;
+        } catch {
+          return {};
+        }
+      }),
     );
-    if (!res.ok) return {};
-    const data = await res.json();
-    return data.thumbs || {};
+
+    const merged: Record<string, string> = {};
+    for (const b of batchResults) {
+      Object.assign(merged, b);
+    }
+    return merged;
   },
 
   async uploadThumb(itemId: string, bytes: string): Promise<{ ok: boolean }> {

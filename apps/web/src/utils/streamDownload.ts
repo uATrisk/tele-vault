@@ -12,6 +12,7 @@ export interface StreamDownloadOptions {
   masterKey: CryptoKey;
   existingBlob?: Blob | null;
   onProgress?: (part: number, total: number) => void;
+  signal?: AbortSignal;
   saveFilePicker?: (options: { suggestedName: string }) => Promise<{
     createWritable: () => Promise<{
       write: (data: Uint8Array) => Promise<void>;
@@ -53,8 +54,12 @@ export async function downloadItemFile({
   masterKey,
   existingBlob,
   onProgress,
+  signal,
   saveFilePicker,
 }: StreamDownloadOptions): Promise<StreamDownloadResult> {
+  if (signal?.aborted) {
+    return { streamed: false, cancelled: true };
+  }
   const totalChunks = item.chunks?.length || 0;
 
   // 1. Resolve File System Access API picker if available
@@ -121,8 +126,10 @@ export async function downloadItemFile({
   const fileIdBytes = hexToBytes(item.id);
 
   const fetchAndDecryptChunk = async (idx: number): Promise<Uint8Array> => {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const c = item.chunks[idx];
-    const cipherBytes = await api.downloadChunk(c.fileId);
+    const cipherBytes = await api.downloadChunk(c.fileId, signal);
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     return decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
   };
 
@@ -196,9 +203,12 @@ export async function downloadItemFile({
         }
         await writable.close();
         return { streamed: true };
-      } catch (err) {
+      } catch (err: any) {
         if (typeof writable.abort === "function") {
           await writable.abort().catch(() => {});
+        }
+        if (err?.name === "AbortError" || signal?.aborted) {
+          return { streamed: true, cancelled: true };
         }
         throw err;
       }
@@ -210,42 +220,49 @@ export async function downloadItemFile({
   if (totalChunks === 0) {
     rawBlob = new Blob([], { type: item.mime });
   } else {
-    const decryptedChunks: Uint8Array[] = [];
-    const hasher = createIncrementalSha256();
+    try {
+      const decryptedChunks: Uint8Array[] = [];
+      const hasher = createIncrementalSha256();
 
-    let nextChunkPromise: Promise<Uint8Array> | null =
-      totalChunks > 1 ? fetchAndDecryptChunk(1) : null;
+      let nextChunkPromise: Promise<Uint8Array> | null =
+        totalChunks > 1 ? fetchAndDecryptChunk(1) : null;
 
-    const chunk0Bytes = await chunk0Promise;
-    if (chunk0Error) throw chunk0Error;
-    if (!chunk0Bytes) throw new Error("Failed to load initial chunk");
+      const chunk0Bytes = await chunk0Promise;
+      if (chunk0Error) throw chunk0Error;
+      if (!chunk0Bytes) throw new Error("Failed to load initial chunk");
 
-    hasher.update(chunk0Bytes);
-    decryptedChunks.push(chunk0Bytes);
-    onProgress?.(1, totalChunks);
+      hasher.update(chunk0Bytes);
+      decryptedChunks.push(chunk0Bytes);
+      onProgress?.(1, totalChunks);
 
-    for (let idx = 1; idx < totalChunks; idx++) {
-      const nextIdx = idx + 1;
-      const chunkToFetchNext =
-        nextIdx < totalChunks ? fetchAndDecryptChunk(nextIdx) : null;
+      for (let idx = 1; idx < totalChunks; idx++) {
+        const nextIdx = idx + 1;
+        const chunkToFetchNext =
+          nextIdx < totalChunks ? fetchAndDecryptChunk(nextIdx) : null;
 
-      const currentBytes = await nextChunkPromise!;
-      nextChunkPromise = chunkToFetchNext;
+        const currentBytes = await nextChunkPromise!;
+        nextChunkPromise = chunkToFetchNext;
 
-      hasher.update(currentBytes);
-      decryptedChunks.push(currentBytes);
-      onProgress?.(idx + 1, totalChunks);
+        hasher.update(currentBytes);
+        decryptedChunks.push(currentBytes);
+        onProgress?.(idx + 1, totalChunks);
+      }
+
+      const digest = hasher.digestHex();
+      if (item.sha256 && digest !== item.sha256) {
+        throw new Error(
+          `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
+        );
+      }
+      rawBlob = new Blob(decryptedChunks as unknown as BlobPart[], {
+        type: item.mime,
+      });
+    } catch (fallbackErr: any) {
+      if (fallbackErr?.name === "AbortError" || signal?.aborted) {
+        return { streamed: false, cancelled: true };
+      }
+      throw fallbackErr;
     }
-
-    const digest = hasher.digestHex();
-    if (item.sha256 && digest !== item.sha256) {
-      throw new Error(
-        `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
-      );
-    }
-    rawBlob = new Blob(decryptedChunks as unknown as BlobPart[], {
-      type: item.mime,
-    });
   }
 
   const isUntrusted = isUntrustedMimeOrExt(item.name, item.mime);

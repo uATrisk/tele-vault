@@ -15,7 +15,7 @@ import {
   bytesToHex,
 } from "@televault/crypto";
 
-import { api } from "./api";
+import { api, ApiItem } from "./api";
 import { idb } from "./db";
 import { uploadManager, UploadQueueItem } from "./upload/uploader";
 import {
@@ -396,12 +396,32 @@ export const App: React.FC = () => {
 
   const syncItems = async (mfk: CryptoKey) => {
     try {
-      const res = await api.getItems(0, 1000);
+      const allApiItems: ApiItem[] = [];
+      let currentSince = 0;
+      let hasMore = true;
+
+      while (hasMore) {
+        const res = await api.getItems(currentSince, 1000);
+        if (!res.ok || !res.items || res.items.length === 0) {
+          break;
+        }
+        allApiItems.push(...res.items);
+        if (
+          res.items.length < 1000 ||
+          typeof res.nextSeq !== "number" ||
+          res.nextSeq <= currentSince
+        ) {
+          hasMore = false;
+        } else {
+          currentSince = res.nextSeq;
+        }
+      }
+
       const decryptedItems: ItemManifest[] = [];
       const revs: Record<string, number> = {};
       let totalBytes = 0;
 
-      for (const item of res.items) {
+      for (const item of allApiItems) {
         try {
           const cipherBytes = hexToBytes(item.manifest);
           const manifest = await decryptManifest(
@@ -1650,6 +1670,8 @@ export const App: React.FC = () => {
     if (!masterKey) return;
     try {
       if (item.kind === "folder") {
+        const toastId = `dl-${item.id}`;
+        toast.loading(`Preparing ${item.name}...`, { id: toastId });
         const { exportItemsAsZip } = await import("./utils/zipExport");
         const filename = `${item.name}.zip`;
         const result = await exportItemsAsZip({
@@ -1657,8 +1679,17 @@ export const App: React.FC = () => {
           allItems: items,
           masterKey,
           suggestedFilename: filename,
+          onProgress: (p) => {
+            toast.loading(
+              `Downloading ${item.name}: ${p.currentName} (${p.current}/${p.total})...`,
+              { id: toastId },
+            );
+          },
         });
-        if (!result) return;
+        if (!result) {
+          toast.dismiss(toastId);
+          return;
+        }
         if (result instanceof Blob) {
           const url = URL.createObjectURL(result);
           const a = document.createElement("a");
@@ -1669,6 +1700,7 @@ export const App: React.FC = () => {
           document.body.removeChild(a);
           setTimeout(() => URL.revokeObjectURL(url), 2000);
         }
+        toast.success(`Exported ${item.name}`, { id: toastId });
         return;
       }
 

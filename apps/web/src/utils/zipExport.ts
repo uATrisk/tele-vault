@@ -20,6 +20,7 @@ export interface ZipExportOptions {
   allItems: ItemManifest[];
   masterKey: CryptoKey;
   suggestedFilename?: string;
+  signal?: AbortSignal;
   onProgress?: (progress: ZipExportProgress) => void;
 }
 
@@ -29,15 +30,19 @@ export interface ZipExportOptions {
 async function fetchAndDecryptItem(
   item: ItemManifest,
   masterKey: CryptoKey,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
   const fileIdBytes = hexToBytes(item.id);
   const totalChunks = item.chunks?.length || 0;
   if (totalChunks === 0) return new Uint8Array(0);
 
   const fetchChunk = async (idx: number): Promise<Uint8Array> => {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const c = item.chunks[idx];
-    const cipherBytes = await api.downloadChunk(c.fileId);
+    const cipherBytes = await api.downloadChunk(c.fileId, signal);
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     return decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
   };
 
@@ -76,6 +81,7 @@ export async function createZipStream({
   targets,
   allItems,
   masterKey,
+  signal,
   onProgress,
 }: Omit<ZipExportOptions, "suggestedFilename">): Promise<Response> {
   // 1. Gather all files to include, computing relative paths
@@ -119,15 +125,18 @@ export async function createZipStream({
 
   // 2. Async generator yielding each file with overlapping prefetching
   async function* fileGenerator() {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     let nextFilePromise: Promise<Uint8Array> | null =
-      total > 1 ? fetchAndDecryptItem(filesToExport[1].item, masterKey) : null;
+      total > 1 ? fetchAndDecryptItem(filesToExport[1].item, masterKey, signal) : null;
 
     let currentBuffer = await fetchAndDecryptItem(
       filesToExport[0].item,
       masterKey,
+      signal,
     );
 
     for (let i = 0; i < total; i++) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       const { item, relativePath } = filesToExport[i];
       onProgress?.({
         current: i + 1,
@@ -141,7 +150,7 @@ export async function createZipStream({
         const nextIdx = i + 1;
         nextFilePromise =
           nextIdx < total
-            ? fetchAndDecryptItem(filesToExport[nextIdx].item, masterKey)
+            ? fetchAndDecryptItem(filesToExport[nextIdx].item, masterKey, signal)
             : null;
       }
 
@@ -178,6 +187,8 @@ export async function exportItemsAsZip(
   } = options;
 
   let fileHandle: any = null;
+  if (options.signal?.aborted) return null;
+
   if (typeof window !== "undefined" && "showSaveFilePicker" in window) {
     try {
       fileHandle = await (window as any).showSaveFilePicker({
@@ -190,18 +201,21 @@ export async function exportItemsAsZip(
         ],
       });
     } catch (err: any) {
-      if (err?.name === "AbortError") {
+      if (err?.name === "AbortError" || options.signal?.aborted) {
         return null;
       }
       fileHandle = null;
     }
   }
 
+  if (options.signal?.aborted) return null;
+
   const zipResponse = await createZipStream(options);
 
   if (fileHandle && zipResponse.body) {
+    let writable: any = null;
     try {
-      const writable = await fileHandle.createWritable();
+      writable = await fileHandle.createWritable();
       await zipResponse.body.pipeTo(writable);
       onProgress?.({
         current: options.targets.length,
@@ -210,19 +224,32 @@ export async function exportItemsAsZip(
         stage: "done",
       });
       return zipResponse;
-    } catch {
-      // Fallback to blob if direct streaming pipe fails
+    } catch (err: any) {
+      if (writable && typeof writable.abort === "function") {
+        await writable.abort().catch(() => {});
+      }
+      if (err?.name === "AbortError" || options.signal?.aborted) {
+        return null;
+      }
+      throw err;
     }
   }
 
-  const zipBlob = await zipResponse.blob();
+  try {
+    const zipBlob = await zipResponse.blob();
 
-  onProgress?.({
-    current: options.targets.length,
-    total: options.targets.length,
-    currentName: "Complete",
-    stage: "done",
-  });
+    onProgress?.({
+      current: options.targets.length,
+      total: options.targets.length,
+      currentName: "Complete",
+      stage: "done",
+    });
 
-  return zipBlob;
+    return zipBlob;
+  } catch (blobErr: any) {
+    if (blobErr?.name === "AbortError" || options.signal?.aborted) {
+      return null;
+    }
+    throw blobErr;
+  }
 }

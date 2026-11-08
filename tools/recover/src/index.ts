@@ -177,8 +177,9 @@ export async function runRecovery(opts: RecoverOptions = {}) {
 
     // Build messageId -> local file path map
     for (const msg of messages) {
-      if (msg.id && msg.file) {
-        exportMessageFileMap.set(msg.id, path.join(exportDir, msg.file));
+      const relFile = msg.file || msg.photo;
+      if (msg.id && relFile) {
+        exportMessageFileMap.set(msg.id, path.join(exportDir, relFile));
       }
     }
 
@@ -284,11 +285,16 @@ export async function runRecovery(opts: RecoverOptions = {}) {
     }
   }
 
-  function getFolderPath(parentId: string | null | undefined): string {
-    if (!parentId || !idToFolder.has(parentId)) return "";
+  function getFolderPath(
+    parentId: string | null | undefined,
+    visited = new Set<string>(),
+  ): string {
+    if (!parentId || !idToFolder.has(parentId) || visited.has(parentId)) return "";
+    visited.add(parentId);
     const folder = idToFolder.get(parentId)!;
-    const parentPath = getFolderPath(folder.parentId);
-    return parentPath ? `${parentPath}/${folder.name}` : folder.name;
+    const safeFolderName = path.basename(folder.name.replace(/\\/g, "/")) || "folder";
+    const parentPath = getFolderPath(folder.parentId, visited);
+    return parentPath ? path.join(parentPath, safeFolderName) : safeFolderName;
   }
 
   // 6. Restore Folders and Files
@@ -303,8 +309,10 @@ export async function runRecovery(opts: RecoverOptions = {}) {
   for (const m of manifests) {
     if (m.kind === "folder") {
       const relPath = getFolderPath(m.id);
-      const fullPath = path.join(outputDir, relPath);
-      fs.mkdirSync(fullPath, { recursive: true });
+      const fullPath = path.resolve(outputDir, relPath);
+      if (fullPath.startsWith(path.resolve(outputDir))) {
+        fs.mkdirSync(fullPath, { recursive: true });
+      }
     }
   }
 
@@ -313,9 +321,18 @@ export async function runRecovery(opts: RecoverOptions = {}) {
   for (let i = 0; i < fileManifests.length; i++) {
     const m = fileManifests[i];
     const relFolder = getFolderPath(m.parentId);
-    const targetFolder = path.join(outputDir, relFolder);
+    const targetFolder = path.resolve(outputDir, relFolder);
+    if (!targetFolder.startsWith(path.resolve(outputDir))) {
+      throw new Error(`Security error: folder path escapes output directory`);
+    }
     fs.mkdirSync(targetFolder, { recursive: true });
-    const targetFilePath = path.join(targetFolder, m.name);
+
+    const safeFileName =
+      path.basename(m.name.replace(/\\/g, "/")) || `file_${m.id}`;
+    const targetFilePath = path.resolve(targetFolder, safeFileName);
+    if (!targetFilePath.startsWith(path.resolve(outputDir))) {
+      throw new Error(`Security error: file path escapes output directory`);
+    }
 
     console.log(
       `[${i + 1}/${fileManifests.length}] ${m.name} (${m.size} bytes)...`,

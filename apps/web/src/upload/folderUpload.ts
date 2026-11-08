@@ -16,33 +16,47 @@ export async function scanDataTransferItems(
 ): Promise<Array<{ file: File; relativePath: string }>> {
   const result: Array<{ file: File; relativePath: string }> = [];
 
-  async function traverseEntry(entry: any, currentPath: string): Promise<void> {
-    if (!entry) return;
+  async function traverseEntry(
+    entry: any,
+    currentPath: string,
+    depth = 0,
+  ): Promise<void> {
+    if (!entry || depth > 32) return;
     if (entry.isFile) {
-      const file: File = await new Promise((resolve, reject) => {
-        entry.file(resolve, reject);
-      });
-      result.push({
-        file,
-        relativePath: currentPath ? `${currentPath}/${file.name}` : file.name,
-      });
-    } else if (entry.isDirectory) {
-      const dirReader = entry.createReader();
-      const readEntries = async (): Promise<any[]> => {
-        return new Promise((resolve, reject) => {
-          dirReader.readEntries(resolve, reject);
+      try {
+        const file: File = await new Promise((resolve, reject) => {
+          entry.file(resolve, reject);
         });
-      };
-
-      let entries = await readEntries();
-      while (entries.length > 0) {
-        for (const childEntry of entries) {
-          const nextPath = currentPath
-            ? `${currentPath}/${entry.name}`
-            : entry.name;
-          await traverseEntry(childEntry, nextPath);
+        if (file) {
+          result.push({
+            file,
+            relativePath: currentPath ? `${currentPath}/${file.name}` : file.name,
+          });
         }
-        entries = await readEntries();
+      } catch (err) {
+        console.warn(`[folderUpload] Skipping unreadable file ${entry.name}:`, err);
+      }
+    } else if (entry.isDirectory) {
+      try {
+        const dirReader = entry.createReader();
+        const readEntries = async (): Promise<any[]> => {
+          return new Promise((resolve, reject) => {
+            dirReader.readEntries(resolve, reject);
+          });
+        };
+
+        let entries = await readEntries().catch(() => []);
+        while (entries.length > 0) {
+          for (const childEntry of entries) {
+            const nextPath = currentPath
+              ? `${currentPath}/${entry.name}`
+              : entry.name;
+            await traverseEntry(childEntry, nextPath, depth + 1);
+          }
+          entries = await readEntries().catch(() => []);
+        }
+      } catch (dirErr) {
+        console.warn(`[folderUpload] Skipping unreadable folder ${entry.name}:`, dirErr);
       }
     }
   }

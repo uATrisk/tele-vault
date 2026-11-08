@@ -429,6 +429,26 @@ describe("Cloudflare Worker & Telegram Proxy (Layer B Tests)", () => {
       .bind("item_to_delete")
       .first<any>();
     expect(tombstone).toBeTruthy();
+
+    // Deleting the same item again should be idempotent (HTTP 200, idempotent: true)
+    const delAgainReq = makeRequest("/api/items/item_to_delete", "DELETE");
+    const delAgainRes = await worker.fetch(delAgainReq, env);
+    expect(delAgainRes.status).toBe(200);
+    const delAgainData = (await delAgainRes.json()) as any;
+    expect(delAgainData.idempotent).toBe(true);
+
+    // Deleting a non-existent item should return HTTP 404 and NOT create phantom tombstones
+    const delNonExistentReq = makeRequest(
+      "/api/items/non_existent_item_999",
+      "DELETE",
+    );
+    const delNonExistentRes = await worker.fetch(delNonExistentReq, env);
+    expect(delNonExistentRes.status).toBe(404);
+    const phantomTombstone = await db
+      .prepare("SELECT * FROM tombstones WHERE id = ?")
+      .bind("non_existent_item_999")
+      .first<any>();
+    expect(phantomTombstone).toBeNull();
   });
 
   it("builds, pins snapshot in Telegram, and deletes previous snapshot message", async () => {
