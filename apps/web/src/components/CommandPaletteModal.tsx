@@ -13,6 +13,7 @@ import {
 import { Icon } from "./ui/Icon";
 import { truncateMiddle } from "../lib/utils";
 import { NavRoute } from "./DriveSidebar";
+import { getFileTypeMeta } from "../utils/fileType";
 
 export interface CommandPaletteModalProps {
   isOpen: boolean;
@@ -168,27 +169,38 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           </CommandItem>
         </CommandGroup>
 
-        {items.length > 0 && (
+        {items.filter((i) => !i.trashed).length > 0 && (
           <>
             <CommandSeparator />
             <CommandGroup heading="Recent Vault Items">
-              {items.slice(0, 10).map((item) => (
-                <CommandItem
-                  key={item.id}
-                  onSelect={() => {
-                    onClose();
-                    onSelectItem(item);
-                  }}
-                >
-                  <Icon
-                    name={item.kind === "folder" ? "folder" : "file"}
-                    size={16}
-                  />
-                  <span className="truncate">
-                    {truncateMiddle(item.name, 35)}
-                  </span>
-                </CommandItem>
-              ))}
+              {items
+                .filter((i) => !i.trashed)
+                .slice(0, 10)
+                .map((item) => {
+                  const meta = getFileTypeMeta(item.mime, item.kind, item.name);
+                  return (
+                    <CommandItem
+                      key={item.id}
+                      onSelect={() => {
+                        onClose();
+                        onSelectItem(item);
+                      }}
+                    >
+                      <Icon
+                        name={item.kind === "folder" ? "folder" : meta.icon}
+                        size={16}
+                        className={
+                          item.kind === "folder"
+                            ? "text-[#5F6368] dark:text-[#9AA0A6]"
+                            : meta.color
+                        }
+                      />
+                      <span className="truncate">
+                        {truncateMiddle(item.name, 35)}
+                      </span>
+                    </CommandItem>
+                  );
+                })}
             </CommandGroup>
           </>
         )}

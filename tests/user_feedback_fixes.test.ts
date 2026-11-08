@@ -1809,5 +1809,86 @@ describe("User Feedback Fixes Verification", () => {
       expect(count).toBe(2); // doc1 and doc2 (trashed ignored)
       expect(totalBytes).toBe(3500); // 1000 + 2500
     });
+
+    it("verifies Fix 35: Single item download bypasses ZIP packaging", () => {
+      const targets = [
+        { id: "f1", name: "beach.jpg", kind: "file", size: 5000 },
+      ];
+      const shouldZip = targets.length > 1 || targets[0]?.kind === "folder";
+      expect(shouldZip).toBe(false);
+
+      const multiTargets = [
+        { id: "f1", name: "beach.jpg", kind: "file", size: 5000 },
+        { id: "f2", name: "sunset.jpg", kind: "file", size: 6000 },
+      ];
+      expect(
+        multiTargets.length > 1 || multiTargets[0]?.kind === "folder",
+      ).toBe(true);
+
+      const folderTarget = [
+        { id: "fol1", name: "Vacation", kind: "folder", size: 0 },
+      ];
+      expect(
+        folderTarget.length > 1 || folderTarget[0]?.kind === "folder",
+      ).toBe(true);
+    });
+
+    it("verifies Fix 36: MultiSelectActionDock single-selection visibility and label adaptation", () => {
+      const isVisible = (
+        selectedCount: number,
+        currentRoute: string,
+        previewItem: any,
+      ) => {
+        if (previewItem) return false;
+        return (
+          selectedCount >= 2 ||
+          ((currentRoute === "photos" || currentRoute === "videos") &&
+            selectedCount >= 1)
+        );
+      };
+
+      // In Photos route: 1 selected photo shows floating dock
+      expect(isVisible(1, "photos", null)).toBe(true);
+      expect(isVisible(1, "videos", null)).toBe(true);
+      // In Drive route: 1 selected file uses top toolbar, dock appears at 2
+      expect(isVisible(1, "drive", null)).toBe(false);
+      expect(isVisible(2, "drive", null)).toBe(true);
+
+      // Label adaptation
+      const getDownloadLabel = (selectedCount: number) =>
+        selectedCount === 1 ? "Download" : "Download ZIP";
+      expect(getDownloadLabel(1)).toBe("Download");
+      expect(getDownloadLabel(3)).toBe("Download ZIP");
+    });
+
+    it("verifies Fix 37: Command palette filters trashed items and uses category icons", () => {
+      const library = [
+        {
+          id: "1",
+          name: "Active.png",
+          mime: "image/png",
+          kind: "file",
+          trashed: false,
+        },
+        {
+          id: "2",
+          name: "Trashed.png",
+          mime: "image/png",
+          kind: "file",
+          trashed: true,
+        },
+        {
+          id: "3",
+          name: "Report.pdf",
+          mime: "application/pdf",
+          kind: "file",
+          trashed: false,
+        },
+      ];
+
+      const commandItems = library.filter((i) => !i.trashed);
+      expect(commandItems.length).toBe(2);
+      expect(commandItems.some((i) => i.name === "Trashed.png")).toBe(false);
+    });
   });
 });

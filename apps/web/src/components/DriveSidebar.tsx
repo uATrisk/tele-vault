@@ -159,6 +159,19 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                   <span className="truncate inline md:hidden lg:inline">
                     {item.label}
                   </span>
+                  {item.route === "trash" &&
+                    storageBreakdown?.trash &&
+                    storageBreakdown.trash.count > 0 && (
+                      <span
+                        className={`ml-auto inline md:hidden lg:inline text-[11px] font-mono font-medium px-2 py-0.5 rounded-full transition-colors ${
+                          isActive
+                            ? "bg-[#0B57D0]/15 dark:bg-[#A8C7FA]/20 text-[#001D35] dark:text-[#C2E7FF]"
+                            : "bg-black/5 dark:bg-white/10 text-text-secondary"
+                        }`}
+                      >
+                        {storageBreakdown.trash.count}
+                      </span>
+                    )}
                 </span>
               </button>
             );

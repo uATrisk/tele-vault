@@ -12,6 +12,8 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
   onClose,
 }) => {
   const shortcuts = [
+    { key: "Ctrl / Cmd + K", desc: "Open command palette" },
+    { key: "Shift + N", desc: "Create new folder" },
     { key: "↑ / ↓ / ← / →", desc: "Navigate files and folders" },
     { key: "Shift + Arrows", desc: "Expand selection range" },
     { key: "Home / End", desc: "Jump to first / last item" },
@@ -25,8 +27,11 @@ export const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({
     { key: "Delete / Backspace", desc: "Move selected item(s) to trash" },
     { key: "Ctrl / Cmd + A", desc: "Select all items in current view" },
     { key: "F2", desc: "Rename selected item" },
-    { key: "← / → / j / k", desc: "Previous / next file in preview" },
+    { key: "Space / k", desc: "Play / pause video or audio" },
+    { key: "j / l", desc: "Seek ±5s in video or audio" },
+    { key: "← / →", desc: "Previous / next file in preview" },
     { key: "+ / - / z", desc: "Zoom in / out / toggle in preview" },
+    { key: "f", desc: "Toggle full-screen theater mode" },
     { key: "i", desc: "Toggle file details drawer in preview" },
     { key: "?", desc: "Show this keyboard shortcuts dialog" },
   ];

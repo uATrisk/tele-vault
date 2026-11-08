@@ -41,7 +41,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
     y: number;
   } | null>(null);
 
-  if (selectedCount < 2) return null;
+  if (selectedCount < 1) return null;
 
   const ratingMenuItems: MenuItemProps[] = [
     {
@@ -113,16 +113,32 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
       <div className="flex items-center gap-1 pl-1">
         {!isTrashView ? (
           <>
-            {/* Download as ZIP */}
-            <Tooltip text="Download selection as ZIP">
+            {/* Download as ZIP or Direct File */}
+            <Tooltip
+              text={
+                selectedCount === 1
+                  ? "Download selected file"
+                  : "Download selection as ZIP"
+              }
+            >
               <button
                 type="button"
                 onClick={onDownloadZip}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
-                aria-label="Download selection as ZIP"
+                aria-label={
+                  selectedCount === 1
+                    ? "Download selected file"
+                    : "Download selection as ZIP"
+                }
               >
-                <Icon name="archive" size={16} className="text-amber-400" />
-                <span className="hidden sm:inline">Download ZIP</span>
+                <Icon
+                  name={selectedCount === 1 ? "download" : "archive"}
+                  size={16}
+                  className="text-amber-400"
+                />
+                <span className="hidden sm:inline">
+                  {selectedCount === 1 ? "Download" : "Download ZIP"}
+                </span>
               </button>
             </Tooltip>
 
