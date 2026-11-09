@@ -27,6 +27,8 @@ interface DriveBreadcrumbRowProps {
   onTrashFolder?: () => void;
   onCleanDuplicatesFolder?: () => void;
   viewDuplicatesCount?: number;
+  onEmptyTrash?: () => void;
+  hasTrashItems?: boolean;
 }
 
 export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
@@ -49,6 +51,8 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
   onTrashFolder,
   onCleanDuplicatesFolder,
   viewDuplicatesCount = 0,
+  onEmptyTrash,
+  hasTrashItems = false,
 }) => {
   const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLButtonElement>(null);
@@ -124,9 +128,21 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
             )}
           </h2>
         ) : currentRoute !== "drive" ? (
-          <h2 className="px-3 py-1.5 text-xl font-normal tracking-tight text-text-primary capitalize">
-            {currentRoute}
-          </h2>
+          <div className="flex items-center gap-3">
+            <h2 className="px-3 py-1.5 text-xl font-normal tracking-tight text-text-primary capitalize">
+              {currentRoute}
+            </h2>
+            {currentRoute === "trash" && hasTrashItems && onEmptyTrash && (
+              <button
+                type="button"
+                onClick={onEmptyTrash}
+                className="px-3 py-1 rounded-full text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors cursor-pointer border border-divider/40"
+                title="Permanently erase all items in trash"
+              >
+                Empty trash
+              </button>
+            )}
+          </div>
         ) : !currentFolder ? (
           <button
             ref={dropdownRef}

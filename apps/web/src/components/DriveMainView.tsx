@@ -1140,6 +1140,8 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               : undefined
           }
           viewDuplicatesCount={viewDuplicates.length}
+          onEmptyTrash={onEmptyTrash}
+          hasTrashItems={hasTrashItems}
         />
       )}
 
@@ -1231,53 +1233,6 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
               {viewDuplicates.length === 1 ? "" : "s"}
             </span>
           </button>
-        </div>
-      )}
-
-      {/* 3. Trash View Banner */}
-      {currentRoute === "trash" && (
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 bg-[#EDF2FA] dark:bg-[#1E1F20] border-b border-divider/40 text-xs text-text-secondary shrink-0 transition-colors">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-accent/10 text-accent shrink-0">
-              <Icon name="lock" size={13} />
-            </span>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 min-w-0 text-[12px]">
-              <span className="font-medium text-text-primary">
-                Trash is end-to-end encrypted.
-              </span>
-              <span className="text-text-secondary truncate">
-                Items stay here until you restore them or delete them forever.
-              </span>
-            </div>
-          </div>
-          {hasTrashItems && (
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  onRestoreItems(
-                    allTrashedItems.length > 0
-                      ? allTrashedItems
-                      : [...sortedFolders, ...sortedFiles],
-                  )
-                }
-                className="px-3 py-1.5 rounded-xl text-xs font-medium text-accent hover:text-accent/90 hover:bg-accent/10 active:bg-accent/15 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
-                title="Restore all items from trash"
-              >
-                <Icon name="restore" size={14} />
-                <span>Restore all</span>
-              </button>
-              <button
-                type="button"
-                onClick={onEmptyTrash}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium text-text-secondary hover:text-destructive hover:bg-destructive/10 active:bg-destructive/15 transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
-                title="Permanently erase all items in trash"
-              >
-                <Icon name="delete_forever" size={14} />
-                <span>Empty trash</span>
-              </button>
-            </div>
-          )}
         </div>
       )}
 
