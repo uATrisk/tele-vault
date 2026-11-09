@@ -1602,23 +1602,22 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }}
     >
       {/* Top Bar */}
-      <div
-        className={`flex items-center justify-between h-16 px-4 bg-neutral-950 border-b border-white/10 shrink-0 transition-transform duration-300 z-30 ${
+      <header
+        className={`flex items-center justify-between h-14 px-3 sm:px-5 bg-black/70 backdrop-blur-xl border-b border-white/[0.08] shrink-0 transition-all duration-300 z-30 select-none ${
           isSlideshow && isChromeHidden ? "-translate-y-full" : "translate-y-0"
         }`}
       >
-        <div className="flex items-center gap-3 overflow-hidden">
-          <IconButton
-            variant="dark"
-            size="md"
+        <div className="flex items-center gap-2 sm:gap-3 overflow-hidden min-w-0">
+          <button
+            type="button"
             aria-label="Back to drive"
             onClick={onClose}
-            className="text-white hover:text-white hover:bg-white/15"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer shrink-0"
           >
             <Icon name="arrow_back" size={20} />
-          </IconButton>
-          <div className="flex items-center gap-2 overflow-hidden">
-            <Icon name={meta.icon} size={20} className={meta.color} />
+          </button>
+          <div className="flex items-center gap-2 overflow-hidden min-w-0">
+            <Icon name={meta.icon} size={18} className={meta.color + " shrink-0 hidden sm:inline-block"} />
             {onRename && !isTrashView ? (
               <button
                 type="button"
@@ -1626,76 +1625,50 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 title="Click to rename photo (F2)"
                 className="group/name flex items-center gap-1.5 font-medium text-sm truncate max-w-xs sm:max-w-md hover:text-accent dark:hover:text-amber-300 transition-colors cursor-pointer text-left focus:outline-none"
               >
-                <span className="truncate">{item.name}</span>
+                <span className="truncate text-white/95">{item.name}</span>
                 <Icon
                   name="edit"
-                  size={14}
-                  className="opacity-0 group-hover/name:opacity-80 transition-opacity text-white/70 shrink-0"
+                  size={13}
+                  className="opacity-0 group-hover/name:opacity-80 transition-opacity text-white/60 shrink-0"
                 />
               </button>
             ) : (
-              <span className="font-medium text-sm truncate max-w-xs sm:max-w-md">
+              <span className="font-medium text-sm text-white/95 truncate max-w-xs sm:max-w-md">
                 {item.name}
               </span>
             )}
-            {previewBadgeText && (
+            {isRawImage ? (
               <span
                 data-testid="preview-label"
-                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium border shrink-0 ${
-                  item.preview?.isSampled
-                    ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                    : "bg-white/10 text-white/90 border-white/15"
-                }`}
+                className="text-[10px] font-mono tracking-wider font-semibold text-white/60 bg-white/10 px-2 py-0.5 rounded-full border border-white/10 shrink-0 uppercase select-none"
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    item.preview?.isSampled ? "bg-amber-400" : "bg-emerald-400"
-                  }`}
-                />
+                RAW
+              </span>
+            ) : previewBadgeText ? (
+              <span
+                data-testid="preview-label"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/10 text-white/80 border border-white/10 shrink-0 select-none"
+              >
                 {previewBadgeText}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {previewBadgeText && (
-            <span
-              data-testid="preview-label-mobile"
-              className={`sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
-                item.preview?.isSampled
-                  ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                  : "bg-white/10 text-white/90 border-white/15"
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  item.preview?.isSampled ? "bg-amber-400" : "bg-emerald-400"
-                }`}
-              />
-              {item.preview?.isSampled
-                ? "Sampled"
-                : isRawImage
-                  ? "RAW"
-                  : item.preview
-                    ? "Preview"
-                    : "Original"}
-            </span>
-          )}
-
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* Segmented Image Preview / Original Switcher (only for renderable web images with distinct previews) */}
           {shouldShowResolutionSwitcher && (
             <div
-              className="inline-flex items-center rounded-lg bg-white/10 p-0.5 border border-white/10 shrink-0 select-none text-xs mr-1"
+              className="inline-flex items-center rounded-full bg-white/10 p-0.5 border border-white/10 shrink-0 select-none text-xs mr-1"
               role="group"
               aria-label="Image resolution mode"
             >
               <button
                 type="button"
                 onClick={() => setViewOriginalImage(false)}
-                className={`px-2.5 py-1 rounded-md transition-all font-medium text-xs flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-full transition-all font-medium text-xs flex items-center gap-1.5 cursor-pointer ${
                   !viewOriginalImage
-                    ? "bg-white/20 text-white shadow-sm"
+                    ? "bg-white/20 text-white shadow-xs"
                     : "text-white/60 hover:text-white"
                 }`}
               >
@@ -1704,9 +1677,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewOriginalImage(true)}
-                className={`px-2.5 py-1 rounded-md transition-all font-medium text-xs flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-full transition-all font-medium text-xs flex items-center gap-1.5 cursor-pointer ${
                   viewOriginalImage
-                    ? "bg-white/20 text-white shadow-sm"
+                    ? "bg-white/20 text-white shadow-xs"
                     : "text-white/60 hover:text-white"
                 }`}
               >
@@ -1726,10 +1699,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
                 else playLiveMotion();
               }}
-              className={`px-3 py-1 rounded-lg transition-all font-medium text-xs flex items-center gap-1.5 select-none shrink-0 mr-1 ${
+              className={`px-2.5 py-1 rounded-full transition-all font-medium text-xs flex items-center gap-1.5 select-none shrink-0 cursor-pointer mr-1 ${
                 isPlayingLiveMotion
-                  ? "bg-amber-400 text-black font-semibold shadow-md ring-1 ring-amber-300"
-                  : "bg-white/10 hover:bg-white/20 text-white/90 border border-white/15"
+                  ? "bg-amber-400 text-black font-semibold shadow-xs ring-1 ring-amber-300"
+                  : "bg-white/10 hover:bg-white/15 text-white/90 border border-white/10"
               }`}
               title={
                 isPlayingLiveMotion
@@ -1758,7 +1731,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             <button
               type="button"
               onClick={() => onSelectItem(companionItem)}
-              className="px-3 py-1 rounded-lg transition-all font-medium text-xs flex items-center gap-1.5 select-none shrink-0 mr-1 bg-white/10 hover:bg-white/20 text-white/90 border border-white/15"
+              className="px-2.5 py-1 rounded-full transition-all font-medium text-xs flex items-center gap-1.5 select-none shrink-0 mr-1 bg-white/10 hover:bg-white/15 text-white/90 border border-white/10 cursor-pointer"
               title={`View paired still photo (${companionItem.name})`}
             >
               <Icon name="image" size={13} />
@@ -1767,138 +1740,122 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           )}
 
           {!(isVid && !mediaUrl) && (
-            <Button
-              size="sm"
-              variant="primary"
+            <button
+              type="button"
               aria-label="Download"
               data-testid="download-original-btn"
               onClick={handleDownload}
               disabled={isDownloading}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs shadow-md shrink-0 font-medium"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white font-medium text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              title="Download file"
             >
               {isDownloading ? (
-                <Icon name="spinner" className="animate-spin" size={15} />
+                <Icon name="spinner" className="animate-spin" size={14} />
               ) : (
-                <Icon name="download" size={15} />
+                <Icon name="download" size={14} />
               )}
               <span>
                 {isDownloading
                   ? downloadProgress
                     ? `Saving (${downloadProgress})...`
                     : "Saving..."
-                  : "Download original"}
+                  : "Download"}
               </span>
-              {!isDownloading &&
-                (isVid ||
-                  item.preview ||
-                  /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
-                    item.name,
-                  )) && (
-                  <span className="hidden sm:inline opacity-80 font-mono">
-                    ({formatBytes(item.size)})
-                  </span>
-                )}
-            </Button>
+            </button>
           )}
 
           {companionItem && (
-            <Button
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
               aria-label="Download Live Photo Bundle"
               onClick={handleDownloadLiveBundle}
               disabled={isDownloading}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white/10 hover:bg-white/20 text-white border-white/20 shadow-md shrink-0 font-medium cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-white/10 hover:bg-white/15 text-white border border-white/15 shadow-xs shrink-0 font-medium cursor-pointer transition-colors"
               title="Download photo and motion video together as ZIP"
             >
               <Icon name="archive" size={14} />
               <span>Download Live Pair (ZIP)</span>
-            </Button>
+            </button>
           )}
 
           {allItems.length > 1 && (
             <Tooltip
               text={isSlideshow ? "Pause Slideshow (p)" : "Slideshow (p)"}
             >
-              <IconButton
-                variant="dark"
-                size="md"
+              <button
+                type="button"
                 aria-label={isSlideshow ? "Pause Slideshow" : "Slideshow"}
                 onClick={() => setIsSlideshow((prev) => !prev)}
-                className={
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                   isSlideshow
-                    ? "bg-amber-400 text-black hover:bg-amber-300 font-semibold ring-2 ring-amber-400/40"
-                    : "text-white hover:text-white hover:bg-white/15"
-                }
+                    ? "bg-white/25 text-white ring-1 ring-white/30"
+                    : "text-white/75 hover:text-white hover:bg-white/10"
+                }`}
               >
-                <Icon name={isSlideshow ? "pause" : "slideshow"} size={20} />
-              </IconButton>
+                <Icon name={isSlideshow ? "pause" : "slideshow"} size={18} />
+              </button>
             </Tooltip>
           )}
 
           <Tooltip
             text={isFullscreen ? "Exit full screen (f)" : "Full screen (f)"}
           >
-            <IconButton
-              variant="dark"
-              size="md"
+            <button
+              type="button"
               aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
               onClick={toggleFullscreen}
-              className="text-white hover:text-white hover:bg-white/15"
+              className="w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Icon
                 name={isFullscreen ? "fullscreen_exit" : "fullscreen"}
-                size={20}
+                size={18}
               />
-            </IconButton>
+            </button>
           </Tooltip>
 
           <Tooltip text={showInfo ? "Hide details" : "File details"}>
-            <IconButton
-              variant="dark"
-              size="md"
+            <button
+              type="button"
               aria-label="File details"
               onClick={() => {
                 setShowInfo((prev) => !prev);
                 onOpenDetails?.();
               }}
-              className={
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 showInfo
                   ? "bg-white/25 text-white ring-1 ring-white/30"
-                  : "text-white hover:text-white hover:bg-white/15"
-              }
+                  : "text-white/75 hover:text-white hover:bg-white/10"
+              }`}
             >
-              <Icon name="info" size={20} />
-            </IconButton>
+              <Icon name="info" size={18} />
+            </button>
           </Tooltip>
 
           {isTrashView || item.trashed ? (
             <>
               {onRestore && (
                 <Tooltip text="Restore from trash">
-                  <IconButton
-                    variant="dark"
-                    size="md"
+                  <button
+                    type="button"
                     aria-label="Restore from trash"
                     onClick={() => onRestore(item)}
-                    className="text-white hover:text-white hover:bg-white/15"
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                   >
-                    <Icon name="restore_from_trash" size={20} />
-                  </IconButton>
+                    <Icon name="restore_from_trash" size={18} />
+                  </button>
                 </Tooltip>
               )}
 
               {onDeleteForever && (
                 <Tooltip text="Delete permanently">
-                  <IconButton
-                    variant="dark"
-                    size="md"
+                  <button
+                    type="button"
                     aria-label="Delete permanently"
                     onClick={() => onDeleteForever(item)}
-                    className="text-red-400 hover:text-red-300 hover:bg-red-500/20"
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-colors cursor-pointer"
                   >
-                    <Icon name="delete_forever" size={20} />
-                  </IconButton>
+                    <Icon name="delete_forever" size={18} />
+                  </button>
                 </Tooltip>
               )}
             </>
@@ -1913,20 +1870,19 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               />
 
               <Tooltip text="Move to trash">
-                <IconButton
-                  variant="dark"
-                  size="md"
+                <button
+                  type="button"
                   aria-label="Move to trash"
                   onClick={() => onTrash(item)}
-                  className="text-white hover:text-red-400 hover:bg-red-500/20"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer"
                 >
-                  <Icon name="trash" size={20} />
-                </IconButton>
+                  <Icon name="trash" size={18} />
+                </button>
               </Tooltip>
             </>
           )}
         </div>
-      </div>
+      </header>
 
       {/* Main Preview Area with Touch/Mouse Gestures */}
       <div
@@ -2393,72 +2349,53 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         )}
       </div>
 
-      {/* Bottom Controls Bar (Counter & Zoom & Metadata) */}
-      <div
-        className={`flex items-center justify-between h-14 px-6 bg-black/40 backdrop-blur-md border-t border-white/10 shrink-0 transition-all duration-300 z-30 ${
+      {/* Bottom Controls Bar (Counter & Zoom & Date) */}
+      <footer
+        className={`flex items-center justify-between h-12 px-4 sm:px-6 bg-black/70 backdrop-blur-xl border-t border-white/[0.08] shrink-0 transition-all duration-300 z-30 select-none ${
           isSlideshow && isChromeHidden
             ? "translate-y-full opacity-0 pointer-events-none"
             : "translate-y-0 opacity-100"
         }`}
       >
         {/* Counter */}
-        <div className="text-xs text-white/70 font-medium">
+        <div className="text-xs text-white/60 font-medium font-mono min-w-[60px]">
           {currentIndex !== -1
-            ? `${currentIndex + 1} of ${allItems.length}`
+            ? `${currentIndex + 1} / ${allItems.length}`
             : ""}
         </div>
 
-        {/* Center: File metadata (Date • Size • Duration • Preview Size) */}
-        <div className="hidden sm:flex items-center gap-2 text-xs text-white/60 font-mono">
-          {formattedDate && <span>{formattedDate}</span>}
-          <span>•</span>
-          <span>
-            Original: {formatBytes(item.size)}
-            {formattedDuration ? ` (${formattedDuration})` : ""}
-          </span>
-          {item.preview && (
-            <>
-              <span>•</span>
-              <span className="text-indigo-400 font-medium">
-                Preview: {formatBytes(item.preview.size)}
-                {item.preview.durationMs
-                  ? ` (${Math.floor(item.preview.durationMs / 60000)}:${(Math.floor(item.preview.durationMs / 1000) % 60).toString().padStart(2, "0")})`
-                  : ""}
-              </span>
-            </>
-          )}
-          {/\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(item.name) && (
-            <>
-              <span>•</span>
-              <span className="text-indigo-400 font-medium">RAW Preview</span>
-            </>
-          )}
+        {/* Center: Clean Date or Subtitle */}
+        <div className="hidden sm:flex items-center justify-center text-xs text-white/50 truncate max-w-sm">
+          {item.takenAt
+            ? new Date(item.takenAt).toLocaleDateString(undefined, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })
+            : formattedDate || ""}
         </div>
 
         {/* Zoom Controls for Images or Spacer */}
         {isImg ? (
-          <div className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10 shadow-lg">
-            <IconButton
-              size="sm"
-              aria-label="Zoom out (-)"
+          <div className="flex items-center gap-1 bg-white/[0.08] hover:bg-white/[0.12] transition-colors backdrop-blur-md px-2 py-0.5 rounded-full border border-white/10 shadow-xs">
+            <button
+              type="button"
+              aria-label="Zoom out"
               disabled={zoom <= 0.5}
               onClick={() => {
                 setZoom((z) => {
                   const next = Math.max(0.5, parseFloat((z - 0.25).toFixed(2)));
-                  if (Math.abs(next - 1) < 0.03) {
+                  if (Math.abs(next - 1) < 0.03 || next < 1) {
                     setPan({ x: 0, y: 0 });
-                    return 1;
-                  }
-                  if (next < 1) {
-                    setPan({ x: 0, y: 0 });
+                    return next < 1 ? next : 1;
                   }
                   return next;
                 });
               }}
-              className="text-white disabled:opacity-30 hover:bg-white/10"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/15 disabled:opacity-30 transition-colors cursor-pointer"
             >
-              <Icon name="zoom_out" size={17} />
-            </IconButton>
+              <Icon name="zoom_out" size={15} />
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2466,13 +2403,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 setPan({ x: 0, y: 0 });
               }}
               title="Click to reset zoom to 100%"
-              className="text-xs font-mono min-w-[42px] text-center hover:text-accent transition-colors cursor-pointer text-white/90 font-medium px-1"
+              className="text-xs font-mono text-white/80 hover:text-white transition-colors cursor-pointer px-1 min-w-[38px] text-center"
             >
               {Math.round(zoom * 100)}%
             </button>
-            <IconButton
-              size="sm"
-              aria-label="Zoom in (+)"
+            <button
+              type="button"
+              aria-label="Zoom in"
               disabled={zoom >= 6}
               onClick={() =>
                 setZoom((z) => {
@@ -2484,10 +2421,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   return next;
                 })
               }
-              className="text-white disabled:opacity-30 hover:bg-white/10"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/15 disabled:opacity-30 transition-colors cursor-pointer"
             >
-              <Icon name="zoom_in" size={17} />
-            </IconButton>
+              <Icon name="zoom_in" size={15} />
+            </button>
             {zoom !== 1 && (
               <button
                 type="button"
@@ -2495,16 +2432,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   setZoom(1);
                   setPan({ x: 0, y: 0 });
                 }}
-                className="text-[11px] font-medium text-white/70 hover:text-white px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 transition-colors ml-0.5 cursor-pointer"
+                className="text-[10px] font-medium text-white/70 hover:text-white px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 transition-colors ml-0.5 cursor-pointer"
               >
                 Reset
               </button>
             )}
           </div>
         ) : (
-          <div className="w-16" />
+          <div className="min-w-[60px]" />
         )}
-      </div>
+      </footer>
 
       {/* File Details Slide-Over Drawer with Interactive 5-Star Rating */}
       {showInfo && (
