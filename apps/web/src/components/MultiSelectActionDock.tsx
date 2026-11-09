@@ -1,7 +1,6 @@
-import React, { useState } from "react";
+import React from "react";
 import { Icon } from "./ui/Icon";
 import { Tooltip } from "./ui/Tooltip";
-import { Menu, MenuItemProps } from "./ui/Menu";
 import NumberFlow from "@number-flow/react";
 import { formatBytes } from "../utils/folderTree";
 
@@ -36,45 +35,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
   onOpenDetails,
   isTrashView = false,
 }) => {
-  const [ratingMenuAnchor, setRatingMenuAnchor] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
-
   if (selectedCount < 1) return null;
-
-  const ratingMenuItems: MenuItemProps[] = [
-    {
-      label: "Rate 5 Stars",
-      icon: "star_filled",
-      onClick: () => onRate?.(5),
-    },
-    {
-      label: "Rate 4 Stars",
-      icon: "star",
-      onClick: () => onRate?.(4),
-    },
-    {
-      label: "Rate 3 Stars",
-      icon: "star",
-      onClick: () => onRate?.(3),
-    },
-    {
-      label: "Rate 2 Stars",
-      icon: "star",
-      onClick: () => onRate?.(2),
-    },
-    {
-      label: "Rate 1 Star",
-      icon: "star",
-      onClick: () => onRate?.(1),
-    },
-    {
-      label: "Clear Rating",
-      icon: "star",
-      onClick: () => onRate?.(0),
-    },
-  ];
 
   return (
     <div
@@ -144,41 +105,25 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
 
             {/* Star / Favorite */}
             {onToggleStar && (
-              <div className="flex items-center">
-                <Tooltip text={isStarred ? "Unstar all" : "Star all (s)"}>
-                  <button
-                    type="button"
-                    onClick={onToggleStar}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-l-full text-xs font-medium transition-colors cursor-pointer ${
-                      isStarred
-                        ? "text-amber-400 bg-white/15"
-                        : "text-white/90 hover:text-white hover:bg-white/15"
-                    }`}
-                    aria-label={isStarred ? "Unstar all" : "Star all"}
-                  >
-                    <Icon
-                      name={isStarred ? "star_filled" : "star"}
-                      size={16}
-                      className={isStarred ? "text-amber-400" : "text-white/80"}
-                    />
-                    <span className="hidden sm:inline">Star</span>
-                  </button>
-                </Tooltip>
-                {onRate && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setRatingMenuAnchor({ x: rect.left, y: rect.top - 8 });
-                    }}
-                    className="p-1.5 rounded-r-full hover:bg-white/15 text-white/70 hover:text-white border-l border-white/10 transition-colors cursor-pointer"
-                    title="Rate with stars"
-                    aria-label="Rating menu"
-                  >
-                    <Icon name="chevron_down" size={13} />
-                  </button>
-                )}
-              </div>
+              <Tooltip text={isStarred ? "Unstar all" : "Star all (s)"}>
+                <button
+                  type="button"
+                  onClick={onToggleStar}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    isStarred
+                      ? "text-amber-400 bg-white/15"
+                      : "text-white/90 hover:text-white hover:bg-white/15"
+                  }`}
+                  aria-label={isStarred ? "Unstar all" : "Star all"}
+                >
+                  <Icon
+                    name={isStarred ? "star_filled" : "star"}
+                    size={16}
+                    className={isStarred ? "text-amber-400" : "text-white/80"}
+                  />
+                  <span className="hidden sm:inline">Star</span>
+                </button>
+              </Tooltip>
             )}
 
             {/* Move to folder */}
@@ -247,16 +192,6 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
           </>
         )}
       </div>
-
-      {/* Star Rating Dropdown Menu */}
-      {ratingMenuAnchor && (
-        <Menu
-          isOpen={Boolean(ratingMenuAnchor)}
-          onClose={() => setRatingMenuAnchor(null)}
-          items={ratingMenuItems}
-          anchorPoint={ratingMenuAnchor}
-        />
-      )}
     </div>
   );
 };

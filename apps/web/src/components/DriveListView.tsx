@@ -337,15 +337,10 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                       item.favorite ||
                       (item.rating && item.rating > 0)) && (
                       <span
-                        title={item.rating ? `${item.rating} Stars` : "Starred"}
-                        className="inline-flex items-center gap-0.5 text-amber-500 shrink-0"
+                        title="Starred"
+                        className="inline-flex items-center text-amber-500 shrink-0"
                       >
                         <Icon name="star_filled" size={14} />
-                        {item.rating && item.rating > 0 && (
-                          <span className="text-[10px] font-bold font-mono text-amber-600 dark:text-amber-400">
-                            {item.rating}
-                          </span>
-                        )}
                       </span>
                     )}
                   </div>
