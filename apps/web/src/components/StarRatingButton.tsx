@@ -6,7 +6,6 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger,
   DropdownMenuContent,
-  DropdownMenuSeparator,
 } from "./ui/DropdownMenu";
 
 interface StarRatingButtonProps {
@@ -28,6 +27,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [optimisticRating, setOptimisticRating] = useState<number | null>(null);
+  const [hoverRating, setHoverRating] = useState<number | null>(null);
 
   // Sync / clear optimistic override when upstream item prop changes
   useEffect(() => {
@@ -57,6 +57,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
 
   const handleSelectRating = (rating: number) => {
     setIsOpen(false);
+    setHoverRating(null);
     // 0ms instant micro-feedback
     setOptimisticRating(rating);
     if (onRate) {
@@ -122,7 +123,13 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
       </button>
 
       {/* Dropdown Menu for 1 to 5 Stars */}
-      <DropdownMenuRoot open={isOpen} onOpenChange={setIsOpen}>
+      <DropdownMenuRoot
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open);
+          if (!open) setHoverRating(null);
+        }}
+      >
         <DropdownMenuTrigger asChild>
           <button
             type="button"
@@ -156,66 +163,60 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
         <DropdownMenuContent
           align="end"
           sideOffset={6}
-          className="z-[9999] min-w-[175px] bg-neutral-900/95 dark:bg-neutral-900/95 border border-white/15 text-white shadow-2xl backdrop-blur-md rounded-xl p-1.5"
+          className="z-[9999] min-w-[190px] bg-neutral-900/95 dark:bg-neutral-900/95 border border-white/10 text-white shadow-2xl backdrop-blur-xl rounded-2xl p-2.5 select-none"
         >
-          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50 border-b border-white/10 mb-1 select-none">
-            Star Rating
+          {/* Header row with rating label & live preview */}
+          <div className="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-white/[0.08]">
+            <span className="text-[11px] font-semibold text-white/50 uppercase tracking-wider">
+              Rating
+            </span>
+            <span className="text-xs font-medium text-amber-300">
+              {hoverRating !== null && hoverRating > 0
+                ? `${hoverRating} Star${hoverRating > 1 ? "s" : ""}`
+                : currentRating > 0
+                  ? `${currentRating} Star${currentRating > 1 ? "s" : ""}`
+                  : "Unrated"}
+            </span>
           </div>
 
-          {[5, 4, 3, 2, 1].map((stars) => (
-            <DropdownMenuPrimitive.Item
-              key={stars}
-              onSelect={() => {
-                handleSelectRating(stars);
-              }}
-              className={`relative flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer outline-none transition-colors select-none ${
-                currentRating === stars
-                  ? "bg-amber-500/25 text-amber-300 font-semibold focus:bg-amber-500/30 focus:text-amber-200"
-                  : "text-white/90 hover:text-white hover:bg-white/15 focus:bg-white/15 focus:text-white data-[highlighted]:bg-white/15 data-[highlighted]:text-white"
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-0.5 text-amber-400">
-                  {Array.from({ length: stars }).map((_, i) => (
-                    <Icon
-                      key={i}
-                      name="star_filled"
-                      size={13}
-                      className="text-amber-400 shrink-0"
-                    />
-                  ))}
-                </div>
-                <span className="font-medium text-white/95">
-                  {stars} {stars === 1 ? "Star" : "Stars"}
-                </span>
-              </div>
-              {currentRating === stars && (
-                <Icon
-                  name="check"
-                  size={14}
-                  className="text-amber-400 shrink-0"
-                />
-              )}
-            </DropdownMenuPrimitive.Item>
-          ))}
+          {/* Interactive Horizontal 5-Star Row */}
+          <div className="flex items-center justify-between gap-1 p-1 bg-white/[0.04] rounded-xl border border-white/[0.06]">
+            {[1, 2, 3, 4, 5].map((stars) => {
+              const activeCount =
+                hoverRating !== null ? hoverRating : currentRating;
+              const isFilled = stars <= activeCount;
+              return (
+                <DropdownMenuPrimitive.Item
+                  key={stars}
+                  onSelect={() => handleSelectRating(stars)}
+                  onMouseEnter={() => setHoverRating(stars)}
+                  onMouseLeave={() => setHoverRating(null)}
+                  className="p-1.5 rounded-lg transition-transform duration-150 hover:scale-125 focus:scale-125 active:scale-95 cursor-pointer outline-none select-none"
+                  aria-label={`Rate ${stars} star${stars > 1 ? "s" : ""}`}
+                >
+                  <Icon
+                    name={isFilled ? "star_filled" : "star"}
+                    size={22}
+                    className={
+                      isFilled
+                        ? "text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)]"
+                        : "text-white/20 hover:text-amber-300/80 transition-colors"
+                    }
+                  />
+                </DropdownMenuPrimitive.Item>
+              );
+            })}
+          </div>
 
+          {/* Clean Remove Star action */}
           {isStarred && (
-            <>
-              <DropdownMenuSeparator className="my-1 border-white/10" />
-              <DropdownMenuPrimitive.Item
-                onSelect={() => {
-                  handleSelectRating(0);
-                }}
-                className="relative flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-red-400 hover:text-red-300 hover:bg-red-500/20 focus:bg-red-500/20 focus:text-red-300 data-[highlighted]:bg-red-500/20 data-[highlighted]:text-red-300 cursor-pointer outline-none transition-colors select-none font-medium"
-              >
-                <Icon
-                  name="close"
-                  size={14}
-                  className="text-red-400 shrink-0"
-                />
-                <span>Remove star</span>
-              </DropdownMenuPrimitive.Item>
-            </>
+            <DropdownMenuPrimitive.Item
+              onSelect={() => handleSelectRating(0)}
+              className="mt-2 flex items-center justify-center gap-1.5 w-full py-1.5 px-2 rounded-lg text-xs font-medium text-white/60 hover:text-red-400 hover:bg-red-500/10 focus:text-red-400 focus:bg-red-500/10 data-[highlighted]:text-red-400 data-[highlighted]:bg-red-500/10 cursor-pointer outline-none transition-colors select-none"
+            >
+              <Icon name="close" size={13} className="text-current" />
+              <span>Remove star</span>
+            </DropdownMenuPrimitive.Item>
           )}
         </DropdownMenuContent>
       </DropdownMenuRoot>
