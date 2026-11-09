@@ -167,9 +167,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const meta = getFileTypeMeta(item.mime, item.kind, item.name);
   const isVid = meta.category === "video" || item.mime.startsWith("video/");
-  const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
-    item.name,
-  );
+  const isRawImage =
+    /\.(dng|raw|cr2|cr3|nef|arw|orf|rw2|pef|raf|srw|tiff?|heic|heif)$/i.test(
+      item.name,
+    ) ||
+    item.mime.includes("raw") ||
+    item.mime.includes("heic") ||
+    item.mime.includes("heif") ||
+    item.mime.includes("tiff") ||
+    item.mime.includes("x-canon") ||
+    item.mime.includes("x-nikon") ||
+    item.mime.includes("x-sony") ||
+    item.mime.includes("x-adobe-dng");
   const isImg =
     meta.category === "image" || item.mime.startsWith("image/") || isRawImage;
   const isPlayableVideo = isVid && item.size <= 250 * 1024 * 1024;
@@ -186,6 +195,23 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
   const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
+  const [originalLoadFailed, setOriginalLoadFailed] = useState(false);
+
+  const canRenderOriginal = isImg && !isRawImage && !originalLoadFailed;
+  const hasPreviewToSwitch = Boolean(
+    item.preview?.chunks && item.preview.chunks.length > 0,
+  );
+  const shouldShowResolutionSwitcher =
+    canRenderOriginal &&
+    hasPreviewToSwitch &&
+    item.size > (item.preview?.size || 0);
+
+  // Ensure we never stay in original view mode if original cannot be rendered
+  useEffect(() => {
+    if (!canRenderOriginal && viewOriginalImage) {
+      setViewOriginalImage(false);
+    }
+  }, [canRenderOriginal, viewOriginalImage]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -292,12 +318,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const previewBadgeText = useMemo(() => {
     if (isImg) {
-      if (viewOriginalImage) {
-        return isRawImage
-          ? "Original RAW"
-          : `Original (${formatBytes(item.size)})`;
+      if (isRawImage) {
+        return "RAW";
       }
-      return isRawImage ? "RAW Preview" : "Grid Preview";
+      if (viewOriginalImage) {
+        return `Original (${formatBytes(item.size)})`;
+      }
+      return item.preview ? "Preview" : null;
     }
     if (isLive && isVid) {
       if (item.preview) {
@@ -661,6 +688,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
       } catch (err: any) {
         console.error("Failed to load media:", err);
+        if (viewOriginalImage) {
+          setOriginalLoadFailed(true);
+          setViewOriginalImage(false);
+        }
         if (active) {
           setIsLoading(false);
           setLoadProgress(
@@ -694,6 +725,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   useEffect(() => {
     setForcePlayOriginal(false);
     setViewOriginalImage(false);
+    setOriginalLoadFailed(false);
     setExifData(null);
     setIsDownloading(false);
     setDownloadProgress(null);
@@ -902,11 +934,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       !viewOriginalImage &&
       isImg &&
       !isRawImage &&
+      !originalLoadFailed &&
       item.size <= 30 * 1024 * 1024
     ) {
       setViewOriginalImage(true);
     }
-  }, [zoom, viewOriginalImage, isImg, isRawImage, item.size]);
+  }, [zoom, viewOriginalImage, isImg, isRawImage, originalLoadFailed, item.size]);
 
   useEffect(() => {
     return () => {
@@ -1642,14 +1675,16 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               />
               {item.preview?.isSampled
                 ? "Sampled"
-                : item.preview
-                  ? "Preview"
-                  : "Original"}
+                : isRawImage
+                  ? "RAW"
+                  : item.preview
+                    ? "Preview"
+                    : "Original"}
             </span>
           )}
 
-          {/* Segmented Image Preview / Original Switcher */}
-          {isImg && (
+          {/* Segmented Image Preview / Original Switcher (only for renderable web images with distinct previews) */}
+          {shouldShowResolutionSwitcher && (
             <div
               className="inline-flex items-center rounded-lg bg-white/10 p-0.5 border border-white/10 shrink-0 select-none text-xs mr-1"
               role="group"
@@ -2005,18 +2040,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           </div>
         )}
 
-        {/* Info banner for RAW camera images in original view mode */}
-        {isRawImage && viewOriginalImage && (
-          <div className="absolute top-4 z-20 px-3.5 py-1.5 rounded-lg bg-neutral-900/90 border border-white/10 backdrop-blur-md text-xs text-white/90 shadow-lg flex items-center gap-2 max-w-lg text-center pointer-events-none">
-            <Icon name="info" size={16} className="text-amber-400 shrink-0" />
-            <span>
-              Camera RAW file ({formatBytes(item.size)}). Browsers cannot render
-              RAW sensor data directly. Use <strong>Download original</strong>{" "}
-              to view uncompressed RAW file.
-            </span>
-          </div>
-        )}
-
         {/* Content */}
         {isLoading ? (
           <div className="flex flex-col items-center gap-4 text-white/80">
@@ -2107,6 +2130,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 alt={item.name}
                 draggable={false}
                 onLoad={() => setIsImgLoaded(true)}
+                onError={() => {
+                  if (viewOriginalImage) {
+                    setOriginalLoadFailed(true);
+                    setViewOriginalImage(false);
+                  }
+                }}
                 style={{
                   transform: `translate(${pan.x}px, ${pan.y + dismissDragY}px) scale(${zoom * (dismissDragY > 0 ? Math.max(0.82, 1 - dismissDragY / 1200) : 1)})`,
                   transformOrigin: "center center",
