@@ -154,7 +154,7 @@ export const DriveFilterChips: React.FC<DriveFilterChipsProps> = ({
     (ratingFilter && ratingFilter !== "all");
 
   return (
-    <div className="flex items-center gap-2 px-4 py-2 select-none shrink-0 border-b border-divider/20 overflow-x-auto">
+    <div className="flex items-center gap-2 px-4 pb-2.5 pt-0.5 select-none shrink-0 border-b border-divider/15 overflow-x-auto">
       {/* Type Chip */}
       <div>
         <Chip

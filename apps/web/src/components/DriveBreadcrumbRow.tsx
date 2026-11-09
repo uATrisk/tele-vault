@@ -99,7 +99,7 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
   ];
 
   return (
-    <div className="flex items-center justify-between h-12 px-4 select-none shrink-0 border-b border-divider/30">
+    <div className="flex items-center justify-between h-12 px-4 select-none shrink-0">
       {/* Breadcrumb Trail */}
       <div className="flex items-center gap-1 overflow-hidden">
         {isFiltering ? (

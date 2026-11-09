@@ -107,19 +107,18 @@ export const DriveFolderCard: React.FC<DriveFolderCardProps> = ({
       ];
 
   const handleClick = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button, [role="menuitem"]')) {
+    if (
+      (e.target as HTMLElement).closest(
+        'button, input, [role="checkbox"], [role="menuitem"]',
+      )
+    ) {
       return;
     }
-    const isTouch =
-      typeof window !== "undefined" &&
-      ("ontouchstart" in window ||
-        navigator.maxTouchPoints > 0 ||
-        window.innerWidth < 768);
-    if (isTouch && !isSelected && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-      onOpen();
-    } else {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
       onSelect(e);
+      return;
     }
+    onOpen();
   };
 
   return (

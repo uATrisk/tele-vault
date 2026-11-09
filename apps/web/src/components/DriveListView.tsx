@@ -225,21 +225,22 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
                 role="row"
                 tabIndex={0}
                 onClick={(e) => {
-                  const isTouch =
-                    typeof window !== "undefined" &&
-                    ("ontouchstart" in window ||
-                      navigator.maxTouchPoints > 0 ||
-                      window.innerWidth < 768);
                   if (
-                    isTouch &&
-                    selectedIds.size === 0 &&
-                    !e.shiftKey &&
-                    !e.metaKey &&
-                    !e.ctrlKey
+                    (e.target as HTMLElement).closest(
+                      'button, input, [role="checkbox"], [role="menuitem"]',
+                    )
                   ) {
-                    onOpenItem(item);
-                  } else {
+                    return;
+                  }
+                  if (
+                    selectedIds.size > 0 ||
+                    e.shiftKey ||
+                    e.metaKey ||
+                    e.ctrlKey
+                  ) {
                     onToggleSelect(item.id, e);
+                  } else {
+                    onOpenItem(item);
                   }
                 }}
                 onDoubleClick={() => onOpenItem(item)}

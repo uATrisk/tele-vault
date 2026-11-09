@@ -180,7 +180,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
       </div>
 
       {/* Storage Information (Part B) */}
-      <div className="block md:hidden lg:block pt-3 border-t border-divider/30 px-1 mt-auto">
+      <div className="block md:hidden lg:block pt-3 px-1 mt-auto">
         <button
           type="button"
           onClick={onOpenStorageDetails}

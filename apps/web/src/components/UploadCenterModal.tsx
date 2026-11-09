@@ -443,7 +443,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Panel Header */}
-        <div className="px-5 py-3.5 border-b border-divider/20 flex items-center justify-between shrink-0 gap-3">
+        <div className="px-5 pt-4 pb-2 flex items-center justify-between shrink-0 gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center shrink-0">
               <Icon name="upload" size={18} />
@@ -560,7 +560,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
         {/* Section Tabs (Shown only when counts apply) */}
         {queue.length > 0 && (
-          <div className="px-4 pt-3 pb-1 border-b border-divider/20 flex items-center gap-1.5 overflow-x-auto shrink-0 scrollbar-none">
+          <div className="px-4 pb-2 flex items-center gap-1.5 overflow-x-auto shrink-0 scrollbar-none">
             <button
               type="button"
               onClick={() => setActiveTab("all")}
@@ -663,7 +663,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
 
         {/* Search & Bulk Actions Toolbar */}
         {queue.length > 0 && (
-          <div className="px-4 py-2 border-b border-divider/20 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+          <div className="px-4 py-2 border-b border-divider/15 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
             {/* Search Filter */}
             {queue.length > 4 ? (
               <div className="relative flex-1 min-w-[140px] max-w-xs">
@@ -795,7 +795,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         )}
 
         {/* Content List / Empty State */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+        <div className="flex-1 overflow-y-auto p-3 space-y-1">
           {queue.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 px-6 text-center border-2 border-dashed border-divider/30 rounded-2xl bg-surface-secondary/20 space-y-3">
               <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center text-accent">
@@ -846,10 +846,10 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
               return (
                 <div
                   key={item.id}
-                  className={`p-3 rounded-2xl border transition-all text-xs ${
+                  className={`px-3.5 py-2.5 rounded-xl transition-colors text-xs ${
                     isFailed
-                      ? "bg-red-50/50 dark:bg-red-950/20 border-red-300 dark:border-red-900/60"
-                      : "bg-surface-secondary/30 border-divider/20 hover:border-divider/40"
+                      ? "bg-red-500/10 text-red-700 dark:text-red-300"
+                      : "hover:bg-hover active:bg-hover/80"
                   }`}
                 >
                   <div className="flex items-center gap-3">
