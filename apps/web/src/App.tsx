@@ -2255,6 +2255,7 @@ export const App: React.FC = () => {
           <DrivePreview
             item={items.find((i) => i.id === previewItem.id) || previewItem}
             allItems={activePreviewList}
+            allLibraryItems={items}
             masterKey={masterKey}
             onClose={() => setPreviewItem(null)}
             onSelectItem={(target) => setPreviewItem(target)}

@@ -50,6 +50,7 @@ import { useDrag, usePinch } from "@use-gesture/react";
 interface DrivePreviewProps {
   item: ItemManifest;
   allItems: ItemManifest[];
+  allLibraryItems?: ItemManifest[];
   masterKey: CryptoKey;
   onClose: () => void;
   onNext: () => void;
@@ -128,6 +129,7 @@ async function fetchAndDecryptChunksParallel(
 export const DrivePreview: React.FC<DrivePreviewProps> = ({
   item,
   allItems,
+  allLibraryItems,
   masterKey,
   onClose,
   onNext,
@@ -143,6 +145,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   onSelectItem,
 }) => {
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [posterUrl, setPosterUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState<string>(
     "Decrypting media...",
@@ -227,14 +230,68 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [dismissDragY, setDismissDragY] = useState(0);
   const [isDismissDragging, setIsDismissDragging] = useState(false);
 
+  const libraryItems = allLibraryItems || allItems;
   const companionItem = useMemo(
-    () => getCompanionItem(item, allItems),
-    [item, allItems],
+    () => getCompanionItem(item, libraryItems),
+    [item, libraryItems],
   );
-  const isLive = Boolean(companionItem || isLivePhotoItem(item, allItems));
+  const isLive = Boolean(companionItem || isLivePhotoItem(item, libraryItems));
+  const isLiveVid = isLive && isVid;
   const [isPlayingLiveMotion, setIsPlayingLiveMotion] = useState(false);
   const [liveMotionUrl, setLiveMotionUrl] = useState<string | null>(null);
   const [isLoadingLiveMotion, setIsLoadingLiveMotion] = useState(false);
+
+  // Instant visual poster for Live Photos & videos
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+
+    if (!isVid && !isLive) return;
+
+    const targetId = companionItem?.id || item.id;
+
+    // 1. Check in-memory thumbnail cache synchronously
+    const memCached = thumbnailQueue.getCachedUrl(targetId);
+    if (memCached) {
+      setPosterUrl(memCached);
+      return;
+    }
+
+    // 2. Check IndexedDB cached thumbnail
+    (async () => {
+      try {
+        const cached = await idb.getCachedThumb(targetId);
+        if (cached && active) {
+          const u8 = new Uint8Array(cached as any);
+          const isJpeg = u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
+          const blob = new Blob([cached as BlobPart], {
+            type: isJpeg ? "image/jpeg" : "image/webp",
+          });
+          createdUrl = URL.createObjectURL(blob);
+          setPosterUrl(createdUrl);
+          return;
+        }
+
+        // 3. Fallback: Request via thumbnailQueue / API
+        if (active && masterKey) {
+          const thumbKey = await deriveSubkey(masterKey, "thumb");
+          if (!active) return;
+          thumbnailQueue.request(targetId, thumbKey, (url) => {
+            if (active && url) {
+              setPosterUrl(url);
+            }
+          });
+        }
+      } catch {}
+    })();
+
+    return () => {
+      active = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [item.id, isVid, isLive, companionItem?.id, masterKey]);
 
   const [isSlideshow, setIsSlideshow] = useState(false);
   const [slideshowSpeed, setSlideshowSpeed] = useState<number>(3.5);
@@ -602,7 +659,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       // Tab Crash Prevention (Google Drive Pattern):
       // Only play preview if available, or if the user explicitly clicked "Play original",
       // or if this is a small video (<= 10 MB, e.g. iPhone Live Photos/short clips) which safely plays original.
-      if (isVid && !isPreviewAvailable && !forcePlayOriginal && !isSmallVideo) {
+      if (
+        isVid &&
+        !isPreviewAvailable &&
+        !forcePlayOriginal &&
+        !isSmallVideo &&
+        !isLiveVid
+      ) {
         setIsLoading(false);
         setMediaUrl(null);
         return;
@@ -650,16 +713,44 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           ? "Decrypting preview part"
           : "Decrypting part";
 
-        const fullBuffer = await fetchAndDecryptChunksParallel(
-          chunksToLoad,
-          fileKey,
-          fileIdBytes,
-          () => active,
-          (completed, total) => {
-            setLoadProgress(`${labelPrefix} ${completed}/${total}...`);
-          },
-          3,
-        );
+        let fullBuffer: Uint8Array | null = null;
+        if (isLiveVid) {
+          // Fast parallel chunk download for Live Photo motion clip (typically 1-3 chunks)
+          const decryptedChunks = await Promise.all(
+            chunksToLoad.map(async (c, idx) => {
+              const cipherBytes = await api.downloadChunk(c.fileId);
+              return await decryptChunk(
+                fileKey,
+                fileIdBytes,
+                idx,
+                totalChunks,
+                cipherBytes,
+              );
+            }),
+          );
+          if (!active) return;
+          const totalBytes = decryptedChunks.reduce(
+            (acc, c) => acc + c.byteLength,
+            0,
+          );
+          fullBuffer = new Uint8Array(totalBytes);
+          let offset = 0;
+          for (const chunk of decryptedChunks) {
+            fullBuffer.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+        } else {
+          fullBuffer = await fetchAndDecryptChunksParallel(
+            chunksToLoad,
+            fileKey,
+            fileIdBytes,
+            () => active,
+            (completed, total) => {
+              setLoadProgress(`${labelPrefix} ${completed}/${total}...`);
+            },
+            3,
+          );
+        }
 
         if (!active || !fullBuffer) return;
 
@@ -734,6 +825,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     setIsPlayingLiveMotion(false);
     setLiveMotionUrl(null);
     setIsLoadingLiveMotion(false);
+    setPosterUrl(null);
   }, [item.id]);
 
   const playLiveMotion = useCallback(async () => {
@@ -1991,37 +2083,99 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
         {/* Content */}
         {isLoading ? (
-          <div className="flex flex-col items-center gap-4 text-white/80">
-            <div className="relative w-12 h-12 flex items-center justify-center">
-              <svg
-                className="w-12 h-12 -rotate-90 animate-spin"
-                viewBox="0 0 48 48"
-              >
-                <circle
-                  cx="24"
-                  cy="24"
-                  r="20"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.15)"
-                  strokeWidth="4"
+          posterUrl ? (
+            <div
+              ref={imageContainerRef}
+              className="relative flex items-center justify-center w-full h-full overflow-hidden select-none"
+            >
+              <img
+                src={posterUrl}
+                alt={item.name}
+                className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl pointer-events-none select-none opacity-90 transition-opacity"
+              />
+              <div className="absolute bottom-6 left-6 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md transition-all duration-200 shadow-lg select-none border bg-black/60 text-white border-white/20">
+                <Icon
+                  name="live_photo"
+                  size={14}
+                  className="animate-spin text-amber-400"
                 />
-                <circle
-                  cx="24"
-                  cy="24"
-                  r="20"
-                  fill="none"
-                  stroke="var(--accent)"
-                  strokeWidth="4"
-                  strokeDasharray="125.6"
-                  strokeDashoffset="40"
-                  strokeLinecap="round"
-                />
-              </svg>
+                <span className="text-xs font-semibold tracking-wider">LIVE</span>
+                <span className="text-[11px] text-white/70 ml-1">Loading motion…</span>
+              </div>
             </div>
-            <p className="text-xs font-mono tracking-tight">{loadProgress}</p>
-          </div>
+          ) : (
+            <div className="flex flex-col items-center gap-4 text-white/80">
+              <div className="relative w-12 h-12 flex items-center justify-center">
+                <svg
+                  className="w-12 h-12 -rotate-90 animate-spin"
+                  viewBox="0 0 48 48"
+                >
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="20"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.15)"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="24"
+                    cy="24"
+                    r="20"
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="4"
+                    strokeDasharray="125.6"
+                    strokeDashoffset="40"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+              <p className="text-xs font-mono tracking-tight">{loadProgress}</p>
+            </div>
+          )
         ) : meta.previewable && mediaUrl ? (
-          meta.category === "video" || item.preview?.kind === "video" ? (
+          isLiveVid ? (
+            <div
+              ref={imageContainerRef}
+              className="relative flex items-center justify-center w-full h-full overflow-hidden select-none"
+            >
+              {posterUrl && (
+                <img
+                  src={posterUrl}
+                  alt={item.name}
+                  className="max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl pointer-events-none select-none"
+                />
+              )}
+              <video
+                src={mediaUrl}
+                autoPlay
+                loop
+                playsInline
+                muted
+                style={{
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                  transformOrigin: "center center",
+                }}
+                className={`max-h-[82vh] max-w-[92vw] object-contain rounded-lg shadow-2xl z-20 cursor-pointer ${
+                  posterUrl ? "absolute" : ""
+                }`}
+                onClick={(e) => {
+                  const v = e.currentTarget;
+                  if (v.paused) v.play().catch(() => {});
+                  else v.pause();
+                }}
+              />
+              <div className="absolute bottom-6 left-6 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full backdrop-blur-md transition-all duration-200 shadow-lg select-none border bg-black/60 text-white border-white/20">
+                <Icon
+                  name="live_photo"
+                  size={14}
+                  className="text-amber-400"
+                />
+                <span className="text-xs font-semibold tracking-wider">LIVE</span>
+              </div>
+            </div>
+          ) : meta.category === "video" || item.preview?.kind === "video" ? (
             <VideoPlayer src={mediaUrl} autoPlay loop />
           ) : meta.category === "audio" ? (
             <AudioPlayer
