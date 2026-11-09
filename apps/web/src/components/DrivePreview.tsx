@@ -319,7 +319,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const previewBadgeText = useMemo(() => {
     if (isImg) {
       if (isRawImage) {
-        return "RAW";
+        return null;
       }
       if (viewOriginalImage) {
         return `Original (${formatBytes(item.size)})`;
@@ -1637,21 +1637,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 {item.name}
               </span>
             )}
-            {isRawImage ? (
-              <span
-                data-testid="preview-label"
-                className="text-[10px] font-mono tracking-wider font-semibold text-white/60 bg-white/10 px-2 py-0.5 rounded-full border border-white/10 shrink-0 uppercase select-none"
-              >
-                RAW
-              </span>
-            ) : previewBadgeText ? (
+            {previewBadgeText && (
               <span
                 data-testid="preview-label"
                 className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/10 text-white/80 border border-white/10 shrink-0 select-none"
               >
                 {previewBadgeText}
               </span>
-            ) : null}
+            )}
           </div>
         </div>
 
