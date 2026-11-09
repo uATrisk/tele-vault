@@ -184,7 +184,7 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
         <button
           type="button"
           onClick={onOpenStorageDetails}
-          className="w-full text-left p-2 rounded-xl hover:bg-hover active:bg-hover/80 transition-all cursor-pointer group"
+          className="w-full text-left px-3 py-2 rounded-full hover:bg-hover active:bg-hover/80 transition-all cursor-pointer group"
           title="Click for storage details"
         >
           <div className="flex items-center justify-between text-xs font-medium text-text-secondary group-hover:text-text-primary transition-colors mb-1.5">

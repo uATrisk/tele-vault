@@ -2032,8 +2032,8 @@ export const App: React.FC = () => {
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
-        {/* Main Panel with 16px right/bottom margin (plus mobile bottom padding for nav bar) */}
-        <main className="flex-1 flex flex-col min-w-0 mr-0 sm:mr-4 mb-0 sm:mb-4 pb-20 md:pb-0 overflow-hidden">
+        {/* Main Panel (Google Drive style: flush with viewport right/bottom, rounded-tl-2xl) */}
+        <main className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 overflow-hidden">
           <InterruptedBanner
             onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
             onOpenFolderPicker={() => folderInputRef.current?.click()}
@@ -2126,7 +2126,7 @@ export const App: React.FC = () => {
 
         {/* Details Panel (360px on right on desktop, modal drawer on mobile) */}
         {isDetailsOpen && (
-          <div className="fixed inset-0 z-50 md:relative md:inset-auto md:z-auto bg-black/40 md:bg-transparent backdrop-blur-sm md:backdrop-blur-none flex justify-end md:mr-4 md:mb-4">
+          <div className="fixed inset-0 z-50 md:relative md:inset-auto md:z-auto bg-black/40 md:bg-transparent backdrop-blur-sm md:backdrop-blur-none flex justify-end">
             <DriveDetailsPanel
               isOpen={isDetailsOpen}
               onClose={() => setIsDetailsOpen(false)}

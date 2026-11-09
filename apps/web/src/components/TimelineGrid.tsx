@@ -713,7 +713,7 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
 
   if (items.length === 0 && activeMediaUploads.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-surface rounded-panel border border-divider/40">
+      <div className="flex-1 flex items-center justify-center bg-surface rounded-tl-2xl border-t border-l border-divider/40">
         <DriveEmptyState type="drive" />
       </div>
     );
@@ -724,7 +724,7 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
       <div
         ref={parentRef}
         onPointerDown={handleGridPointerDown}
-        className="flex-1 h-full bg-surface rounded-panel overflow-y-auto p-4 sm:p-6 border border-divider/40 select-none shadow-sm relative"
+        className="flex-1 h-full bg-surface rounded-tl-2xl overflow-y-auto p-4 sm:p-6 border-t border-l border-divider/40 select-none shadow-xs relative"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
