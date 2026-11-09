@@ -53,18 +53,21 @@ export const InterruptedBanner: React.FC<InterruptedBannerProps> = ({
   return (
     <div
       role="alert"
-      className="bg-amber-500/10 dark:bg-amber-400/10 border-b border-amber-500/30 px-4 py-2.5 flex items-center justify-between gap-3 text-sm animate-in fade-in slide-in-from-top-1 duration-200 z-20"
+      className="mx-0 mb-3 bg-surface dark:bg-[#1E1F20] border border-divider/60 rounded-2xl px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 text-sm shadow-xs shrink-0 animate-in fade-in slide-in-from-top-1 duration-200 z-20"
     >
-      <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-200 min-w-0">
-        <Icon
-          name="warning"
-          size={18}
-          className="text-amber-600 dark:text-amber-400 shrink-0"
-        />
-        <span className="font-medium truncate">
-          {interruptedCount} upload{interruptedCount === 1 ? "" : "s"} were
-          interrupted. Resume?
-        </span>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-8 h-8 rounded-full bg-accent/10 text-accent flex items-center justify-center shrink-0">
+          <Icon name="upload" size={16} />
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0">
+          <span className="font-medium text-text-primary text-xs sm:text-sm truncate">
+            {interruptedCount} upload{interruptedCount === 1 ? "" : "s"} were
+            interrupted
+          </span>
+          <span className="text-text-secondary text-xs hidden md:inline">
+            • Resume where you left off
+          </span>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
@@ -72,20 +75,22 @@ export const InterruptedBanner: React.FC<InterruptedBannerProps> = ({
           type="button"
           onClick={handleResumeClick}
           disabled={isResuming}
-          className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white font-medium text-xs shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="px-3.5 py-1.5 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white font-medium text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
         >
           {isResuming ? (
             <Icon name="refresh" size={13} className="animate-spin" />
           ) : (
             <Icon name="upload" size={13} />
           )}
-          {hasStoredHandles ? "Resume (1-click)" : "Select Folder to Resume"}
+          <span>
+            {hasStoredHandles ? "Resume (1-click)" : "Select Folder to Resume"}
+          </span>
         </button>
 
         <button
           type="button"
           onClick={onOpenUploadCenter}
-          className="px-2.5 py-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.1] text-text-primary text-xs font-medium transition-colors cursor-pointer"
+          className="px-3 py-1.5 rounded-full border border-divider/60 text-text-secondary hover:text-text-primary hover:bg-hover text-xs font-medium transition-colors cursor-pointer"
         >
           Upload Center
         </button>
@@ -93,7 +98,7 @@ export const InterruptedBanner: React.FC<InterruptedBannerProps> = ({
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="p-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-black/[0.05] cursor-pointer"
+          className="p-1.5 rounded-full text-text-secondary hover:text-text-primary hover:bg-hover transition-colors cursor-pointer"
           aria-label="Dismiss banner"
         >
           <Icon name="close" size={16} />
