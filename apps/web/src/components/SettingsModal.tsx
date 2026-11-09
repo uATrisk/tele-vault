@@ -1070,14 +1070,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               Settings
             </h2>
-            <span
-              data-testid="app-version-badge"
-              className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-card border border-divider/40 text-text-secondary font-medium select-all"
-            >
-              {typeof __APP_VERSION__ !== "undefined"
-                ? __APP_VERSION__
-                : "v1.0.0"}
-            </span>
           </div>
           <IconButton size="sm" aria-label="Close settings" onClick={onClose}>
             <Icon name="close" size={18} />
@@ -1253,10 +1245,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="flex flex-wrap gap-2 text-[11px] text-text-secondary">
                   <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
-                    Version{" "}
-                    {typeof __APP_VERSION__ !== "undefined"
-                      ? __APP_VERSION__
-                      : "1.0.0"}
+                    Version 1.0
                   </span>
                   <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
                     AES-256-GCM Zero-Knowledge

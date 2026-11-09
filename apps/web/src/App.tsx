@@ -2016,8 +2016,7 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2">
             <Icon name="info" size={16} />
             <span>
-              New version available ({newVersionAvailable}), please reload to
-              update.
+              A new update is available. Please reload to apply updates.
             </span>
           </div>
           <button
