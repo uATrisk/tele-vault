@@ -67,6 +67,54 @@ export function areLivePhotoCompanions(nameA: string, nameB: string): boolean {
   return normA === normB;
 }
 
+export type CompanionIndex = Map<string, ItemManifest>;
+
+export function buildCompanionIndex(items: ItemManifest[]): CompanionIndex {
+  const index = new Map<string, ItemManifest>();
+  for (const it of items) {
+    if (!it.trashed && !isVideoItem(it)) {
+      const base = getLivePhotoBase(it.name);
+      index.set(base, it);
+      const norm = base.replace(/^img_e(\d+)$/, "img_$1");
+      if (!index.has(norm)) {
+        index.set(norm, it);
+      }
+    }
+  }
+  return index;
+}
+
+export function findCompanionFromIndex(
+  item: ItemManifest,
+  index: CompanionIndex,
+): ItemManifest | undefined {
+  if (!isVideoItem(item)) return undefined;
+  const base = getLivePhotoBase(item.name);
+  const direct = index.get(base);
+  if (direct) return direct;
+  const norm = base.replace(/^img_e(\d+)$/, "img_$1");
+  return index.get(norm);
+}
+
+export function isLivePhotoFast(
+  item: ItemManifest,
+  index?: CompanionIndex,
+): boolean {
+  if (item.trashed) return false;
+  if (index && findCompanionFromIndex(item, index)) return true;
+  const isMov = /\.mov$/i.test(item.name) || item.mime === "video/quicktime";
+  if (isMov) {
+    if (item.durationMs && item.durationMs > 0 && item.durationMs <= 4500) {
+      return true;
+    }
+    const base = getLivePhotoBase(item.name);
+    if (/^img_(?:e)?\d+$/i.test(base) && item.size <= 15 * 1024 * 1024) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getCompanionItem(
   item: ItemManifest,
   allItems?: ItemManifest[],

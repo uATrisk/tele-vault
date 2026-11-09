@@ -165,7 +165,11 @@ class ThumbnailQueue {
     this.batchKeys.set(id, thumbKey);
 
     if (!this.batchTimer) {
-      this.batchTimer = setTimeout(() => this.flushBatch(), 16);
+      const isUploading =
+        typeof window !== "undefined" &&
+        Boolean((window as any).uploadManager?.hasActiveUploads?.());
+      const delay = isUploading ? 80 : 16;
+      this.batchTimer = setTimeout(() => this.flushBatch(), delay);
     }
   }
 
@@ -173,13 +177,19 @@ class ThumbnailQueue {
     this.batchTimer = null;
     if (this.pendingBatchIds.size === 0) return;
 
-    const idsToFetch = Array.from(this.pendingBatchIds).slice(0, 50);
+    const isUploading =
+      typeof window !== "undefined" &&
+      Boolean((window as any).uploadManager?.hasActiveUploads?.());
+    const batchLimit = isUploading ? 12 : 50;
+
+    const idsToFetch = Array.from(this.pendingBatchIds).slice(0, batchLimit);
     for (const id of idsToFetch) {
       this.pendingBatchIds.delete(id);
     }
 
     if (this.pendingBatchIds.size > 0) {
-      this.batchTimer = setTimeout(() => this.flushBatch(), 16);
+      const delay = isUploading ? 100 : 16;
+      this.batchTimer = setTimeout(() => this.flushBatch(), delay);
     }
 
     try {

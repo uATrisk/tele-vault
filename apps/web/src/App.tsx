@@ -290,32 +290,34 @@ export const App: React.FC = () => {
   // 2. Hash Routing synchronization
   const parseHash = useCallback(() => {
     const hash = window.location.hash || "#/drive";
-    if (hash === "#/photos") {
-      setCurrentRoute("photos");
-      setCurrentFolderId(null);
-    } else if (hash === "#/videos") {
-      setCurrentRoute("videos");
-      setCurrentFolderId(null);
-    } else if (hash === "#/recent") {
-      setCurrentRoute("recent");
-      setCurrentFolderId(null);
-    } else if (hash === "#/starred") {
-      setCurrentRoute("starred");
-      setCurrentFolderId(null);
-    } else if (hash === "#/trash") {
-      setCurrentRoute("trash");
-      setCurrentFolderId(null);
-    } else if (hash.startsWith("#/drive/")) {
-      setCurrentRoute("drive");
-      setCurrentFolderId(hash.replace("#/drive/", ""));
-    } else if (hash.startsWith("#/search?q=")) {
-      const q = decodeURIComponent(hash.replace("#/search?q=", ""));
-      setSearchQuery(q);
-      setCurrentRoute("drive");
-    } else {
-      setCurrentRoute("drive");
-      setCurrentFolderId(null);
-    }
+    React.startTransition(() => {
+      if (hash === "#/photos") {
+        setCurrentRoute("photos");
+        setCurrentFolderId(null);
+      } else if (hash === "#/videos") {
+        setCurrentRoute("videos");
+        setCurrentFolderId(null);
+      } else if (hash === "#/recent") {
+        setCurrentRoute("recent");
+        setCurrentFolderId(null);
+      } else if (hash === "#/starred") {
+        setCurrentRoute("starred");
+        setCurrentFolderId(null);
+      } else if (hash === "#/trash") {
+        setCurrentRoute("trash");
+        setCurrentFolderId(null);
+      } else if (hash.startsWith("#/drive/")) {
+        setCurrentRoute("drive");
+        setCurrentFolderId(hash.replace("#/drive/", ""));
+      } else if (hash.startsWith("#/search?q=")) {
+        const q = decodeURIComponent(hash.replace("#/search?q=", ""));
+        setSearchQuery(q);
+        setCurrentRoute("drive");
+      } else {
+        setCurrentRoute("drive");
+        setCurrentFolderId(null);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -326,10 +328,18 @@ export const App: React.FC = () => {
 
   const updateRoute = (route: NavRoute, folderId: string | null = null) => {
     setSelectedIds(new Set());
-    if (route === "drive") {
-      window.location.hash = folderId ? `#/drive/${folderId}` : "#/drive";
-    } else {
-      window.location.hash = `#/${route}`;
+    React.startTransition(() => {
+      setCurrentRoute(route);
+      setCurrentFolderId(folderId);
+    });
+    const nextHash =
+      route === "drive"
+        ? folderId
+          ? `#/drive/${folderId}`
+          : "#/drive"
+        : `#/${route}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
     }
   };
 

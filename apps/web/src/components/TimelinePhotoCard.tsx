@@ -12,6 +12,8 @@ import {
 
 export interface TimelinePhotoCardProps {
   item: ItemManifest;
+  companionItem?: ItemManifest;
+  isLive?: boolean;
   allLibraryItems?: ItemManifest[];
   thumbKey: CryptoKey | null;
   isSelected: boolean;
@@ -30,6 +32,8 @@ export interface TimelinePhotoCardProps {
 export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
   ({
     item,
+    companionItem: companionProp,
+    isLive: isLiveProp,
     allLibraryItems,
     thumbKey,
     isSelected,
@@ -45,12 +49,15 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
     onMouseLeaveLive,
   }) => {
     const isVideo = isVideoItem(item);
-    const companionItem = useMemo(
-      () => getCompanionItem(item, allLibraryItems || []),
-      [item, allLibraryItems],
-    );
+    const companionItem = useMemo(() => {
+      if (companionProp !== undefined) return companionProp;
+      return allLibraryItems ? getCompanionItem(item, allLibraryItems) : undefined;
+    }, [companionProp, item, allLibraryItems]);
+
     const isLive = Boolean(
-      companionItem || isLivePhotoItem(item, allLibraryItems),
+      isLiveProp !== undefined
+        ? isLiveProp
+        : companionItem || (allLibraryItems && isLivePhotoItem(item, allLibraryItems)),
     );
 
     // 1. Instant ThumbHash blur placeholder

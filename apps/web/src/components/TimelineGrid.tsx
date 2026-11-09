@@ -24,6 +24,9 @@ import {
   isVideoItem,
   needsThumbnailRepair,
   getCompanionItem,
+  buildCompanionIndex,
+  findCompanionFromIndex,
+  isLivePhotoFast,
 } from "../utils/repairThumbnails";
 
 export type PhotosDensity = "compact" | "comfortable" | "large";
@@ -277,6 +280,19 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
       });
     },
     [],
+  );
+
+  const companionIndex = useMemo(
+    () => buildCompanionIndex(allLibraryItems || items),
+    [allLibraryItems, items],
+  );
+
+  const handleItemClick = useCallback(
+    (it: ItemManifest) => {
+      if (justMarqueeSelectedRef.current) return;
+      onItemClick(it);
+    },
+    [onItemClick],
   );
 
   // Monitor parent width for dynamic, pixel-perfect column calculation
@@ -825,16 +841,24 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
     };
   }, [onSetSelection]);
 
+  // Only render active uploading cards (cap at 3) to prevent choking DOM when hundreds of files are queued
   const activeMediaUploads = useMemo(() => {
+    return (uploadQueue || [])
+      .filter(
+        (u) =>
+          isMediaUpload(u) &&
+          (u.status === "uploading" ||
+            u.status === "hashing" ||
+            u.status === "committing" ||
+            u.status === "verifying"),
+      )
+      .slice(0, 3);
+  }, [uploadQueue]);
+
+  const queuedMediaCount = useMemo(() => {
     return (uploadQueue || []).filter(
-      (u) =>
-        isMediaUpload(u) &&
-        u.status !== "done" &&
-        u.status !== "verified" &&
-        u.status !== "skipped" &&
-        u.status !== "ignored" &&
-        u.status !== "cancelled",
-    );
+      (u) => isMediaUpload(u) && u.status === "queued",
+    ).length;
   }, [uploadQueue]);
 
   if (items.length === 0 && activeMediaUploads.length === 0) {
@@ -917,7 +941,7 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
         {activeMediaUploads.length > 0 && (
           <div className="mb-6 space-y-3">
             <h3 className="text-sm font-semibold text-text-primary px-1">
-              Uploading photos & videos ({activeMediaUploads.length})
+              Uploading photos & videos ({activeMediaUploads.length} active{queuedMediaCount > 0 ? `, ${queuedMediaCount} queued` : ""})
             </h3>
             <div
               style={{
@@ -994,28 +1018,32 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
                     }}
                     className="px-1"
                   >
-                    {rowData.items?.map((item) => (
-                      <TimelinePhotoCard
-                        key={item.id}
-                        item={item}
-                        allLibraryItems={allLibraryItems || items}
-                        thumbKey={thumbKey}
-                        isSelected={selectedIds.has(item.id)}
-                        isSelectionActive={selectedIds.size > 0}
-                        onItemClick={(it) => {
-                          if (justMarqueeSelectedRef.current) return;
-                          onItemClick(it);
-                        }}
-                        onContextMenu={handleCardContextMenu}
-                        onToggleSelect={handleCardToggleSelect}
-                        onToggleStarItem={onToggleStarItem}
-                        onRateItem={onRateItem}
-                        activeLiveHoverId={activeLiveHoverId}
-                        liveHoverUrl={liveHoverUrls[item.id]}
-                        onMouseEnterLive={handleLiveCardMouseEnter}
-                        onMouseLeaveLive={handleLiveCardMouseLeave}
-                      />
-                    ))}
+                    {rowData.items?.map((item) => {
+                      const companion = companionIndex
+                        ? findCompanionFromIndex(item, companionIndex)
+                        : undefined;
+                      const isLive = isLivePhotoFast(item, companionIndex);
+                      return (
+                        <TimelinePhotoCard
+                          key={item.id}
+                          item={item}
+                          companionItem={companion}
+                          isLive={isLive}
+                          thumbKey={thumbKey}
+                          isSelected={selectedIds.has(item.id)}
+                          isSelectionActive={selectedIds.size > 0}
+                          onItemClick={handleItemClick}
+                          onContextMenu={handleCardContextMenu}
+                          onToggleSelect={handleCardToggleSelect}
+                          onToggleStarItem={onToggleStarItem}
+                          onRateItem={onRateItem}
+                          activeLiveHoverId={activeLiveHoverId}
+                          liveHoverUrl={liveHoverUrls[item.id]}
+                          onMouseEnterLive={handleLiveCardMouseEnter}
+                          onMouseLeaveLive={handleLiveCardMouseLeave}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
               );

@@ -82,10 +82,10 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const isTrashed = !!(item.trashed || isTrashView);
 
   const companionItem = useMemo(() => {
-    return isVideo ? getCompanionItem(item, allItems) : null;
-  }, [item, isVideo, allItems]);
+    return isVideo ? videoThumbnailRepairManager.findCompanion(item.name) : null;
+  }, [item.name, isVideo]);
 
-  const isLive = Boolean(isLivePhotoItem(item, allItems) || companionItem);
+  const isLive = Boolean(companionItem || isLivePhotoItem(item));
 
   const blurPlaceholder = useMemo(() => {
     return hasVisualThumb
@@ -155,8 +155,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const liveMotionTarget = useMemo(() => {
     if (isVideo) return item;
     if (companionItem && isVideoItem(companionItem)) return companionItem;
-    return getCompanionItem(item, allItems);
-  }, [isVideo, item, companionItem, allItems]);
+    return videoThumbnailRepairManager.findCompanion(item.name);
+  }, [isVideo, item, companionItem]);
 
   const handleLiveMouseEnter = useCallback(() => {
     if (!masterKey || !isLive || !liveMotionTarget) return;

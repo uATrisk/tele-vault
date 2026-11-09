@@ -3,7 +3,6 @@ import { Icon, IconName } from "./ui/Icon";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import { formatBytes } from "../utils/folderTree";
 import { BrandLogo } from "./ui/BrandLogo";
-import { motion } from "motion/react";
 import {
   StorageBreakdown,
   calculateStorageBarFill,
@@ -135,17 +134,10 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                 }}
                 className={`relative flex items-center w-full h-10 px-4 rounded-full text-sm font-medium transition-colors duration-150 ${
                   isActive
-                    ? "text-[#001D35] dark:text-[#C2E7FF] font-semibold"
+                    ? "text-[#001D35] dark:text-[#C2E7FF] font-semibold bg-[#C2E7FF] dark:bg-[#004A77]"
                     : "text-text-secondary hover:text-text-primary hover:bg-[#1F1F1F]/[0.06] dark:hover:bg-[#E3E3E3]/[0.08]"
                 }`}
               >
-                {isActive && (
-                  <motion.div
-                    layoutId="activeNavPill"
-                    transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                    className="absolute inset-0 rounded-full bg-[#C2E7FF] dark:bg-[#004A77]"
-                  />
-                )}
                 <span className="relative z-10 flex items-center gap-4 w-full">
                   <Icon
                     name={item.icon}
@@ -299,14 +291,11 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
                   : "text-text-secondary hover:text-text-primary"
               }`}
             >
-              <div className="relative flex items-center justify-center w-12 h-7 rounded-full">
-                {isActive && (
-                  <motion.div
-                    layoutId="activeBottomNavPill"
-                    transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                    className="absolute inset-0 rounded-full bg-[#C2E7FF] dark:bg-[#004A77]"
-                  />
-                )}
+              <div
+                className={`relative flex items-center justify-center w-12 h-7 rounded-full transition-colors duration-150 ${
+                  isActive ? "bg-[#C2E7FF] dark:bg-[#004A77]" : ""
+                }`}
+              >
                 <Icon
                   name={item.icon}
                   size={20}

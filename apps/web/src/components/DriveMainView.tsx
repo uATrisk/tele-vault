@@ -564,16 +564,28 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     sortedFolders.length + sortedFiles.length > 0 || allTrashedItems.length > 0;
   const lastFocusedIdRef = useRef<string | null>(null);
   const totalItemsCount = folders.length + files.length;
-  const activeFolderUploads = (uploadQueue || []).filter(
-    (u) =>
-      currentRoute === "drive" &&
-      (u.parentId ?? null) === (currentFolder?.id ?? null) &&
-      u.status !== "done" &&
-      u.status !== "verified" &&
-      u.status !== "skipped" &&
-      u.status !== "ignored" &&
-      u.status !== "cancelled",
-  );
+  const activeFolderUploads = useMemo(() => {
+    return (uploadQueue || [])
+      .filter(
+        (u) =>
+          currentRoute === "drive" &&
+          (u.parentId ?? null) === (currentFolder?.id ?? null) &&
+          (u.status === "uploading" ||
+            u.status === "hashing" ||
+            u.status === "committing" ||
+            u.status === "verifying"),
+      )
+      .slice(0, 3);
+  }, [uploadQueue, currentRoute, currentFolder?.id]);
+
+  const queuedFolderUploadsCount = useMemo(() => {
+    return (uploadQueue || []).filter(
+      (u) =>
+        currentRoute === "drive" &&
+        (u.parentId ?? null) === (currentFolder?.id ?? null) &&
+        u.status === "queued",
+    ).length;
+  }, [uploadQueue, currentRoute, currentFolder?.id]);
   const hasContent = totalItemsCount > 0 || activeFolderUploads.length > 0;
   const selectedCount = selectedIds.size;
   const selectedItems = useMemo(
