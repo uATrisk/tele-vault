@@ -453,9 +453,6 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 <span className="text-sm font-semibold tracking-tight text-text-primary">
                   Upload Center
                 </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
-                  <Icon name="verified" size={11} /> Verified Safe
-                </span>
               </div>
               <div className="text-[11px] text-text-secondary truncate max-w-[320px]">
                 {summaryLine}
