@@ -1,7 +1,6 @@
 import React, { useState, useRef } from "react";
 import { ItemManifest } from "@televault/crypto";
 import { Icon } from "./ui/Icon";
-import { IconButton } from "./ui/IconButton";
 import { Tooltip } from "./ui/Tooltip";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import { NavRoute } from "./DriveSidebar";
@@ -16,8 +15,6 @@ interface DriveBreadcrumbRowProps {
   onNavigate: (folderId: string | null) => void;
   isGridView: boolean;
   onToggleViewMode: (grid: boolean) => void;
-  isDetailsOpen: boolean;
-  onToggleDetails: () => void;
   // Folder action handlers
   onNewFolder: () => void;
   onUploadFile: () => void;
@@ -41,8 +38,6 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
   onNavigate,
   isGridView,
   onToggleViewMode,
-  isDetailsOpen,
-  onToggleDetails,
   onNewFolder,
   onUploadFile,
   onUploadFolder,
@@ -259,18 +254,6 @@ export const DriveBreadcrumbRow: React.FC<DriveBreadcrumbRowProps> = ({
             </button>
           </Tooltip>
         </div>
-
-        {/* Details Toggle Button */}
-        <Tooltip text="View details">
-          <IconButton
-            size="md"
-            active={isDetailsOpen}
-            aria-label="Toggle details panel"
-            onClick={onToggleDetails}
-          >
-            <Icon name="info" size={20} />
-          </IconButton>
-        </Tooltip>
       </div>
     </div>
   );
