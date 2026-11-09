@@ -22,12 +22,19 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
 }) => {
   const [passphrase, setPassphrase] = useState("");
   const [showPassphrase, setShowPassphrase] = useState(false);
+  const [isCapsLockOn, setIsCapsLockOn] = useState(false);
   const [recoveryKey, setRecoveryKey] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failedAttempts, setFailedAttempts] = useState(0);
+
+  const checkCapsLock = (e: React.KeyboardEvent | React.FocusEvent) => {
+    if ("getModifierState" in e) {
+      setIsCapsLockOn(e.getModifierState("CapsLock"));
+    }
+  };
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,18 +118,30 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
         <form onSubmit={handleUnlock} className="space-y-4">
           {!useRecovery ? (
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
-                Master Passphrase
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-text-secondary">
+                  Master Passphrase
+                </label>
+                {isCapsLockOn && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400 animate-in fade-in duration-150">
+                    <Icon name="caps_lock" size={13} />
+                    Caps Lock is on
+                  </span>
+                )}
+              </div>
               <div className="relative">
                 <input
                   type={showPassphrase ? "text" : "password"}
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
+                  onKeyDown={checkCapsLock}
+                  onKeyUp={checkCapsLock}
+                  onFocus={checkCapsLock}
+                  onBlur={() => setIsCapsLockOn(false)}
                   placeholder="Enter your master passphrase"
                   autoFocus
                   required
-                  className="w-full h-11 bg-card/40 hover:bg-card/60 focus:bg-surface border border-divider/70 rounded-xl pl-4 pr-11 text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 text-xs transition-all"
+                  className="w-full h-11 bg-card/40 hover:bg-card/60 focus:bg-surface border border-divider/70 rounded-xl pl-4 pr-12 text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 text-sm transition-all"
                 />
                 <button
                   type="button"

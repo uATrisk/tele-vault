@@ -11,8 +11,15 @@ interface LoginScreenProps {
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [token, setToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [isCapsLockOn, setIsCapsLockOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const checkCapsLock = (e: React.KeyboardEvent | React.FocusEvent) => {
+    if ("getModifierState" in e) {
+      setIsCapsLockOn(e.getModifierState("CapsLock"));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,18 +82,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
-              Access Password
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-medium text-text-secondary">
+                Access Password
+              </label>
+              {isCapsLockOn && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400 animate-in fade-in duration-150">
+                  <Icon name="caps_lock" size={13} />
+                  Caps Lock is on
+                </span>
+              )}
+            </div>
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
+                onKeyDown={checkCapsLock}
+                onKeyUp={checkCapsLock}
+                onFocus={checkCapsLock}
+                onBlur={() => setIsCapsLockOn(false)}
                 placeholder="Enter your access password"
                 required
                 autoFocus
-                className="w-full h-11 bg-card/40 hover:bg-card/60 focus:bg-surface border border-divider/70 rounded-xl pl-4 pr-11 text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 text-xs transition-all"
+                className="w-full h-11 bg-card/40 hover:bg-card/60 focus:bg-surface border border-divider/70 rounded-xl pl-4 pr-12 text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 text-sm transition-all"
               />
               <button
                 type="button"

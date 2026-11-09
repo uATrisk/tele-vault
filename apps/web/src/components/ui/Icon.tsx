@@ -71,7 +71,8 @@ export type IconName =
   | "volume_up"
   | "volume_off"
   | "live_photo"
-  | "location_on";
+  | "location_on"
+  | "caps_lock";
 
 interface IconProps extends React.SVGProps<SVGSVGElement> {
   name: IconName;
@@ -589,6 +590,13 @@ export const Icon: React.FC<IconProps> = ({
         return (
           <path
             d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"
+            fill="currentColor"
+          />
+        );
+      case "caps_lock":
+        return (
+          <path
+            d="M12 8.41L16.59 13 18 11.59l-6-6-6 6L7.41 13 12 8.41zM6 18h12v-2H6v2z"
             fill="currentColor"
           />
         );

@@ -172,3 +172,21 @@ body {
     width: 100%;
   }
 }
+
+/* Suppress browser-native caps lock & reveal icons colliding with custom eye toggles */
+input::-webkit-caps-lock-indicator,
+input[type="password"]::-webkit-caps-lock-indicator {
+  display: none !important;
+  content: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  -webkit-appearance: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
+}
+
+input::-ms-reveal,
+input::-ms-clear {
+  display: none !important;
+}
