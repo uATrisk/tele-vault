@@ -289,6 +289,7 @@ export const DriveListView: React.FC<DriveListViewProps> = ({
               >
                 {/* Checkbox column */}
                 <td
+                  data-selection-checkbox="true"
                   className="px-3 py-2 text-center"
                   onClick={(e) => {
                     e.stopPropagation();

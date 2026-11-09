@@ -71,6 +71,7 @@ export const StarRatingButton: React.FC<StarRatingButtonProps> = ({
 
   return (
     <div
+      data-interactive-action="true"
       className={`relative inline-flex items-center rounded-full transition-all duration-150 select-none ${
         alwaysVisible
           ? isStarred

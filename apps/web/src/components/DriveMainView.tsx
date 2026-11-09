@@ -615,69 +615,175 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     width: number;
     height: number;
   } | null>(null);
-  const marqueeDragRef = useRef<{
+  const dragSelectionRef = useRef<{
     startX: number;
     startY: number;
     isDragging: boolean;
     initialSelected: Set<string>;
+    startItemId: string | null;
+    isTouch: boolean;
+    longPressTimer?: any;
+    draggedIds: Set<string>;
   } | null>(null);
   const justMarqueeSelectedRef = useRef(false);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Only primary button (left click) and not on interactive targets
+    // Only primary button (left click) or touch
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
+
+    // Ignore interactive targets (menus, dialogs, inputs, buttons, star ratings)
     if (
       target.closest(
-        '[data-testid="drive-file-card"], [data-testid="drive-folder-card"], [data-item-id], tr, button, [role="menu"], [role="dialog"], input, a, select, textarea',
+        '[role="menu"], [role="dialog"], input, a, select, textarea, [data-interactive-action="true"]',
       )
     ) {
       return;
     }
 
+    const card = target.closest<HTMLElement>("[data-item-id]");
+    const isCheckbox = Boolean(
+      target.closest('[data-selection-checkbox="true"]'),
+    );
+    const isStar = Boolean(target.closest('[aria-label*="star" i]'));
+    if (isStar) return;
+
+    if (
+      target.closest(
+        'button[aria-label*="more" i], button[aria-label*="options" i]',
+      )
+    ) {
+      return;
+    }
+
+    const itemId = card?.getAttribute("data-item-id") || null;
     const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const isSelectionActive = selectedIds.size > 0;
+    const isTouch = e.pointerType === "touch";
+
     const initialSelected = isAdditive
       ? new Set(selectedIds)
-      : new Set<string>();
+      : isSelectionActive
+        ? new Set(selectedIds)
+        : new Set<string>();
 
-    marqueeDragRef.current = {
+    const draggedIds = new Set<string>();
+
+    // If starting on a checkbox, toggle it immediately and begin slide-selection!
+    if (isCheckbox && itemId) {
+      if (initialSelected.has(itemId)) {
+        initialSelected.delete(itemId);
+      } else {
+        initialSelected.add(itemId);
+        draggedIds.add(itemId);
+      }
+      onSetSelection?.(new Set(initialSelected));
+    }
+
+    let longPressTimer: any;
+    if (isTouch && itemId && !isSelectionActive && !isCheckbox) {
+      longPressTimer = setTimeout(() => {
+        try {
+          navigator.vibrate?.(10);
+        } catch {}
+        const next = new Set<string>();
+        next.add(itemId);
+        draggedIds.add(itemId);
+        if (dragSelectionRef.current) {
+          dragSelectionRef.current.isDragging = true;
+          dragSelectionRef.current.initialSelected = next;
+        }
+        onSetSelection?.(next);
+      }, 350);
+    }
+
+    dragSelectionRef.current = {
       startX: e.clientX,
       startY: e.clientY,
-      isDragging: false,
+      isDragging: isCheckbox,
       initialSelected,
+      startItemId: itemId,
+      isTouch,
+      longPressTimer,
+      draggedIds,
     };
   };
 
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
-      if (!marqueeDragRef.current) return;
+      const state = dragSelectionRef.current;
+      if (!state) return;
 
-      const dx = e.clientX - marqueeDragRef.current.startX;
-      const dy = e.clientY - marqueeDragRef.current.startY;
+      const dx = e.clientX - state.startX;
+      const dy = e.clientY - state.startY;
+      const dist = Math.hypot(dx, dy);
 
-      if (!marqueeDragRef.current.isDragging) {
-        if (Math.hypot(dx, dy) > 5) {
-          marqueeDragRef.current.isDragging = true;
-        } else {
-          return;
+      if (dist > (state.isTouch ? 8 : 6)) {
+        if (state.longPressTimer) {
+          clearTimeout(state.longPressTimer);
+          state.longPressTimer = null;
         }
       }
 
-      const left = Math.min(marqueeDragRef.current.startX, e.clientX);
-      const top = Math.min(marqueeDragRef.current.startY, e.clientY);
+      if (!state.isDragging) {
+        if (state.isTouch && !state.startItemId) {
+          if (dist > 8) {
+            state.isDragging = true;
+          } else {
+            return;
+          }
+        } else if (
+          state.isTouch &&
+          state.startItemId &&
+          state.initialSelected.size === 0
+        ) {
+          return;
+        } else {
+          if (dist > 6) {
+            state.isDragging = true;
+            if (
+              state.startItemId &&
+              !state.initialSelected.has(state.startItemId)
+            ) {
+              state.initialSelected.add(state.startItemId);
+              state.draggedIds.add(state.startItemId);
+            }
+          } else {
+            return;
+          }
+        }
+      }
+
+      if (e.cancelable && state.isDragging) {
+        e.preventDefault();
+      }
+
+      const left = Math.min(state.startX, e.clientX);
+      const top = Math.min(state.startY, e.clientY);
       const width = Math.abs(dx);
       const height = Math.abs(dy);
 
-      setMarqueeRect({ left, top, width, height });
+      if (!state.isTouch || width > 15 || height > 15) {
+        setMarqueeRect({ left, top, width, height });
+      }
 
-      if (contentContainerRef.current) {
+      // 1. Sliding/Swiping hit test: element currently under cursor/finger
+      const underEl = document.elementFromPoint(e.clientX, e.clientY);
+      const underCard = underEl?.closest<HTMLElement>("[data-item-id]");
+      const underId = underCard?.getAttribute("data-item-id");
+      if (underId) {
+        state.draggedIds.add(underId);
+      }
+
+      // 2. Marquee box intersection hit test
+      const nextSelected = new Set<string>(state.initialSelected);
+      state.draggedIds.forEach((id) => nextSelected.add(id));
+
+      if (contentContainerRef.current && (width > 5 || height > 5)) {
         const elements =
           contentContainerRef.current.querySelectorAll<HTMLElement>(
             "[data-item-id]",
           );
-        const nextSelected = new Set<string>(
-          marqueeDragRef.current.initialSelected,
-        );
         for (const el of elements) {
           const id = el.getAttribute("data-item-id");
           if (!id) continue;
@@ -692,24 +798,49 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
             nextSelected.add(id);
           }
         }
-        if (onSetSelection) {
-          onSetSelection(nextSelected);
-        }
+      }
+
+      if (onSetSelection) {
+        onSetSelection(nextSelected);
       }
     };
 
     const handlePointerUp = () => {
-      if (marqueeDragRef.current?.isDragging) {
-        justMarqueeSelectedRef.current = true;
-        setTimeout(() => {
-          justMarqueeSelectedRef.current = false;
-        }, 80);
+      const state = dragSelectionRef.current;
+      if (state) {
+        if (state.longPressTimer) {
+          clearTimeout(state.longPressTimer);
+          state.longPressTimer = null;
+        }
+
+        if (state.isDragging) {
+          // Swallow any click event generated by the drag release
+          const captureClick = (e: MouseEvent) => {
+            e.stopPropagation();
+            e.preventDefault();
+          };
+          window.addEventListener("click", captureClick, {
+            capture: true,
+            once: true,
+          });
+          setTimeout(() => {
+            window.removeEventListener("click", captureClick, { capture: true });
+          }, 150);
+
+          justMarqueeSelectedRef.current = true;
+          setTimeout(() => {
+            justMarqueeSelectedRef.current = false;
+          }, 150);
+        }
       }
-      marqueeDragRef.current = null;
+
+      dragSelectionRef.current = null;
       setMarqueeRect(null);
     };
 
-    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointermove", handlePointerMove, {
+      passive: false,
+    });
     window.addEventListener("pointerup", handlePointerUp);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);

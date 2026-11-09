@@ -358,6 +358,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       >
         {/* Checkbox: absolute top-2 left-2 */}
         <div
+          data-selection-checkbox="true"
           className={`absolute top-2 left-2 z-10 transition-all duration-150 ${
             isSelected
               ? "opacity-100 scale-100"

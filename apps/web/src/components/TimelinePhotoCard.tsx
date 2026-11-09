@@ -15,6 +15,7 @@ export interface TimelinePhotoCardProps {
   allLibraryItems?: ItemManifest[];
   thumbKey: CryptoKey | null;
   isSelected: boolean;
+  isSelectionActive?: boolean;
   onItemClick: (item: ItemManifest) => void;
   onContextMenu: (e: React.MouseEvent, item: ItemManifest) => void;
   onToggleSelect: (id: string, e: React.MouseEvent) => void;
@@ -32,6 +33,7 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
     allLibraryItems,
     thumbKey,
     isSelected,
+    isSelectionActive,
     onItemClick,
     onContextMenu,
     onToggleSelect,
@@ -143,16 +145,17 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
         {/* Hidden text for screen readers & Playwright accessibility tests */}
         <span className="sr-only">{item.name}</span>
 
-        {/* Checkbox overlay on hover */}
+        {/* Checkbox overlay on hover / active selection */}
         <button
           type="button"
+          data-selection-checkbox="true"
           aria-label={`Select ${item.name}`}
           onClick={(e) => {
             e.stopPropagation();
             onToggleSelect(item.id, e);
           }}
           className={`absolute top-2 left-2 z-10 p-1 rounded-full transition-opacity ${
-            isSelected
+            isSelected || isSelectionActive
               ? "opacity-100 text-accent bg-surface shadow"
               : "opacity-0 group-hover:opacity-100 text-white bg-black/40 hover:bg-black/60"
           }`}
