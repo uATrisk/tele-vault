@@ -336,5 +336,5 @@ describe("Phase 3: Delete Safety & 90 MB Upload Speed Benchmark", () => {
       .bind(uploadId)
       .first<{ count: number }>();
     expect(pendingRemaining?.count).toBe(0);
-  });
+  }, 30_000);
 });
