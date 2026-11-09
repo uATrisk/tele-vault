@@ -129,9 +129,17 @@ export const api = {
     resetEpoch?: number;
     error?: string;
   }> {
-    const res = await fetch("/api/vault");
-    const data = await res.json().catch(() => ({ ok: false }));
-    return { ...data, status: res.status };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch("/api/vault", { signal: controller.signal });
+      const data = await res.json().catch(() => ({ ok: false }));
+      return { ...data, status: res.status };
+    } catch (err) {
+      return { ok: false, status: 0, error: String(err) };
+    } finally {
+      clearTimeout(timeout);
+    }
   },
 
   async initVault(

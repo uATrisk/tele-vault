@@ -103,6 +103,7 @@ type AppState = "loading" | "login" | "setup" | "unlock" | "unlocked";
 
 export const App: React.FC = () => {
   const [appState, setAppState] = useState<AppState>("loading");
+  const [isSlowLoading, setIsSlowLoading] = useState(false);
   const [header, setHeader] = useState<VaultHeader | null>(null);
   const [masterKey, setMasterKey] = useState<CryptoKey | null>(null);
   const [manifestKey, setManifestKey] = useState<CryptoKey | null>(null);
@@ -375,6 +376,15 @@ export const App: React.FC = () => {
     checkVaultStatus();
   }, [checkVaultStatus]);
 
+  useEffect(() => {
+    if (appState === "loading") {
+      const timer = setTimeout(() => setIsSlowLoading(true), 4000);
+      return () => clearTimeout(timer);
+    } else {
+      setIsSlowLoading(false);
+    }
+  }, [appState]);
+
   // 4. Activate keys & sync items
   const activateKeys = async (mKey: CryptoKey, vHeader?: VaultHeader) => {
     try {
@@ -387,8 +397,9 @@ export const App: React.FC = () => {
       setThumbKey(thk);
 
       uploadManager.setMasterKey(mKey);
-      await syncItems(mfk);
+      // Immediately unlock UI so user never gets stuck on the loading screen
       setAppState("unlocked");
+      await syncItems(mfk);
     } catch (err) {
       console.error("Failed to activate keys:", err);
       setAppState("unlock");
@@ -422,21 +433,35 @@ export const App: React.FC = () => {
       const revs: Record<string, number> = {};
       let totalBytes = 0;
 
-      for (const item of allApiItems) {
-        try {
-          const cipherBytes = hexToBytes(item.manifest);
-          const manifest = await decryptManifest(
-            mfk,
-            hexToBytes(item.id),
-            item.rev,
-            cipherBytes,
-          );
-          manifest.rev = item.rev;
-          decryptedItems.push(manifest);
-          revs[item.id] = item.rev;
-          totalBytes += manifest.size || 0;
-        } catch (e) {
-          console.error(`Failed to decrypt item ${item.id}:`, e);
+      // Parallelize manifest decryption in batches of 16 for high performance
+      const CHUNK_SIZE = 16;
+      for (let i = 0; i < allApiItems.length; i += CHUNK_SIZE) {
+        const batch = allApiItems.slice(i, i + CHUNK_SIZE);
+        const batchResults = await Promise.all(
+          batch.map(async (item) => {
+            try {
+              const cipherBytes = hexToBytes(item.manifest);
+              const manifest = await decryptManifest(
+                mfk,
+                hexToBytes(item.id),
+                item.rev,
+                cipherBytes,
+              );
+              manifest.rev = item.rev;
+              return { manifest, rev: item.rev, id: item.id };
+            } catch (e) {
+              console.error(`Failed to decrypt item ${item.id}:`, e);
+              return null;
+            }
+          }),
+        );
+
+        for (const r of batchResults) {
+          if (r) {
+            decryptedItems.push(r.manifest);
+            revs[r.id] = r.rev;
+            totalBytes += r.manifest.size || 0;
+          }
         }
       }
 
@@ -1893,7 +1918,7 @@ export const App: React.FC = () => {
 
         <div className="relative z-10 flex flex-col items-center gap-5 text-text-secondary">
           <div className="relative p-3.5 rounded-2xl bg-gradient-to-b from-accent/12 to-accent/4 border border-accent/25 shadow-xs">
-            <BrandLogo size={52} className="animate-pulse" />
+            <BrandLogo size={52} />
           </div>
           <div className="flex items-center gap-2.5 text-xs font-medium text-text-primary">
             <svg
@@ -1918,6 +1943,26 @@ export const App: React.FC = () => {
             </svg>
             <span className="tracking-wide">Connecting to TeleVault...</span>
           </div>
+
+          {/* Fallback actions if connection takes longer than 4 seconds */}
+          {isSlowLoading && (
+            <div className="flex items-center gap-2 mt-2 animate-in fade-in duration-300">
+              <button
+                type="button"
+                onClick={() => checkVaultStatus()}
+                className="px-3.5 py-1.5 rounded-full text-xs font-medium bg-surface text-text-primary border border-divider/60 hover:bg-hover transition-colors shadow-xs cursor-pointer"
+              >
+                Retry connection
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppState("unlock")}
+                className="px-3.5 py-1.5 rounded-full text-xs font-medium bg-accent text-white hover:bg-accent/90 transition-colors shadow-xs cursor-pointer"
+              >
+                Enter passphrase
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
