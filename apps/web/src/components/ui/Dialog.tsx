@@ -132,13 +132,13 @@ export const Dialog: React.FC<DialogProps> = ({
         <DialogOverlay />
         <DialogPrimitive.Content
           className={cn(
-            "fixed left-[50%] top-[50%] z-50 w-full translate-x-[-50%] translate-y-[-50%] bg-surface text-text-primary rounded-2xl p-6 shadow-dialog border border-divider/30 flex flex-col gap-4 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+            "fixed left-[50%] top-[50%] z-50 w-full translate-x-[-50%] translate-y-[-50%] bg-surface text-text-primary rounded-[28px] p-6 shadow-dialog border border-divider/30 flex flex-col gap-4 duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
             maxWidthClass,
             className,
           )}
         >
           {title && (
-            <DialogPrimitive.Title className="text-xl font-medium text-text-primary tracking-tight">
+            <DialogPrimitive.Title className="text-[22px] font-normal text-text-primary leading-tight tracking-normal">
               {title}
             </DialogPrimitive.Title>
           )}
@@ -146,7 +146,7 @@ export const Dialog: React.FC<DialogProps> = ({
             {children}
           </div>
           {actions && (
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-3">
               {actions}
             </div>
           )}

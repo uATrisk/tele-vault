@@ -490,6 +490,11 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
   const total = deleteProgress?.total ?? Math.max(1, stats.toDelete.length);
   const pct = Math.round((current / total) * 100);
 
+  const isSingle =
+    stats.toDelete.length === 1 &&
+    Boolean(stats.targetName || stats.toDelete[0]?.name);
+  const singleName = stats.targetName || stats.toDelete[0]?.name;
+
   return (
     <Dialog
       isOpen={isOpen}
@@ -497,29 +502,43 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
       title="Delete forever?"
       actions={
         <>
-          <Button variant="text" onClick={onClose} disabled={isDeleting}>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isDeleting}
+            className="px-4 h-9 rounded-full text-sm font-medium text-accent hover:bg-accent/8 active:bg-accent/15 transition-colors cursor-pointer disabled:opacity-40"
+          >
             Cancel
-          </Button>
-          <Button
-            variant="danger"
+          </button>
+          <button
+            type="button"
             disabled={isDeleting || stats.toDelete.length === 0}
             onClick={() => onConfirm()}
+            className="px-5 h-9 rounded-full text-sm font-medium bg-red-600 hover:bg-red-700 active:bg-red-800 text-white transition-colors cursor-pointer disabled:opacity-40 shadow-none flex items-center gap-2"
           >
-            {isDeleting
-              ? `Deleting (${current}/${total})...`
-              : "Delete forever"}
-          </Button>
+            {isDeleting ? (
+              <>
+                <Icon name="spinner" size={15} className="animate-spin" />
+                <span>Deleting ({current}/{total})...</span>
+              </>
+            ) : (
+              "Delete forever"
+            )}
+          </button>
         </>
       }
     >
-      <div className="space-y-2.5 text-sm">
-        {/* Part A: One line: "1 file (2.4 MB) will be deleted forever." Show folders only when there are any */}
-        <p className="text-[14px] text-text-primary font-normal leading-relaxed">
-          {stats.deleteDescription}
+      <div className="space-y-3">
+        <p className="text-[14px] text-text-secondary leading-relaxed">
+          {isSingle ? (
+            <>
+              <span className="text-text-primary font-medium">"{singleName}"</span>{" "}
+              will be deleted forever and you won't be able to restore it.
+            </>
+          ) : (
+            `${stats.deleteDescription.replace(/\.$/, "")} and you won't be able to restore them.`
+          )}
         </p>
-
-        {/* Part A: One small grey note: "This can't be undone." */}
-        <p className="text-xs text-text-secondary/80">This can't be undone.</p>
 
         {isDeleting && (
           <div className="pt-2 animate-in fade-in duration-150">
@@ -529,7 +548,7 @@ export const ConfirmDeleteDialog: React.FC<ConfirmDeleteDialogProps> = ({
             </div>
             <div className="w-full h-1.5 bg-divider/40 rounded-full overflow-hidden">
               <div
-                className="h-full bg-danger transition-all duration-200"
+                className="h-full bg-red-600 transition-all duration-200"
                 style={{ width: `${Math.max(5, pct)}%` }}
               />
             </div>

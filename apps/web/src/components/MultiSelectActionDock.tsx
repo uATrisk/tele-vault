@@ -80,20 +80,20 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
     <div
       role="toolbar"
       aria-label="Multi-select batch actions"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-neutral-900/95 dark:bg-black/95 text-white shadow-2xl border border-white/20 backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 duration-200 select-none"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1e1f20]/95 dark:bg-[#1e1f20]/95 text-white shadow-[0_8px_32px_rgba(0,0,0,0.36)] border border-white/10 backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 duration-200 select-none"
     >
       {/* Count & Clear Selection */}
-      <div className="flex items-center gap-2 pr-2 border-r border-white/15">
+      <div className="flex items-center gap-2 pr-2.5 border-r border-white/15">
         <button
           type="button"
           onClick={onClearSelection}
-          className="p-1 rounded-full hover:bg-white/15 text-white/70 hover:text-white transition-colors cursor-pointer"
+          className="p-1 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
           title="Clear selection (Esc)"
           aria-label="Clear selection"
         >
           <Icon name="close" size={16} />
         </button>
-        <span className="text-xs font-semibold tracking-tight text-white flex items-center gap-1.5 whitespace-nowrap">
+        <span className="text-xs font-medium text-white flex items-center gap-1.5 whitespace-nowrap">
           <span className="flex items-center gap-1">
             <NumberFlow value={selectedCount} />
             <span className="text-white/80 font-normal">selected</span>
@@ -101,7 +101,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
           {selectedTotalBytes !== undefined && selectedTotalBytes > 0 && (
             <>
               <span className="text-white/30">•</span>
-              <span className="text-[11px] font-mono text-amber-300 font-medium">
+              <span className="text-xs text-white/60 font-normal">
                 {formatBytes(selectedTotalBytes)}
               </span>
             </>
@@ -124,7 +124,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
               <button
                 type="button"
                 onClick={onDownloadZip}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
                 aria-label={
                   selectedCount === 1
                     ? "Download selected file"
@@ -134,7 +134,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                 <Icon
                   name={selectedCount === 1 ? "download" : "archive"}
                   size={16}
-                  className="text-amber-400"
+                  className="text-white/80"
                 />
                 <span className="hidden sm:inline">
                   {selectedCount === 1 ? "Download" : "Download ZIP"}
@@ -149,7 +149,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                   <button
                     type="button"
                     onClick={onToggleStar}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-l-lg text-xs font-medium transition-colors cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-l-full text-xs font-medium transition-colors cursor-pointer ${
                       isStarred
                         ? "text-amber-400 bg-white/15"
                         : "text-white/90 hover:text-white hover:bg-white/15"
@@ -171,7 +171,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                       const rect = e.currentTarget.getBoundingClientRect();
                       setRatingMenuAnchor({ x: rect.left, y: rect.top - 8 });
                     }}
-                    className="p-1.5 rounded-r-lg hover:bg-white/15 text-white/70 hover:text-white border-l border-white/10 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-r-full hover:bg-white/15 text-white/70 hover:text-white border-l border-white/10 transition-colors cursor-pointer"
                     title="Rate with stars"
                     aria-label="Rating menu"
                   >
@@ -187,13 +187,13 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                 <button
                   type="button"
                   onClick={onMoveTo}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
                   aria-label="Move items to folder"
                 >
                   <Icon
                     name="drive_file_move"
                     size={16}
-                    className="text-sky-400"
+                    className="text-white/80"
                   />
                   <span className="hidden md:inline">Move</span>
                 </button>
@@ -206,7 +206,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                 <button
                   type="button"
                   onClick={onTrash}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-500/20 active:bg-red-500/30 transition-colors cursor-pointer"
                   aria-label="Move selection to trash"
                 >
                   <Icon name="trash" size={16} />
@@ -223,7 +223,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                 <button
                   type="button"
                   onClick={onRestore}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium text-white/90 hover:text-white hover:bg-white/15 active:bg-white/20 transition-colors cursor-pointer"
                   aria-label="Restore items from trash"
                 >
                   <Icon name="restore_from_trash" size={16} />
@@ -236,7 +236,7 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
                 <button
                   type="button"
                   onClick={onDeleteForever}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium text-red-300 hover:text-red-200 hover:bg-red-500/20 active:bg-red-500/30 transition-colors cursor-pointer"
                   aria-label="Delete permanently"
                 >
                   <Icon name="delete_forever" size={16} />
@@ -245,20 +245,6 @@ export const MultiSelectActionDock: React.FC<MultiSelectActionDockProps> = ({
               </Tooltip>
             )}
           </>
-        )}
-
-        {/* Details Toggle */}
-        {onOpenDetails && (
-          <Tooltip text="Inspect selection details">
-            <button
-              type="button"
-              onClick={onOpenDetails}
-              className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
-              aria-label="Inspect selection details"
-            >
-              <Icon name="info" size={16} />
-            </button>
-          </Tooltip>
         )}
       </div>
 

@@ -13,7 +13,7 @@ export const buttonVariants = cva(
           "bg-selected text-text-on-selected hover:opacity-90 active:opacity-100",
         text: "text-text-primary hover:bg-hover active:bg-hover",
         danger:
-          "bg-danger text-white dark:text-[#601410] hover:brightness-105 active:brightness-95 shadow-xs",
+          "bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-none",
         outline:
           "border border-divider/60 text-text-primary hover:bg-hover active:bg-hover/80",
       },
