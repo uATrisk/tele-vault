@@ -351,7 +351,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 Press Esc to close
               </span>
             </div>
-            <div className="flex flex-wrap gap-1.5 mb-2.5">
+            <div className="flex flex-wrap gap-1.5">
               {[
                 {
                   label: "Live Photos",
@@ -419,19 +419,6 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                   <span>{item.label}</span>
                 </button>
               ))}
-            </div>
-            <div className="text-[11px] text-text-secondary/80 flex items-center gap-1.5 pt-1.5 border-t border-divider/15">
-              <Icon name="info" size={13} className="text-accent shrink-0" />
-              <span>
-                Combine tokens with search keywords, e.g.{" "}
-                <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">
-                  trip is:starred
-                </code>{" "}
-                or{" "}
-                <code className="font-mono text-text-primary bg-surface-secondary px-1 py-0.5 rounded">
-                  is:live
-                </code>
-              </span>
             </div>
           </div>
         )}
