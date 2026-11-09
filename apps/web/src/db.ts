@@ -87,15 +87,27 @@ export const idb = {
       tx.onerror = () => reject(tx.error);
     });
   },
-  async saveRememberedKey(masterKey: CryptoKey, expiryDays = 7): Promise<void> {
+  async saveRememberedKey(
+    masterKey: CryptoKey,
+    expiryDays = 30,
+    isPermanent = true,
+  ): Promise<void> {
     const db = await openDB();
-    const expiry = Date.now() + expiryDays * 24 * 60 * 60 * 1000;
+    const expiry = isPermanent
+      ? Date.now() + expiryDays * 24 * 60 * 60 * 1000
+      : Date.now() + 24 * 60 * 60 * 1000;
+    try {
+      sessionStorage.setItem("tv_session_active", "true");
+    } catch {
+      // ignore
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction("session", "readwrite");
       tx.objectStore("session").put({
         key: "masterKey",
         cryptoKey: masterKey,
         expiry,
+        isPermanent,
       });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -115,6 +127,17 @@ export const idb = {
           store.delete("masterKey");
           return resolve(null);
         }
+        // If device was not explicitly remembered, require the current tab session to still be active
+        if (data.isPermanent === false) {
+          try {
+            if (!sessionStorage.getItem("tv_session_active")) {
+              store.delete("masterKey");
+              return resolve(null);
+            }
+          } catch {
+            // ignore
+          }
+        }
         resolve(data.cryptoKey);
       };
       req.onerror = () => reject(req.error);
@@ -122,6 +145,11 @@ export const idb = {
   },
 
   async clearRememberedKey(): Promise<void> {
+    try {
+      sessionStorage.removeItem("tv_session_active");
+    } catch {
+      // ignore
+    }
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("session", "readwrite");

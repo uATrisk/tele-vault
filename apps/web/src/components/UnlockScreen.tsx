@@ -25,7 +25,13 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
   const [isCapsLockOn, setIsCapsLockOn] = useState(false);
   const [recoveryKey, setRecoveryKey] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
-  const [rememberDevice, setRememberDevice] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(() => {
+    try {
+      return localStorage.getItem("tv_remember_device") !== "false";
+    } catch {
+      return true;
+    }
+  });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -62,10 +68,7 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
         masterKey = res.masterKey;
       }
 
-      if (rememberDevice) {
-        await idb.saveRememberedKey(masterKey, 7);
-      }
-
+      await idb.saveRememberedKey(masterKey, 30, rememberDevice);
       onUnlockSuccess(masterKey);
     } catch (err: any) {
       setFailedAttempts((prev) => prev + 1);
@@ -180,11 +183,22 @@ export const UnlockScreen: React.FC<UnlockScreenProps> = ({
               <input
                 type="checkbox"
                 checked={rememberDevice}
-                onChange={(e) => setRememberDevice(e.target.checked)}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setRememberDevice(val);
+                  try {
+                    localStorage.setItem(
+                      "tv_remember_device",
+                      val ? "true" : "false",
+                    );
+                  } catch {
+                    // ignore
+                  }
+                }}
                 className="rounded border-divider/80 text-accent focus:ring-0 w-4 h-4 cursor-pointer accent-accent"
               />
-              <span className="text-[11px]">
-                Remember on this device for 7 days
+              <span className="text-xs text-text-secondary">
+                Remember this device (stay unlocked across reloads)
               </span>
             </label>
           </div>

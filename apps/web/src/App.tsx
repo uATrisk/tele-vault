@@ -547,6 +547,7 @@ export const App: React.FC = () => {
   }, [appState, autoLockMinutes]);
 
   const handleLock = () => {
+    idb.clearRememberedKey().catch(() => {});
     setMasterKey(null);
     setManifestKey(null);
     setThumbKey(null);
@@ -1934,7 +1935,12 @@ export const App: React.FC = () => {
     return (
       <React.Suspense fallback={null}>
         <SetupWizard
-          onSetupComplete={(newMasterKey, newHeader) => {
+          onSetupComplete={async (newMasterKey, newHeader) => {
+            try {
+              await idb.saveRememberedKey(newMasterKey, 30, true);
+            } catch (err) {
+              console.warn("Failed to persist remembered key on setup:", err);
+            }
             activateKeys(newMasterKey, newHeader);
           }}
         />
