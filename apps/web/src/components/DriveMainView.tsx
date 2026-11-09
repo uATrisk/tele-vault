@@ -453,9 +453,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   // Prefetch companion thumbnails for visible video cards in batch
   useEffect(() => {
     if (thumbKey && files.length > 0) {
+      if (videoThumbnailRepairManager.isUploadActive()) return;
       videoThumbnailRepairManager.prefetchBatch(files);
     }
-  }, [thumbKey, files]);
+  }, [thumbKey, currentFolder?.id, currentRoute]);
 
   // Detect duplicate files in current view (by hash or identical size + normalized base name)
   const viewDuplicates = useMemo(() => detectDuplicatesInView(files), [files]);

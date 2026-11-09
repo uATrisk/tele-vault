@@ -53,7 +53,7 @@ interface TimelineGridProps {
 
 const GAP = 8; // px gap between items
 
-export const TimelineGrid: React.FC<TimelineGridProps> = ({
+const TimelineGridComponent: React.FC<TimelineGridProps> = ({
   items,
   allLibraryItems,
   thumbKey,
@@ -265,6 +265,19 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     onToggleStarItem,
     onTrashItem,
   ]);
+
+  const handleCardContextMenu = useCallback(
+    (e: React.MouseEvent, it: ItemManifest) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        item: it,
+      });
+    },
+    [],
+  );
 
   // Monitor parent width for dynamic, pixel-perfect column calculation
   useEffect(() => {
@@ -555,9 +568,11 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     .map((v) => v.index)
     .join(",");
 
-  // Prefetch companion photos & queue video frame repairs for items in the virtual viewport
+  // Prefetch companion photos for items in the virtual viewport (Live Photo pairing)
   useEffect(() => {
     if (!masterKey || !thumbKey || virtualRows.length === 0) return;
+    // Never run background prefetch/repairs while uploads are active to preserve 100% bandwidth and CPU
+    if (videoThumbnailRepairManager.isUploadActive()) return;
 
     videoThumbnailRepairManager.setKeys(masterKey, thumbKey);
     videoThumbnailRepairManager.setAllItems(allLibraryItems || items);
@@ -575,20 +590,8 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
 
     if (visibleItems.length > 0) {
       videoThumbnailRepairManager.prefetchBatch(visibleItems);
-      for (const item of visibleItems) {
-        if (needsThumbnailRepair(item)) {
-          videoThumbnailRepairManager.queueItem(item);
-        }
-      }
     }
-  }, [
-    virtualRows,
-    visibleIndicesKey,
-    masterKey,
-    thumbKey,
-    allLibraryItems,
-    items,
-  ]);
+  }, [visibleIndicesKey, masterKey, thumbKey]);
 
   // Marquee Drag-to-Select State & Listeners
   const [marqueeRect, setMarqueeRect] = useState<{
@@ -873,15 +876,7 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
                         thumbKey={thumbKey}
                         isSelected={selectedIds.has(item.id)}
                         onItemClick={onItemClick}
-                        onContextMenu={(e, it) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setContextMenu({
-                            x: e.clientX,
-                            y: e.clientY,
-                            item: it,
-                          });
-                        }}
+                        onContextMenu={handleCardContextMenu}
                         onToggleSelect={handleCardToggleSelect}
                         onToggleStarItem={onToggleStarItem}
                         onRateItem={onRateItem}
@@ -1063,3 +1058,5 @@ export const TimelineGrid: React.FC<TimelineGridProps> = ({
     </div>
   );
 };
+
+export const TimelineGrid = React.memo(TimelineGridComponent);

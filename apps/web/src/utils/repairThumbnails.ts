@@ -119,7 +119,7 @@ export function isLivePhotoItem(
 
 class VideoThumbnailRepairManager {
   private activeCount = 0;
-  private maxConcurrent = 8;
+  private maxConcurrent = 1; // Strictly bound to 1 worker to never choke UI thread or network
   private queue: ItemManifest[] = [];
   private queuedIds = new Set<string>();
   private repairedUrls = new Map<string, string>();
@@ -130,11 +130,20 @@ class VideoThumbnailRepairManager {
   private allItems: ItemManifest[] = [];
   private companionMap = new Map<string, ItemManifest>();
 
+  public isUploadActive(): boolean {
+    if (typeof window !== "undefined" && (window as any).uploadManager) {
+      try {
+        return Boolean((window as any).uploadManager.hasActiveUploads());
+      } catch {}
+    }
+    return false;
+  }
+
   public setKeys(masterKey: CryptoKey | null, thumbKey: CryptoKey | null) {
     this.masterKey = masterKey;
     this.thumbKey = thumbKey;
-    if (masterKey && thumbKey && this.queue.length > 0) {
-      this.processNext();
+    if (masterKey && thumbKey && this.queue.length > 0 && !this.isUploadActive()) {
+      this.scheduleNext();
     }
   }
 
@@ -206,6 +215,8 @@ class VideoThumbnailRepairManager {
     onRepaired?: (id: string, url: string) => void,
   ) {
     if (!this.thumbKey) return;
+    // Never compete with active uploads
+    if (this.isUploadActive()) return;
 
     const toPair: { video: ItemManifest; companion: ItemManifest }[] = [];
 
@@ -330,14 +341,25 @@ class VideoThumbnailRepairManager {
     if (!this.queuedIds.has(item.id)) {
       this.queuedIds.add(item.id);
       this.queue.push(item);
-      this.processNext();
+      this.scheduleNext();
     }
+  }
+
+  private scheduleNext() {
+    setTimeout(() => {
+      this.processNext();
+    }, 60);
   }
 
   private async processNext() {
     if (this.activeCount >= this.maxConcurrent || this.queue.length === 0)
       return;
     if (!this.masterKey || !this.thumbKey) return;
+
+    // Never compete with active user uploads
+    if (this.isUploadActive()) {
+      return;
+    }
 
     const item = this.queue.shift();
     if (!item) return;
@@ -361,7 +383,7 @@ class VideoThumbnailRepairManager {
           this.repairedUrls.set(item.id, url);
           this.notifyListeners(item.id, url);
           this.activeCount--;
-          this.processNext();
+          this.scheduleNext();
           return;
         }
       }
@@ -475,16 +497,36 @@ class VideoThumbnailRepairManager {
           })();
 
           this.activeCount--;
-          this.processNext();
+          this.scheduleNext();
           return;
         }
       }
 
-      // 3. Multi-chunk download and WebCodecs extraction (when no companion photo is available)
-      if (!item.chunks || item.chunks.length === 0) {
+      // 3. Multi-chunk download and WebCodecs extraction:
+      // NEVER auto-download raw chunks in the background while uploads are active,
+      // and NEVER auto-download chunks for large regular videos (> 15 MB) during grid browsing.
+      if (
+        !item.chunks ||
+        item.chunks.length === 0 ||
+        item.size > 15 * 1024 * 1024 ||
+        this.isUploadActive()
+      ) {
+        // Generate an instant rich video slate placeholder thumbnail so it renders immediately without network or CPU load
+        try {
+          const fallbackBytes = generatePlaceholderThumb(item.name, true);
+          if (fallbackBytes && fallbackBytes.length > 0) {
+            const blob = new Blob([fallbackBytes as BlobPart], {
+              type: "image/webp",
+            });
+            const objectUrl = URL.createObjectURL(blob);
+            this.repairedUrls.set(item.id, objectUrl);
+            this.notifyListeners(item.id, objectUrl);
+            await idb.setCachedThumb(item.id, fallbackBytes).catch(() => {});
+          }
+        } catch {}
         this.failedIds.add(item.id);
         this.activeCount--;
-        this.processNext();
+        this.scheduleNext();
         return;
       }
 
@@ -596,7 +638,7 @@ class VideoThumbnailRepairManager {
       this.failedIds.add(item.id);
     } finally {
       this.activeCount--;
-      this.processNext();
+      this.scheduleNext();
     }
   }
 

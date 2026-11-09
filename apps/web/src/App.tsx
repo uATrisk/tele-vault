@@ -453,8 +453,27 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (typeof window !== "undefined")
       (window as any).uploadManager = uploadManager;
+
+    let lastUpdate = 0;
+    let pendingTimer: any = null;
+
     const unsubscribe = uploadManager.subscribe((q) => {
-      setUploadQueue(q);
+      const now = Date.now();
+      const isQueueEmptyOrDone = q.length === 0 || q.every((item) => item.status === "verified" || item.status === "failed");
+      if (isQueueEmptyOrDone || now - lastUpdate >= 200) {
+        lastUpdate = now;
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          pendingTimer = null;
+        }
+        setUploadQueue(q);
+      } else if (!pendingTimer) {
+        pendingTimer = setTimeout(() => {
+          lastUpdate = Date.now();
+          pendingTimer = null;
+          setUploadQueue(uploadManager.getQueue());
+        }, 200);
+      }
     });
 
     uploadManager.setOnItemCommitted((newManifest, rev = 2) => {
@@ -474,6 +493,7 @@ export const App: React.FC = () => {
     });
 
     return () => {
+      if (pendingTimer) clearTimeout(pendingTimer);
       unsubscribe();
     };
   }, [items]);
