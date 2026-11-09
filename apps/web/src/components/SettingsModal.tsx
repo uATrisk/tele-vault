@@ -16,6 +16,7 @@ import { idb } from "../db";
 import { Icon, IconName } from "./ui/Icon";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
+import { BrandLogo } from "./ui/BrandLogo";
 import { Dialog } from "./ui/Dialog";
 import { toast } from "./ui/Toaster";
 import { formatBytes } from "../utils/folderTree";
@@ -1223,14 +1224,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* About & Support */}
               <div className="border-t border-divider/30 pt-6 space-y-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-text-primary">
-                      About TeleVault
-                    </h3>
-                    <p className="text-xs text-text-secondary mt-0.5">
-                      Private, zero-knowledge cloud storage powered by Telegram
-                      channel storage.
-                    </p>
+                  <div className="flex items-center gap-3">
+                    <BrandLogo size={36} />
+                    <div>
+                      <h3 className="text-sm font-semibold text-text-primary">
+                        About TeleVault
+                      </h3>
+                      <p className="text-xs text-text-secondary mt-0.5">
+                        Private, zero-knowledge cloud storage powered by Telegram
+                        channel storage.
+                      </p>
+                    </div>
                   </div>
                   <Button
                     variant="danger"

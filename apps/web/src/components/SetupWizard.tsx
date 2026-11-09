@@ -9,6 +9,7 @@ import {
 import { api, ApiDoctorResponse } from "../api";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
+import { BrandLogo } from "./ui/BrandLogo";
 
 interface SetupWizardProps {
   onSetupComplete: (masterKey: CryptoKey, header: VaultHeader) => void;
@@ -122,9 +123,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         {/* Step Indicator */}
         <div className="flex items-center justify-between border-b border-divider/40 pb-5 mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center text-accent">
-              <Icon name="shield" size={22} />
-            </div>
+            <BrandLogo size={40} />
             <div>
               <h2 className="text-lg font-medium text-text-primary tracking-tight">
                 First-Run Vault Setup
