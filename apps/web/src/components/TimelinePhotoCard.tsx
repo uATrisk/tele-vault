@@ -190,13 +190,15 @@ export const TimelinePhotoCard: React.FC<TimelinePhotoCardProps> = React.memo(
             src={thumbUrl}
             alt={item.name}
             loading="lazy"
-            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+            draggable={false}
+            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105 pointer-events-none"
           />
         ) : blurPlaceholder ? (
           <img
             src={blurPlaceholder}
             alt={item.name}
-            className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80"
+            draggable={false}
+            className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80 pointer-events-none"
           />
         ) : isVideo ? (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#1e1b4b] to-[#312e81] text-white relative">

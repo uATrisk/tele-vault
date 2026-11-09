@@ -197,6 +197,7 @@ export const App: React.FC = () => {
   );
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const dragCounterRef = useRef(0);
+  const isInternalDragRef = useRef(false);
 
   const storageBreakdown: StorageBreakdown = useMemo(
     () => calculateStorageBreakdown(items),
@@ -1811,7 +1812,18 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!manifestKey || appState !== "unlocked") return;
 
+    const handleDragStart = () => {
+      isInternalDragRef.current = true;
+    };
+
+    const handleDragEnd = () => {
+      isInternalDragRef.current = false;
+      dragCounterRef.current = 0;
+      setIsWindowDragging(false);
+    };
+
     const handleDragEnter = (e: DragEvent) => {
+      if (isInternalDragRef.current) return;
       if (e.dataTransfer?.types.includes("Files")) {
         dragCounterRef.current++;
         setIsWindowDragging(true);
@@ -1819,6 +1831,7 @@ export const App: React.FC = () => {
     };
 
     const handleDragLeave = (e: DragEvent) => {
+      if (isInternalDragRef.current) return;
       dragCounterRef.current--;
       if (dragCounterRef.current <= 0) {
         dragCounterRef.current = 0;
@@ -1827,6 +1840,7 @@ export const App: React.FC = () => {
     };
 
     const handleDragOver = (e: DragEvent) => {
+      if (isInternalDragRef.current) return;
       if (e.dataTransfer?.types.includes("Files")) {
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
@@ -1834,6 +1848,12 @@ export const App: React.FC = () => {
     };
 
     const handleDrop = (e: DragEvent) => {
+      if (isInternalDragRef.current) {
+        isInternalDragRef.current = false;
+        dragCounterRef.current = 0;
+        setIsWindowDragging(false);
+        return;
+      }
       if (e.dataTransfer?.types.includes("Files")) {
         e.preventDefault();
         dragCounterRef.current = 0;
@@ -1844,12 +1864,16 @@ export const App: React.FC = () => {
       }
     };
 
+    window.addEventListener("dragstart", handleDragStart);
+    window.addEventListener("dragend", handleDragEnd);
     window.addEventListener("dragenter", handleDragEnter);
     window.addEventListener("dragleave", handleDragLeave);
     window.addEventListener("dragover", handleDragOver);
     window.addEventListener("drop", handleDrop);
 
     return () => {
+      window.removeEventListener("dragstart", handleDragStart);
+      window.removeEventListener("dragend", handleDragEnd);
       window.removeEventListener("dragenter", handleDragEnter);
       window.removeEventListener("dragleave", handleDragLeave);
       window.removeEventListener("dragover", handleDragOver);
@@ -2464,10 +2488,10 @@ export const App: React.FC = () => {
 
       {/* Window-wide Drag and Drop Scrim */}
       {isWindowDragging && (
-        <div className="fixed inset-0 z-[9999] pointer-events-none flex items-center justify-center p-6 bg-surface/80 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[9999] pointer-events-none flex items-center justify-center p-6 bg-black/60 backdrop-blur-md animate-in fade-in duration-150">
           <div className="max-w-md w-full p-8 rounded-3xl border-2 border-dashed border-accent bg-surface/95 dark:bg-[#1E1F20]/95 shadow-2xl flex flex-col items-center text-center">
-            <div className="w-20 h-20 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mb-4 transition-transform duration-200 scale-105 shadow-inner">
-              <Icon name="upload" size={40} />
+            <div className="w-16 h-16 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mb-4 transition-transform duration-200 scale-105 shadow-inner">
+              <Icon name="upload" size={32} />
             </div>
             <h3 className="text-xl font-bold text-text-primary tracking-tight">
               Drop files anywhere to upload
@@ -2484,9 +2508,6 @@ export const App: React.FC = () => {
                       : "My Drive"}
               </strong>
             </p>
-            <span className="text-xs text-text-secondary/70 mt-3 font-mono">
-              End-to-end encrypted & stored in your vault
-            </span>
           </div>
         </div>
       )}

@@ -412,6 +412,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             alt={item.name}
             loading="lazy"
             decoding="async"
+            draggable={false}
             onError={() => {
               setImgError(true);
               if (companionItem && thumbKey) {
@@ -423,15 +424,16 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
                 });
               }
             }}
-            className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
+            className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-105 pointer-events-none"
           />
         ) : blurPlaceholder && !imgError ? (
           <img
             src={blurPlaceholder}
             alt={item.name}
             aria-hidden="true"
+            draggable={false}
             onError={() => setImgError(true)}
-            className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80"
+            className="w-full h-full object-cover filter blur-[2px] scale-105 opacity-80 pointer-events-none"
           />
         ) : isVideo ? (
           <div className="flex flex-col items-center justify-center w-full h-full bg-gradient-to-br from-[#1e1b4b] to-[#312e81] text-white relative">
