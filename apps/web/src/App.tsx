@@ -2015,12 +2015,6 @@ export const App: React.FC = () => {
         onOpenUploadCenter={() => setIsUploadCenterOpen((prev) => !prev)}
       />
 
-      {/* Home Upload Indicator Banner (Part B - under header) */}
-      <UploadProgressBanner
-        queue={uploadQueue}
-        onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
-      />
-
       {/* 2. Middle Body: Sidebar + Main Panel + Details Panel */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Sidebar (256px on desktop) */}
@@ -2039,7 +2033,14 @@ export const App: React.FC = () => {
         />
 
         {/* Main Panel (Google Drive style: flush with viewport right/bottom, rounded-tl-2xl) */}
-        <main className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 overflow-hidden">
+        <main className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 overflow-hidden bg-white dark:bg-[#131314] rounded-tl-2xl border-t border-l border-divider/30 shadow-xs">
+          {/* Active Upload Indicator (flush at top of main canvas, never cutting sidebar) */}
+          <UploadProgressBanner
+            queue={uploadQueue}
+            onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
+          />
+
+          {/* Interrupted Uploads Banner (flush notice inside main canvas, hidden while actively uploading) */}
           <InterruptedBanner
             onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
             onOpenFolderPicker={() => folderInputRef.current?.click()}

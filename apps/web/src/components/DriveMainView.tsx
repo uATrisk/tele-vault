@@ -1055,7 +1055,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
 
   return (
     <div
-      className="relative flex-1 flex flex-col h-full bg-white dark:bg-[#131314] rounded-tl-2xl overflow-hidden border-t border-l border-divider/30 shadow-xs"
+      className="relative flex-1 flex flex-col h-full w-full overflow-hidden bg-transparent"
       onDragOver={(e) => {
         // Only trigger drop overlay if dragging external OS files
         if (e.dataTransfer.types.includes("Files")) {
