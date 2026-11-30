@@ -54,7 +54,32 @@ export class MockTelegramServer {
 
   constructor() {
     this.initDefaultChat();
-    this.server = http.createServer((req, res) => this.handleRequest(req, res));
+    this.server = http.createServer((req, res) => {
+      this.handleRequest(req, res).catch((err) => {
+        if (!res.headersSent) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error_code: 500,
+              description: err?.message || "Mock Telegram internal error",
+            }),
+          );
+        } else {
+          res.destroy();
+        }
+      });
+    });
+  }
+
+  private removeStoredFile(fileId: string): void {
+    const existing = this.files.get(fileId);
+    if (existing?.diskPath) {
+      try {
+        if (fs.existsSync(existing.diskPath)) fs.unlinkSync(existing.diskPath);
+      } catch {}
+    }
+    this.files.delete(fileId);
   }
 
   public initDefaultChat(
@@ -100,6 +125,9 @@ export class MockTelegramServer {
   }
 
   public reset() {
+    for (const fileId of Array.from(this.files.keys())) {
+      this.removeStoredFile(fileId);
+    }
     this.chats.clear();
     this.messages.clear();
     this.files.clear();
@@ -124,6 +152,7 @@ export class MockTelegramServer {
   }
 
   public async stop(): Promise<void> {
+    this.reset();
     return new Promise((resolve, reject) => {
       this.server.close((err) => (err ? reject(err) : resolve()));
     });
@@ -141,25 +170,29 @@ export class MockTelegramServer {
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ) {
-    // 1. Check fault injection
-    if (this.faultConfig) {
-      if (this.faultConfig.dropConnection) {
+    // 1. Check fault injection (snapshot activeFault across async delay)
+    const activeFault = this.faultConfig;
+    if (activeFault) {
+      if (activeFault.dropConnection) {
         this.faultConfig = null;
         req.destroy();
         return;
       }
 
-      if (this.faultConfig.delayMs) {
-        await new Promise((r) => setTimeout(r, this.faultConfig!.delayMs));
+      if (activeFault.delayMs) {
+        await new Promise((r) => setTimeout(r, activeFault.delayMs));
       }
 
-      if (this.faultConfig.statusCode) {
-        const code = this.faultConfig.statusCode;
-        const retryAfter = this.faultConfig.retryAfter;
+      if (activeFault.statusCode) {
+        const code = activeFault.statusCode;
+        const retryAfter = activeFault.retryAfter;
 
-        if (this.faultConfig.remainingCalls !== undefined) {
-          this.faultConfig.remainingCalls--;
-          if (this.faultConfig.remainingCalls <= 0) {
+        if (activeFault.remainingCalls !== undefined) {
+          activeFault.remainingCalls--;
+          if (
+            activeFault.remainingCalls <= 0 &&
+            this.faultConfig === activeFault
+          ) {
             this.faultConfig = null;
           }
         }
@@ -208,13 +241,23 @@ export class MockTelegramServer {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
-          files: Array.from(this.files.values()).map((f) => ({
-            file_id: f.file_id,
-            file_size: f.file_size,
-            caption: f.caption,
-            file_name: f.file_name,
-            content_base64: f.data ? f.data.toString("base64") : "",
-          })),
+          files: Array.from(this.files.values()).map((f) => {
+            let contentBase64 = "";
+            if (f.data) {
+              contentBase64 = f.data.toString("base64");
+            } else if (f.diskPath && fs.existsSync(f.diskPath)) {
+              try {
+                contentBase64 = fs.readFileSync(f.diskPath).toString("base64");
+              } catch {}
+            }
+            return {
+              file_id: f.file_id,
+              file_size: f.file_size,
+              caption: f.caption,
+              file_name: f.file_name,
+              content_base64: contentBase64,
+            };
+          }),
           messages: Array.from(this.messages.values()),
         }),
       );
@@ -254,14 +297,32 @@ export class MockTelegramServer {
         return;
       }
 
-      res.writeHead(200, {
-        "Content-Type": file.mime_type || "application/octet-stream",
-        "Content-Length": file.file_size,
-      });
-      if (file.diskPath && fs.existsSync(file.diskPath)) {
-        fs.createReadStream(file.diskPath).pipe(res);
+      if (file.diskPath) {
+        if (!fs.existsSync(file.diskPath)) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error_code: 404,
+              description: "Stored mock file missing on disk",
+            }),
+          );
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": file.mime_type || "application/octet-stream",
+          "Content-Length": file.file_size,
+        });
+        const stream = fs.createReadStream(file.diskPath);
+        stream.on("error", () => res.destroy());
+        stream.pipe(res);
       } else {
-        res.end(file.data || Buffer.alloc(0));
+        const body = file.data || Buffer.alloc(0);
+        res.writeHead(200, {
+          "Content-Type": file.mime_type || "application/octet-stream",
+          "Content-Length": body.length,
+        });
+        res.end(body);
       }
       return;
     }
@@ -544,7 +605,7 @@ export class MockTelegramServer {
       for (const msgId of msgIds) {
         const msg = this.messages.get(msgId);
         if (msg?.document?.file_id) {
-          this.files.delete(msg.document.file_id);
+          this.removeStoredFile(msg.document.file_id);
         }
         this.messages.delete(msgId);
       }
@@ -570,7 +631,7 @@ export class MockTelegramServer {
       }
       const msg = this.messages.get(msgId);
       if (msg?.document?.file_id) {
-        this.files.delete(msg.document.file_id);
+        this.removeStoredFile(msg.document.file_id);
       }
       this.messages.delete(msgId);
 
@@ -666,18 +727,20 @@ export class MockTelegramServer {
     let fileName: string | undefined;
 
     if (cType.includes("multipart/form-data")) {
-      const boundaryMatch = cType.match(/boundary=([^\s;]+)/);
-      if (boundaryMatch) {
-        const boundary = boundaryMatch[1];
+      const boundaryMatch = cType.match(/boundary=(?:"([^"]+)"|([^\s;]+))/i);
+      const boundary = boundaryMatch?.[1] || boundaryMatch?.[2];
+      if (boundary) {
         const parts = this.splitMultipart(bodyBuf, boundary);
         for (const part of parts) {
           const headerStr = part.headers.toString("utf8");
-          const nameMatch = headerStr.match(/name="([^"]+)"/);
-          const filenameMatch = headerStr.match(/filename="([^"]+)"/);
+          const nameMatch = headerStr.match(/name="([^"]+)"/i);
+          const filenameMatch =
+            headerStr.match(/filename="([^"]*)"/i) ||
+            headerStr.match(/filename\*=(?:UTF-8'')?([^;\r\n]+)/i);
           if (nameMatch) {
             const fieldName = nameMatch[1];
             if (filenameMatch) {
-              fileName = filenameMatch[1];
+              fileName = decodeURIComponent(filenameMatch[1] || "file.bin");
               fileData = part.body;
             } else {
               params[fieldName] = part.body.toString("utf8").trim();
@@ -711,21 +774,37 @@ export class MockTelegramServer {
         break;
       }
 
-      // Skip \r\n
+      // Skip CRLF or LF
       let contentStart = partStart;
       if (buf[contentStart] === 0x0d && buf[contentStart + 1] === 0x0a) {
         contentStart += 2;
+      } else if (buf[contentStart] === 0x0a) {
+        contentStart += 1;
       }
 
       const nextFound = buf.indexOf(boundaryBuf, contentStart);
       if (nextFound === -1) break;
 
-      const partBuffer = buf.subarray(contentStart, nextFound - 2); // strip trailing \r\n
-      const headerEnd = partBuffer.indexOf(Buffer.from("\r\n\r\n"));
-      if (headerEnd !== -1) {
+      let partEnd = nextFound;
+      if (partEnd >= 2 && buf[partEnd - 2] === 0x0d && buf[partEnd - 1] === 0x0a) {
+        partEnd -= 2;
+      } else if (partEnd >= 1 && buf[partEnd - 1] === 0x0a) {
+        partEnd -= 1;
+      }
+      if (partEnd < contentStart) partEnd = contentStart;
+
+      const partBuffer = buf.subarray(contentStart, partEnd);
+      const crlfHeaderEnd = partBuffer.indexOf(Buffer.from("\r\n\r\n"));
+      const lfHeaderEnd = partBuffer.indexOf(Buffer.from("\n\n"));
+      if (crlfHeaderEnd !== -1) {
         result.push({
-          headers: partBuffer.subarray(0, headerEnd),
-          body: partBuffer.subarray(headerEnd + 4),
+          headers: partBuffer.subarray(0, crlfHeaderEnd),
+          body: partBuffer.subarray(crlfHeaderEnd + 4),
+        });
+      } else if (lfHeaderEnd !== -1) {
+        result.push({
+          headers: partBuffer.subarray(0, lfHeaderEnd),
+          body: partBuffer.subarray(lfHeaderEnd + 2),
         });
       }
 

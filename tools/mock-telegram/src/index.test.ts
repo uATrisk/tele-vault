@@ -108,4 +108,46 @@ describe("Mock Telegram Server", () => {
     const nextRes = await fetch(`${baseUrl}/bot12345/getMe`);
     expect(nextRes.status).toBe(200);
   });
+
+  it("parses quoted multipart boundaries and cleans temp files on deleteMessage", async () => {
+    const boundary = "QuotedBoundaryABC";
+    const payload = Buffer.from("quoted-boundary-payload");
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n-1001234567890\r\n`,
+      ),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="document"; filename="test.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+      payload,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const sendRes = await fetch(`${baseUrl}/bot12345/sendDocument`, {
+      method: "POST",
+      headers: {
+        "Content-Type": `multipart/form-data; boundary="${boundary}"`,
+      },
+      body,
+    });
+    expect(sendRes.status).toBe(200);
+    const sendData = (await sendRes.json()) as any;
+    expect(sendData.ok).toBe(true);
+    const msgId = sendData.result.message_id;
+
+    const inspectRes = await fetch(`${baseUrl}/test/inspect`);
+    const inspected = (await inspectRes.json()) as any;
+    expect(inspected.messages.some((m: any) => m.message_id === msgId)).toBe(
+      true,
+    );
+
+    const delRes = await fetch(
+      `${baseUrl}/bot12345/deleteMessage?chat_id=-1001234567890&message_id=${msgId}`,
+    );
+    expect(delRes.status).toBe(200);
+    const afterInspect = (await (await fetch(`${baseUrl}/test/inspect`)).json()) as any;
+    expect(
+      afterInspect.messages.some((m: any) => m.message_id === msgId),
+    ).toBe(false);
+  });
 });

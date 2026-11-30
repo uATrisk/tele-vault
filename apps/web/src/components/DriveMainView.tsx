@@ -16,7 +16,8 @@ import { NavRoute } from "./DriveSidebar";
 import { videoThumbnailRepairManager } from "../utils/repairThumbnails";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
-import { UploadQueueItem } from "../upload/uploader";
+import { UploadQueueItem, uploadManager } from "../upload/uploader";
+import { scanDropDataTransfer, ScannedUploadFile } from "../upload/folderUpload";
 import { getFileTypeMeta } from "../utils/fileType";
 import { api } from "../api";
 import { formatBytes } from "../utils/folderTree";
@@ -59,7 +60,7 @@ interface DriveMainViewProps {
   onTriggerFileUpload: () => void;
   onTriggerFolderUpload: () => void;
   onDropFilesToUpload: (
-    files: FileList | File[],
+    files: FileList | File[] | ScannedUploadFile[] | Promise<ScannedUploadFile[]>,
     originCoords?: { x: number; y: number },
   ) => void;
   onDropMoveToFolder: (sourceFolderId: string, itemIds: string[]) => void;
@@ -378,7 +379,11 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       let remaining = 1;
 
       while (remaining > 0) {
-        const res = await api.cleanupOrphanUploads([], true, 25);
+        const res = await api.cleanupOrphanUploads(
+          uploadManager.getActiveOrPausedUploadIds(),
+          false,
+          25,
+        );
         if (!res.ok) break;
         totalDeleted += res.deletedCount || 0;
         totalBytes += res.deletedBytes || 0;
@@ -429,6 +434,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       localStorage.setItem("tv_sort_field", field);
       localStorage.setItem("tv_sort_order", "asc");
     }
+    window.dispatchEvent(new Event("tv:sort-changed"));
   };
 
   // Sort items according to sortField and sortOrder
@@ -456,7 +462,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       if (videoThumbnailRepairManager.isUploadActive()) return;
       videoThumbnailRepairManager.prefetchBatch(files);
     }
-  }, [thumbKey, currentFolder?.id, currentRoute]);
+  }, [thumbKey, currentFolder?.id, currentRoute, files]);
 
   // Detect duplicate files in current view (by hash or identical size + normalized base name)
   const viewDuplicates = useMemo(() => detectDuplicatesInView(files), [files]);
@@ -854,9 +860,13 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       passive: false,
     });
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    window.addEventListener("blur", handlePointerUp);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      window.removeEventListener("blur", handlePointerUp);
     };
   }, [onSetSelection]);
 
@@ -950,63 +960,19 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       if (
         tag === "input" ||
         tag === "textarea" ||
+        tag === "select" ||
         (e.target as HTMLElement)?.isContentEditable
       ) {
         return;
       }
 
-      // Delete / Backspace: Trash selected items
-      if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        selectedItems.length > 0
-      ) {
-        e.preventDefault();
-        if (currentRoute === "trash") {
-          onDeleteForeverItems(selectedItems);
-        } else {
-          onTrashItems(selectedItems);
-        }
+      // Yield when a modal dialog or preview overlay is open so background grid shortcuts never fire
+      if (document.querySelector('[role="dialog"]')) {
         return;
       }
 
-      // F2: Rename single selected item
-      if (e.key === "F2" && selectedItems.length === 1 && onRenameItem) {
-        e.preventDefault();
-        onRenameItem(selectedItems[0]);
-        return;
-      }
-
-      // Enter: Open file or navigate folder
-      if (e.key === "Enter" && selectedItems.length === 1) {
-        e.preventDefault();
-        const single = selectedItems[0];
-        if (single.kind === "folder") {
-          onNavigateFolder(single.id);
-        } else {
-          onOpenFile(single);
-        }
-        return;
-      }
-
-      // Spacebar: Quick Look preview for single file
-      if (
-        e.key === " " &&
-        selectedItems.length === 1 &&
-        selectedItems[0].kind !== "folder"
-      ) {
-        e.preventDefault();
-        onOpenFile(selectedItems[0]);
-        return;
-      }
-
-      // Escape: Clear selection
-      if (e.key === "Escape" && selectedCount > 0) {
-        e.preventDefault();
-        onClearSelection();
-        return;
-      }
-
-      // Arrow Key Navigation for Drive Explorer cards and list rows
+      // NOTE: Delete / Backspace, F2, Enter, Space, and Escape are handled centrally by App.tsx
+      // Arrow Key Navigation for Drive Explorer cards and list rows (uses visual bounding rects)
       if (
         (e.key === "ArrowDown" ||
           e.key === "ArrowUp" ||
@@ -1014,10 +980,6 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           e.key === "ArrowRight") &&
         visibleActiveItems.length > 0
       ) {
-        if (document.querySelector('[role="dialog"]')) {
-          return;
-        }
-
         e.preventDefault();
 
         // 1. If nothing is selected, select the first visible item
@@ -1212,10 +1174,13 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
         }
       }}
       onDrop={(e) => {
+        if (!e.dataTransfer?.types.includes("Files")) return;
         e.preventDefault();
+        e.stopPropagation();
         setIsDragOverOverlay(false);
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          onDropFilesToUpload(e.dataTransfer.files, {
+        const scan = scanDropDataTransfer(e.dataTransfer);
+        if (scan) {
+          onDropFilesToUpload(scan, {
             x: e.clientX,
             y: e.clientY,
           });
@@ -1261,6 +1226,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
           onClearSearch={() => {
             onCategoryFilterChange("all");
             onModifiedFilterChange("all");
+            onRatingFilterChange?.("all");
             onSearchChange?.("");
           }}
           onNavigate={onNavigateFolder}

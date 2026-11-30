@@ -14,6 +14,7 @@ import { decryptThumbnail, hexToBytes } from "@televault/crypto";
 import { parseExifFromBuffer, ExifData } from "../utils/exifParser";
 import { getCompanionItem, isLivePhotoItem } from "../utils/repairThumbnails";
 import { toast } from "./ui/Toaster";
+import { copyToClipboard } from "../lib/utils";
 
 interface DriveDetailsPanelProps {
   isOpen: boolean;
@@ -533,11 +534,14 @@ export const DriveDetailsPanel: React.FC<DriveDetailsPanelProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       if (!activeItem.sha256) return;
-                      navigator.clipboard.writeText(activeItem.sha256);
-                      setCopiedSha(true);
-                      setTimeout(() => setCopiedSha(false), 2000);
+                      if (await copyToClipboard(activeItem.sha256)) {
+                        setCopiedSha(true);
+                        setTimeout(() => setCopiedSha(false), 2000);
+                      } else {
+                        toast.error("Failed to copy SHA-256 to clipboard");
+                      }
                     }}
                     className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline cursor-pointer"
                   >

@@ -10,6 +10,7 @@ import { api, ApiDoctorResponse } from "../api";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
 import { BrandLogo } from "./ui/BrandLogo";
+import { copyToClipboard } from "../lib/utils";
 
 interface SetupWizardProps {
   onSetupComplete: (masterKey: CryptoKey, header: VaultHeader) => void;
@@ -91,10 +92,12 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const isRecoveryConfirmed =
     confirmedLastChars.toUpperCase().replace(/[\s-]/g, "") === expectedLast8;
 
-  const handleCopyRecoveryKey = () => {
-    navigator.clipboard.writeText(recoveryKeyFormatted);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 3000);
+  const handleCopyRecoveryKey = async () => {
+    const ok = await copyToClipboard(recoveryKeyFormatted);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+    }
   };
 
   const handleCreateVault = async () => {

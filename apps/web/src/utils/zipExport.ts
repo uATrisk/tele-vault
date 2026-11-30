@@ -84,18 +84,44 @@ export async function createZipStream({
   signal,
   onProgress,
 }: Omit<ZipExportOptions, "suggestedFilename">): Promise<Response> {
-  // 1. Gather all files to include, computing relative paths
+  // 1. Gather all files to include, computing unique relative paths
   const filesToExport: Array<{ item: ItemManifest; relativePath: string }> = [];
+  const usedPaths = new Set<string>();
+
+  const makeUniqueZipPath = (rawPath: string): string => {
+    const normKey = rawPath.toLowerCase();
+    if (!usedPaths.has(normKey)) {
+      usedPaths.add(normKey);
+      return rawPath;
+    }
+    const lastSlash = rawPath.lastIndexOf("/");
+    const dir = lastSlash >= 0 ? rawPath.slice(0, lastSlash + 1) : "";
+    const fileName = lastSlash >= 0 ? rawPath.slice(lastSlash + 1) : rawPath;
+    const dot = fileName.lastIndexOf(".");
+    const stem = dot > 0 ? fileName.slice(0, dot) : fileName;
+    const ext = dot > 0 ? fileName.slice(dot) : "";
+    let counter = 1;
+    let candidate = `${dir}${stem} (${counter})${ext}`;
+    while (usedPaths.has(candidate.toLowerCase())) {
+      counter++;
+      candidate = `${dir}${stem} (${counter})${ext}`;
+    }
+    usedPaths.add(candidate.toLowerCase());
+    return candidate;
+  };
 
   for (const target of targets) {
     if (target.kind === "folder") {
       const descendantIds = getDescendantIds(allItems, target.id);
       const descendantFiles = allItems.filter(
-        (i) => descendantIds.has(i.id) && i.kind !== "folder" && !i.trashed,
+        (i) =>
+          descendantIds.has(i.id) &&
+          i.kind !== "folder" &&
+          (target.trashed ? Boolean(i.trashed) : !i.trashed),
       );
 
       for (const file of descendantFiles) {
-        const trail = getBreadcrumbs(allItems, file.parentId ?? null);
+        const trail = getBreadcrumbs(allItems, file.parentId ?? null, true);
         const targetIndex = trail.findIndex((c) => c.id === target.id);
         const subPath =
           targetIndex !== -1
@@ -106,13 +132,13 @@ export async function createZipStream({
             : target.name;
         filesToExport.push({
           item: file,
-          relativePath: `${subPath}/${file.name}`,
+          relativePath: makeUniqueZipPath(`${subPath}/${file.name}`),
         });
       }
     } else {
       filesToExport.push({
         item: target,
-        relativePath: target.name,
+        relativePath: makeUniqueZipPath(target.name),
       });
     }
   }
@@ -128,12 +154,19 @@ export async function createZipStream({
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     let nextFilePromise: Promise<Uint8Array> | null =
       total > 1 ? fetchAndDecryptItem(filesToExport[1].item, masterKey, signal) : null;
+    nextFilePromise?.catch(() => {});
 
-    let currentBuffer = await fetchAndDecryptItem(
-      filesToExport[0].item,
-      masterKey,
-      signal,
-    );
+    let currentBuffer: Uint8Array;
+    try {
+      currentBuffer = await fetchAndDecryptItem(
+        filesToExport[0].item,
+        masterKey,
+        signal,
+      );
+    } catch (err) {
+      if (nextFilePromise) await nextFilePromise.catch(() => {});
+      throw err;
+    }
 
     for (let i = 0; i < total; i++) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -152,6 +185,7 @@ export async function createZipStream({
           nextIdx < total
             ? fetchAndDecryptItem(filesToExport[nextIdx].item, masterKey, signal)
             : null;
+        nextFilePromise?.catch(() => {});
       }
 
       yield {
@@ -210,7 +244,16 @@ export async function exportItemsAsZip(
 
   if (options.signal?.aborted) return null;
 
-  const zipResponse = await createZipStream(options);
+  let exportedTotal = options.targets.length;
+  const wrappedOptions: ZipExportOptions = {
+    ...options,
+    onProgress: (p) => {
+      exportedTotal = p.total;
+      onProgress?.(p);
+    },
+  };
+
+  const zipResponse = await createZipStream(wrappedOptions);
 
   if (fileHandle && zipResponse.body) {
     let writable: any = null;
@@ -218,8 +261,8 @@ export async function exportItemsAsZip(
       writable = await fileHandle.createWritable();
       await zipResponse.body.pipeTo(writable);
       onProgress?.({
-        current: options.targets.length,
-        total: options.targets.length,
+        current: exportedTotal,
+        total: exportedTotal,
         currentName: "Complete",
         stage: "done",
       });
@@ -239,8 +282,8 @@ export async function exportItemsAsZip(
     const zipBlob = await zipResponse.blob();
 
     onProgress?.({
-      current: options.targets.length,
-      total: options.targets.length,
+      current: exportedTotal,
+      total: exportedTotal,
       currentName: "Complete",
       stage: "done",
     });

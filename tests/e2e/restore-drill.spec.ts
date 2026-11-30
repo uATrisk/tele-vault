@@ -59,7 +59,7 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
       await page.fill('input[placeholder*="Last 8 chars"]', last8);
       await page.click('button:has-text("Initialize Vault")');
     } else {
-      await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+      await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
       await page.click('button[type="submit"]');
     }
 
@@ -89,7 +89,7 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
     await expect(page.locator("h1")).toContainText("Unlock TeleVault", {
       timeout: 15000,
     });
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
     await expect(page.locator("header").getByText("TeleVault")).toBeVisible({
       timeout: 15000,
@@ -159,7 +159,7 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
     await expect(page.locator("h1")).toContainText("Unlock TeleVault", {
       timeout: 15000,
     });
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
 
     await expect(page.locator("header").getByText("TeleVault")).toBeVisible({

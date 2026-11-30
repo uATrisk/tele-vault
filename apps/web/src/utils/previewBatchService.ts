@@ -94,6 +94,7 @@ export async function processSingleVideoPreview(
   masterKey: CryptoKey,
   onProgress?: (stage: string, pct?: number) => void,
   signal?: AbortSignal,
+  customUploadId?: string,
 ): Promise<ItemManifest> {
   if (signal?.aborted) throw new Error("Cancelled by user");
 
@@ -115,7 +116,7 @@ export async function processSingleVideoPreview(
   for (let idx = 0; idx < totalChunks; idx++) {
     if (signal?.aborted) throw new Error("Cancelled by user");
     const c = item.chunks[idx];
-    const cipherBytes = await api.downloadChunk(c.fileId);
+    const cipherBytes = await api.downloadChunk(c.fileId, signal);
     const plainBytes = await decryptChunk(
       fileKey,
       fileIdBytes,
@@ -180,83 +181,90 @@ export async function processSingleVideoPreview(
   );
 
   onProgress?.("Saving preview to vault...", 85);
-  const uploadId = `prev_${item.id}_${Date.now()}`;
+  const uploadId = customUploadId || `prev_${item.id}_${Date.now()}`;
   const uploadRes = await api.uploadChunk(
     uploadId,
     1000,
     encChunk,
     undefined,
     `prev_${item.name}.mp4`,
+    signal,
   );
 
   // Read-back verification of preview chunk
   onProgress?.("Verifying preview...", 92);
-  const downloadedCipher = await api.downloadChunk(uploadRes.fileId);
-  const decryptedPreview = await decryptChunk(
-    previewKey,
-    fileIdBytes,
-    0,
-    1,
-    downloadedCipher,
-  );
-  const actualPreviewSha = sha256Sync(decryptedPreview);
-  if (actualPreviewSha !== prevResult.sha256) {
-    // Delete bad chunk from Telegram if possible
+  let downloadedCipher: Uint8Array;
+  let decryptedPreview: Uint8Array;
+  let actualPreviewSha: string;
+  try {
+    downloadedCipher = await api.downloadChunk(uploadRes.fileId, signal);
+    decryptedPreview = await decryptChunk(
+      previewKey,
+      fileIdBytes,
+      0,
+      1,
+      downloadedCipher,
+    );
+    actualPreviewSha = sha256Sync(decryptedPreview);
+    if (actualPreviewSha !== prevResult.sha256) {
+      throw new Error("Preview read-back verification failed: SHA-256 mismatch");
+    }
+
+    // Update manifest with additive revision
+    onProgress?.("Updating vault...", 97);
+    const newRev = (item.rev || 1) + 1;
+    const updatedItem: ItemManifest = {
+      ...item,
+      rev: newRev,
+      preview: {
+        kind: "video",
+        mime: prevResult.mime || "video/mp4",
+        width: prevResult.width,
+        height: prevResult.height,
+        durationMs: prevResult.durationMs,
+        size: prevResult.size,
+        sha256: prevResult.sha256,
+        generator: (prevResult.generator as any) || "webcodecs-360p",
+        version: 2,
+        generatedAt: new Date().toISOString(),
+        isSampled: prevResult.isSampled,
+        chunks: [
+          {
+            idx: 1000,
+            messageId: uploadRes.messageId,
+            fileId: uploadRes.fileId,
+            size: encChunk.byteLength,
+          },
+        ],
+      },
+      previewReason: null,
+    };
+
+    const manifestKey = await deriveSubkey(masterKey, "manifest");
+    const encManifest = await encryptManifest(
+      manifestKey,
+      fileIdBytes,
+      newRev,
+      updatedItem,
+    );
+
+    await api.updateItem(updatedItem.id, bytesToHex(encManifest), item.rev || 1, [
+      {
+        idx: 1000,
+        messageId: uploadRes.messageId,
+        fileId: uploadRes.fileId,
+        size: encChunk.byteLength,
+      },
+    ]);
+
+    onProgress?.("Preview ready", 100);
+    return updatedItem;
+  } catch (err) {
     try {
       await api.cancelUpload(uploadId);
     } catch {}
-    throw new Error("Preview read-back verification failed: SHA-256 mismatch");
+    throw err;
   }
-
-  // Update manifest with additive revision
-  onProgress?.("Updating vault...", 97);
-  const newRev = (item.rev || 1) + 1;
-  const updatedItem: ItemManifest = {
-    ...item,
-    rev: newRev,
-    preview: {
-      kind: "video",
-      mime: "video/mp4",
-      width: prevResult.width,
-      height: prevResult.height,
-      durationMs: prevResult.durationMs,
-      size: prevResult.size,
-      sha256: prevResult.sha256,
-      generator: (prevResult.generator as any) || "webcodecs-360p",
-      version: 2,
-      generatedAt: new Date().toISOString(),
-      isSampled: prevResult.isSampled,
-      chunks: [
-        {
-          idx: 1000,
-          messageId: uploadRes.messageId,
-          fileId: uploadRes.fileId,
-          size: encChunk.byteLength,
-        },
-      ],
-    },
-    previewReason: null,
-  };
-
-  const manifestKey = await deriveSubkey(masterKey, "manifest");
-  const encManifest = await encryptManifest(
-    manifestKey,
-    fileIdBytes,
-    newRev,
-    updatedItem,
-  );
-
-  await api.updateItem(updatedItem.id, bytesToHex(encManifest), item.rev || 1, [
-    {
-      idx: 1000,
-      messageId: uploadRes.messageId,
-      fileId: uploadRes.fileId,
-      size: encChunk.byteLength,
-    },
-  ]);
-
-  onProgress?.("Preview ready", 100);
-  return updatedItem;
 }
 
 export class BackgroundPreviewManager {
@@ -371,6 +379,7 @@ export class BackgroundPreviewManager {
             masterKey,
             undefined,
             this.currentAbortController.signal,
+            uploadId,
           );
           Object.assign(eligible, updated);
         } catch (err: any) {

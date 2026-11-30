@@ -38,7 +38,7 @@ export default defineConfig({
       "X-Frame-Options": "DENY",
       "X-XSS-Protection": "0",
       "Content-Security-Policy":
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     },
     proxy: {
       "/api": {
@@ -57,7 +57,7 @@ export default defineConfig({
       "X-Frame-Options": "DENY",
       "X-XSS-Protection": "0",
       "Content-Security-Policy":
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     },
     proxy: {
       "/api": {

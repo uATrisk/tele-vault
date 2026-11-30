@@ -30,6 +30,7 @@ interface CheckFilesModalProps {
   vaultItems: ItemManifest[];
   masterKey?: CryptoKey | null;
   onRestoreItem?: (id: string) => void;
+  onItemUpdated?: (item: ItemManifest) => void;
   onCheckCompleted?: (results: FileCheckResult[]) => void;
   onRunComparison?: (results: CheckFilesResult) => void;
 }
@@ -40,6 +41,7 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
   vaultItems,
   masterKey = null,
   onRestoreItem,
+  onItemUpdated,
   onCheckCompleted,
   onRunComparison,
 }) => {
@@ -50,6 +52,7 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
     "all",
   );
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handlePickFolder = async () => {
@@ -89,8 +92,13 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-    startCheck(Array.from(fileList));
+    if (!fileList || fileList.length === 0) {
+      e.target.value = "";
+      return;
+    }
+    const pickedFiles = Array.from(fileList);
+    e.target.value = "";
+    startCheck(pickedFiles);
   };
 
   const startCheck = async (files: File[]) => {
@@ -142,8 +150,10 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
     const a = document.createElement("a");
     a.href = url;
     a.download = `televault-check-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleVerifyItem = async (vaultItemId: string) => {
@@ -152,14 +162,20 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
     if (!item) return;
 
     setVerifyingId(vaultItemId);
+    setVerifyError(null);
     try {
-      await verifyItemReadback(item, masterKey);
+      const res = await verifyItemReadback(item, masterKey);
+      if (res.updatedItem) {
+        onItemUpdated?.(res.updatedItem);
+      }
       // Update local result status to verified
       setResults((prev) =>
         prev.map((r) =>
           r.vaultItemId === vaultItemId ? { ...r, status: "verified" } : r,
         ),
       );
+    } catch (err: any) {
+      setVerifyError(err?.message || "Read-back verification failed");
     } finally {
       setVerifyingId(null);
     }
@@ -236,6 +252,11 @@ export const CheckFilesModal: React.FC<CheckFilesModalProps> = ({
 
           {/* Body Area */}
           <div className="flex-1 overflow-y-auto py-4 space-y-4 min-h-[300px]">
+            {verifyError && (
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                {verifyError}
+              </div>
+            )}
             {isRunning && progress && (
               <div className="bg-surface-secondary/50 rounded-xl p-4 border border-divider/30 space-y-2">
                 <div className="flex items-center justify-between text-xs text-text-secondary font-medium">

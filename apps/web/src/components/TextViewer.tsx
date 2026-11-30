@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from "react";
 import { Icon } from "./ui/Icon";
 import { formatBytes } from "../utils/folderTree";
+import { copyToClipboard } from "../lib/utils";
 
 interface TextViewerProps {
+  blob?: Blob | null;
   blobUrl: string;
   name: string;
   size: number;
 }
 
 export const TextViewer: React.FC<TextViewerProps> = ({
+  blob,
   blobUrl,
   name,
   size,
@@ -23,8 +26,14 @@ export const TextViewer: React.FC<TextViewerProps> = ({
     setIsLoading(true);
     setError(null);
 
-    fetch(blobUrl)
-      .then((res) => res.text())
+    const loadText = blob
+      ? blob.text()
+      : fetch(blobUrl).then((res) => {
+          if (!res.ok) throw new Error(`Failed to load document (${res.status})`);
+          return res.text();
+        });
+
+    loadText
       .then((text) => {
         if (active) {
           setContent(text);
@@ -41,13 +50,14 @@ export const TextViewer: React.FC<TextViewerProps> = ({
     return () => {
       active = false;
     };
-  }, [blobUrl]);
+  }, [blob, blobUrl]);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(content).then(() => {
+  const handleCopy = async () => {
+    const ok = await copyToClipboard(content);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    });
+    }
   };
 
   const lines = content.split("\n");

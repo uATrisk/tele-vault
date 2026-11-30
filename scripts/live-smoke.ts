@@ -11,25 +11,19 @@ import {
 } from "@televault/crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isDirectCliEntry, readDevVarsFile } from "./cli-utils";
 
 export async function runLiveSmokeCLI() {
   console.log("============================================");
   console.log("   TeleVault Live Smoke Test (Telegram)     ");
   console.log("============================================\n");
 
-  let botToken = process.env.TELEGRAM_BOT_TOKEN;
-  let chatId = process.env.TELEGRAM_CHAT_ID;
+  const devVars = readDevVarsFile(path.join(process.cwd(), ".dev.vars"));
+  const botToken =
+    process.env.TELEGRAM_BOT_TOKEN || devVars.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID || devVars.TELEGRAM_CHAT_ID;
   const envMode = process.env.ENVIRONMENT || "dev";
-  const apiBase = process.env.TELEGRAM_API_BASE;
-
-  const devVarsPath = path.join(process.cwd(), ".dev.vars");
-  if (fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, "utf8");
-    const tokenMatch = devVars.match(/TELEGRAM_BOT_TOKEN=(.+)/);
-    const chatMatch = devVars.match(/TELEGRAM_CHAT_ID=(.+)/);
-    if (tokenMatch) botToken = tokenMatch[1].trim();
-    if (chatMatch) chatId = chatMatch[1].trim();
-  }
+  const apiBase = process.env.TELEGRAM_API_BASE || devVars.TELEGRAM_API_BASE;
 
   if (!botToken || !chatId) {
     console.error("❌ Missing credentials! Please run `npm run setup` first.");
@@ -81,7 +75,7 @@ export async function runLiveSmokeCLI() {
     `✅ Chunk encrypted: ${encryptedChunk.length} bytes (IV + Ciphertext + Tag)\n`,
   );
 
-  // 3. Upload to Real Telegram Channel
+  // 3-5. Upload -> Download/Decrypt -> Guarantee cleanup
   console.log(
     "Step 3: Uploading encrypted test document to Telegram channel...",
   );
@@ -90,37 +84,47 @@ export async function runLiveSmokeCLI() {
     `✅ Uploaded to Telegram! Message ID: ${uploadRes.messageId}, File ID: ${uploadRes.fileId}\n`,
   );
 
-  // 4. Download from Telegram & Decrypt
-  console.log(
-    "Step 4: Downloading chunk from Telegram and decrypting in WebCrypto...",
-  );
-  const filePath = await tg.getFile(uploadRes.fileId);
-  const streamRes = await tg.getDownloadStream(filePath);
-  const downloadedBytes = new Uint8Array(await streamRes.arrayBuffer());
-  const decryptedBytes = await decryptChunk(
-    fileKey,
-    fileIdBytes,
-    0,
-    1,
-    downloadedBytes,
-  );
-
-  const decryptedText = new TextDecoder().decode(decryptedBytes);
-  const expectedText = new TextDecoder().decode(samplePlaintext);
-
-  if (decryptedText !== expectedText) {
-    throw new Error(
-      "Decrypted payload mismatch! Integrity verification failed.",
+  try {
+    console.log(
+      "Step 4: Downloading chunk from Telegram and decrypting in WebCrypto...",
     );
-  }
-  console.log(
-    `✅ Decryption successful! Verified payload: "${decryptedText}"\n`,
-  );
+    const filePath = await tg.getFile(uploadRes.fileId);
+    const streamRes = await tg.getDownloadStream(filePath);
+    const downloadedBytes = new Uint8Array(await streamRes.arrayBuffer());
+    const decryptedBytes = await decryptChunk(
+      fileKey,
+      fileIdBytes,
+      0,
+      1,
+      downloadedBytes,
+    );
 
-  // 5. Clean up Telegram Message
-  console.log("Step 5: Cleaning up test message from Telegram channel...");
-  await tg.deleteMessage(uploadRes.messageId);
-  console.log(`✅ Test message ${uploadRes.messageId} deleted successfully.\n`);
+    const decryptedText = new TextDecoder().decode(decryptedBytes);
+    const expectedText = new TextDecoder().decode(samplePlaintext);
+
+    if (decryptedText !== expectedText) {
+      throw new Error(
+        "Decrypted payload mismatch! Integrity verification failed.",
+      );
+    }
+    console.log(
+      `✅ Decryption successful! Verified payload: "${decryptedText}"\n`,
+    );
+  } finally {
+    console.log("Step 5: Cleaning up test message from Telegram channel...");
+    await tg
+      .deleteMessage(uploadRes.messageId)
+      .then(() =>
+        console.log(
+          `✅ Test message ${uploadRes.messageId} deleted successfully.\n`,
+        ),
+      )
+      .catch((e: Error) =>
+        console.warn(
+          `⚠️ Could not clean up test message ${uploadRes.messageId}: ${e.message}`,
+        ),
+      );
+  }
 
   // 6. 15 MiB Single-Chunk Stress Test
   console.log(
@@ -150,31 +154,44 @@ export async function runLiveSmokeCLI() {
     `✅ 15 MiB chunk uploaded! Message ID: ${upload15Res.messageId}, File ID: ${upload15Res.fileId}`,
   );
 
-  const filePath15 = await tg.getFile(upload15Res.fileId);
-  const stream15 = await tg.getDownloadStream(filePath15);
-  const downloaded15 = new Uint8Array(await stream15.arrayBuffer());
-  const dec15 = await decryptChunk(
-    fileKey15,
-    fileId15Bytes,
-    0,
-    1,
-    downloaded15,
-  );
-  const hash15Actual = (await import("node:crypto"))
-    .createHash("sha256")
-    .update(dec15)
-    .digest("hex");
-
-  if (hash15Actual !== hash15Expected) {
-    throw new Error(
-      "15 MiB chunk SHA-256 mismatch! Integrity verification failed.",
+  try {
+    const filePath15 = await tg.getFile(upload15Res.fileId);
+    const stream15 = await tg.getDownloadStream(filePath15);
+    const downloaded15 = new Uint8Array(await stream15.arrayBuffer());
+    const dec15 = await decryptChunk(
+      fileKey15,
+      fileId15Bytes,
+      0,
+      1,
+      downloaded15,
     );
+    const hash15Actual = (await import("node:crypto"))
+      .createHash("sha256")
+      .update(dec15)
+      .digest("hex");
+
+    if (hash15Actual !== hash15Expected) {
+      throw new Error(
+        "15 MiB chunk SHA-256 mismatch! Integrity verification failed.",
+      );
+    }
+    console.log(
+      `✅ 15 MiB chunk decrypted & SHA-256 verified identically: ${hash15Actual}`,
+    );
+  } finally {
+    await tg
+      .deleteMessage(upload15Res.messageId)
+      .then(() =>
+        console.log(
+          `✅ 15 MiB test message ${upload15Res.messageId} cleaned up.\n`,
+        ),
+      )
+      .catch((e: Error) =>
+        console.warn(
+          `⚠️ Could not clean up 15 MiB test message ${upload15Res.messageId}: ${e.message}`,
+        ),
+      );
   }
-  console.log(
-    `✅ 15 MiB chunk decrypted & SHA-256 verified identically: ${hash15Actual}`,
-  );
-  await tg.deleteMessage(upload15Res.messageId);
-  console.log(`✅ 15 MiB test message ${upload15Res.messageId} cleaned up.\n`);
 
   // 7. 40 MB Multi-Chunk Stress Test (3 Chunks: 16 MiB, 16 MiB, 8 MiB)
   console.log("Step 7: Running 40 MB multi-chunk upload test (3 chunks)...");
@@ -269,7 +286,7 @@ export async function runLiveSmokeCLI() {
   console.log("============================================\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectCliEntry(import.meta.url)) {
   runLiveSmokeCLI().catch((err) => {
     console.error("❌ Live smoke test failed:", err);
     process.exit(1);

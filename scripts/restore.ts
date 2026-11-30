@@ -1,6 +1,7 @@
 // TeleVault Disaster Recovery Restore CLI
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isDirectCliEntry, readDevVarsFile } from "./cli-utils";
 
 export interface RestoreCLIOptions {
   force?: boolean;
@@ -8,6 +9,21 @@ export interface RestoreCLIOptions {
   yes?: boolean;
   workerUrl?: string;
   accessToken?: string;
+}
+
+export function isLocalHostname(urlStr: string): boolean {
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]"
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function parseRestoreArgs(argv: string[]): {
@@ -31,17 +47,17 @@ export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
   const force = options.force ?? parsed.force;
   const remote = options.remote ?? parsed.remote;
   const yes = options.yes ?? parsed.yes;
-  let accessToken = options.accessToken || process.env.ACCESS_TOKEN;
+  const devVars = readDevVarsFile();
+  let accessToken =
+    options.accessToken || process.env.ACCESS_TOKEN || devVars.ACCESS_TOKEN;
   const workerUrl = (
     options.workerUrl ||
     process.env.WORKER_URL ||
     "http://127.0.0.1:8787"
   ).replace(/\/+$/, "");
 
-  // Safety: if the worker URL looks like a remote (non-localhost) address,
-  // require explicit --remote and --yes flags to prevent accidental production writes.
-  const isRemoteUrl =
-    !workerUrl.includes("127.0.0.1") && !workerUrl.includes("localhost");
+  // Safety: check parsed URL hostname rather than substring matching
+  const isRemoteUrl = !isLocalHostname(workerUrl);
   if (isRemoteUrl && !remote) {
     console.error(
       "❌ Safety guard: the target worker URL appears to be remote.",
@@ -68,14 +84,6 @@ export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
     console.warn(
       "⚠️  REMOTE mode: restore will write to the remote D1 database. Proceeding...",
     );
-  }
-
-  // Try reading ACCESS_TOKEN from .dev.vars if not in env
-  const devVarsPath = path.join(process.cwd(), ".dev.vars");
-  if (!accessToken && fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, "utf8");
-    const tokenMatch = devVars.match(/ACCESS_TOKEN=(.+)/);
-    if (tokenMatch) accessToken = tokenMatch[1].trim();
   }
 
   if (!accessToken) {
@@ -172,6 +180,6 @@ export async function runRestoreCLI(options: RestoreCLIOptions = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectCliEntry(import.meta.url)) {
   runRestoreCLI().catch(console.error);
 }

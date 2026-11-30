@@ -18,9 +18,18 @@ export interface FileTypeMeta {
   previewable: boolean;
 }
 
+function isUntrustedHtmlFile(lowerMime: string, lowerName: string): boolean {
+  return (
+    lowerMime === "text/html" ||
+    lowerMime === "application/xhtml+xml" ||
+    /\.(html?|xhtml)$/i.test(lowerName)
+  );
+}
+
 export function isTextFile(mime?: string, name?: string): boolean {
   const lowerMime = (mime || "").toLowerCase();
   const lowerName = (name || "").toLowerCase();
+  if (isUntrustedHtmlFile(lowerMime, lowerName)) return false;
   if (lowerMime.startsWith("text/")) return true;
   if (
     lowerMime === "application/json" ||
@@ -30,7 +39,7 @@ export function isTextFile(mime?: string, name?: string): boolean {
   ) {
     return true;
   }
-  return /\.(txt|md|markdown|json|csv|tsv|log|js|jsx|ts|tsx|html|css|scss|py|rs|go|c|cpp|h|java|sh|bash|zsh|yaml|yml|xml|sql|env|ini|conf|toml)$/i.test(
+  return /\.(txt|md|markdown|json|csv|tsv|log|js|jsx|ts|tsx|css|scss|py|rs|go|c|cpp|h|java|sh|bash|zsh|yaml|yml|xml|sql|env|ini|conf|toml)$/i.test(
     lowerName,
   );
 }
@@ -129,12 +138,13 @@ export function getFileTypeMeta(
   }
 
   if (
-    lowerMime.includes("text/") ||
-    lowerMime.includes("word") ||
-    lowerMime.includes("document") ||
-    lowerMime.includes("presentation") ||
-    lowerMime.includes("powerpoint") ||
-    /\.(txt|md|doc|docx|ppt|pptx|rtf|json|xml|html)$/i.test(lowerName)
+    !isUntrustedHtmlFile(lowerMime, lowerName) &&
+    (lowerMime.includes("text/") ||
+      lowerMime.includes("word") ||
+      lowerMime.includes("document") ||
+      lowerMime.includes("presentation") ||
+      lowerMime.includes("powerpoint") ||
+      /\.(txt|md|doc|docx|ppt|pptx|rtf|json|xml)$/i.test(lowerName))
   ) {
     const isText = isTextFile(lowerMime, lowerName);
     return {

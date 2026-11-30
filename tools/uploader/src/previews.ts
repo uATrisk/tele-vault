@@ -14,8 +14,8 @@ import {
 } from "@televault/crypto";
 import { WorkerApiClient } from "./api-client";
 
-function execCmd(cmd: string): string {
-  return child_process.execSync(cmd, {
+function execFileCmd(bin: string, args: string[]): string {
+  return child_process.execFileSync(bin, args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -75,11 +75,37 @@ export class PreviewGenerator {
     const HARD_CAP_BYTES = 14 * 1024 * 1024; // 14 MB
     let durationSec = 60;
     try {
-      const probeDur = execCmd(
-        `ffprobe -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 "${srcPath}"`,
-      ).trim();
-      const parsedDur = parseFloat(probeDur);
-      if (!isNaN(parsedDur) && parsedDur > 0) durationSec = parsedDur;
+      const parseValidDur = (raw: string) => {
+        const parsed = parseFloat(raw.trim());
+        return !isNaN(parsed) && parsed > 0 ? parsed : null;
+      };
+      const streamDur = parseValidDur(
+        execFileCmd("ffprobe", [
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=duration",
+          "-of",
+          "csv=p=0",
+          srcPath,
+        ]),
+      );
+      const formatDur =
+        streamDur ??
+        parseValidDur(
+          execFileCmd("ffprobe", [
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            srcPath,
+          ]),
+        );
+      if (formatDur !== null) durationSec = formatDur;
     } catch {}
 
     const isLongVideo = durationSec > 600; // >10 min
@@ -87,29 +113,75 @@ export class PreviewGenerator {
     let generator = "ffmpeg-360p";
 
     const generateContinuous = (targetVBitrate: number) => {
+      const scaleFilter =
+        "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2";
       let vcodec = "h264_videotoolbox";
       try {
-        execCmd(
-          `ffmpeg -y -i "${srcPath}" ` +
-            `-vf "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
-            `-c:v ${vcodec} -b:v ${targetVBitrate} -pix_fmt yuv420p ` +
-            `-color_primaries bt709 -color_trc bt709 -colorspace bt709 ` +
-            `-c:a aac -b:a 64k -ac 2 -ar 44100 ` +
-            `-movflags +faststart ` +
-            `"${outPath}"`,
-        );
+        execFileCmd("ffmpeg", [
+          "-y",
+          "-i",
+          srcPath,
+          "-vf",
+          scaleFilter,
+          "-c:v",
+          vcodec,
+          "-b:v",
+          String(targetVBitrate),
+          "-pix_fmt",
+          "yuv420p",
+          "-color_primaries",
+          "bt709",
+          "-color_trc",
+          "bt709",
+          "-colorspace",
+          "bt709",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "64k",
+          "-ac",
+          "2",
+          "-ar",
+          "44100",
+          "-movflags",
+          "+faststart",
+          outPath,
+        ]);
       } catch {
         // Fallback to libx264 if VideoToolbox is unavailable
         vcodec = "libx264";
-        execCmd(
-          `ffmpeg -y -i "${srcPath}" ` +
-            `-vf "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
-            `-c:v ${vcodec} -preset veryfast -b:v ${targetVBitrate} -pix_fmt yuv420p ` +
-            `-color_primaries bt709 -color_trc bt709 -colorspace bt709 ` +
-            `-c:a aac -b:a 64k -ac 2 -ar 44100 ` +
-            `-movflags +faststart ` +
-            `"${outPath}"`,
-        );
+        execFileCmd("ffmpeg", [
+          "-y",
+          "-i",
+          srcPath,
+          "-vf",
+          scaleFilter,
+          "-c:v",
+          vcodec,
+          "-preset",
+          "veryfast",
+          "-b:v",
+          String(targetVBitrate),
+          "-pix_fmt",
+          "yuv420p",
+          "-color_primaries",
+          "bt709",
+          "-color_trc",
+          "bt709",
+          "-colorspace",
+          "bt709",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "64k",
+          "-ac",
+          "2",
+          "-ar",
+          "44100",
+          "-movflags",
+          "+faststart",
+          outPath,
+        ]);
       }
       generator = `ffmpeg-360p-${vcodec}`;
     };
@@ -136,16 +208,39 @@ export class PreviewGenerator {
         ];
 
         const clipPaths: string[] = [];
+        const scaleFilter =
+          "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2";
         for (let idx = 0; idx < clipStarts.length; idx++) {
           const s = clipStarts[idx];
           const clipFile = path.join(tmpDir, `clip_${idx}.mp4`);
-          execCmd(
-            `ffmpeg -y -ss ${s} -t ${clipDur} -i "${srcPath}" ` +
-              `-vf "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2" ` +
-              `-c:v libx264 -preset veryfast -b:v 500k -pix_fmt yuv420p ` +
-              `-c:a aac -b:a 64k -ac 2 -ar 44100 ` +
-              `"${clipFile}"`,
-          );
+          execFileCmd("ffmpeg", [
+            "-y",
+            "-ss",
+            String(s),
+            "-t",
+            String(clipDur),
+            "-i",
+            srcPath,
+            "-vf",
+            scaleFilter,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-b:v",
+            "500k",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "64k",
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            clipFile,
+          ]);
           if (fs.existsSync(clipFile) && fs.statSync(clipFile).size > 0) {
             clipPaths.push(clipFile);
           }
@@ -158,12 +253,25 @@ export class PreviewGenerator {
         const concatList = path.join(tmpDir, "concat.txt");
         fs.writeFileSync(
           concatList,
-          clipPaths.map((cp) => `file '${cp}'`).join("\n"),
+          clipPaths
+            .map((cp) => `file '${cp.replace(/'/g, "'\\''")}'`)
+            .join("\n"),
         );
 
-        execCmd(
-          `ffmpeg -y -f concat -safe 0 -i "${concatList}" -c copy -movflags +faststart "${outPath}"`,
-        );
+        execFileCmd("ffmpeg", [
+          "-y",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          concatList,
+          "-c",
+          "copy",
+          "-movflags",
+          "+faststart",
+          outPath,
+        ]);
       } finally {
         try {
           fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -213,9 +321,17 @@ export class PreviewGenerator {
     let durationMs: number | undefined;
 
     try {
-      const probeStr = execCmd(
-        `ffprobe -v error -select_streams v:0 -show_entries stream=width,height,duration -of csv=p=0:s=x "${outPath}"`,
-      ).trim();
+      const probeStr = execFileCmd("ffprobe", [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height,duration",
+        "-of",
+        "csv=p=0:s=x",
+        outPath,
+      ]).trim();
       const parts = probeStr.split("x");
       if (parts.length >= 2) {
         width = parseInt(parts[0], 10) || width;
@@ -243,9 +359,16 @@ export class PreviewGenerator {
     // 1. Try macOS sips
     if (fs.existsSync("/usr/bin/sips")) {
       try {
-        execCmd(
-          `/usr/bin/sips -s format jpeg -Z 2560 "${srcPath}" --out "${outPath}"`,
-        );
+        execFileCmd("/usr/bin/sips", [
+          "-s",
+          "format",
+          "jpeg",
+          "-Z",
+          "2560",
+          srcPath,
+          "--out",
+          outPath,
+        ]);
         if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
           converted = true;
         }
@@ -257,17 +380,26 @@ export class PreviewGenerator {
     // 2. Fallback to ffmpeg
     if (!converted) {
       generator = "ffmpeg-image";
-      execCmd(
-        `ffmpeg -y -i "${srcPath}" -vf "scale='min(2560,iw)':-2" "${outPath}"`,
-      );
+      execFileCmd("ffmpeg", [
+        "-y",
+        "-i",
+        srcPath,
+        "-vf",
+        "scale='min(2560,iw)':-2",
+        outPath,
+      ]);
     }
 
     let width = 2560;
     let height = 1440;
     try {
-      const out = execCmd(
-        `/usr/bin/sips -g pixelWidth -g pixelHeight "${outPath}"`,
-      );
+      const out = execFileCmd("/usr/bin/sips", [
+        "-g",
+        "pixelWidth",
+        "-g",
+        "pixelHeight",
+        outPath,
+      ]);
       const wMatch = out.match(/pixelWidth:\s*(\d+)/);
       const hMatch = out.match(/pixelHeight:\s*(\d+)/);
       if (wMatch) width = parseInt(wMatch[1], 10);
@@ -459,17 +591,43 @@ export class PreviewGenerator {
       if (isVid) {
         let ok = false;
         try {
-          execCmd(
-            `ffmpeg -y -ss 0.5 -i "${srcPath}" -vf "scale='min(320,iw)':-2" -map_metadata -1 -vframes 1 -q:v 7 "${tmpOut}"`,
-          );
+          execFileCmd("ffmpeg", [
+            "-y",
+            "-ss",
+            "0.5",
+            "-i",
+            srcPath,
+            "-vf",
+            "scale='min(320,iw)':-2",
+            "-map_metadata",
+            "-1",
+            "-vframes",
+            "1",
+            "-q:v",
+            "7",
+            tmpOut,
+          ]);
           if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0) ok = true;
         } catch {}
 
         if (!ok) {
           try {
-            execCmd(
-              `ffmpeg -y -ss 0 -i "${srcPath}" -vf "scale='min(320,iw)':-2" -map_metadata -1 -vframes 1 -q:v 7 "${tmpOut}"`,
-            );
+            execFileCmd("ffmpeg", [
+              "-y",
+              "-ss",
+              "0",
+              "-i",
+              srcPath,
+              "-vf",
+              "scale='min(320,iw)':-2",
+              "-map_metadata",
+              "-1",
+              "-vframes",
+              "1",
+              "-q:v",
+              "7",
+              tmpOut,
+            ]);
           } catch {}
         }
       } else {
@@ -477,9 +635,19 @@ export class PreviewGenerator {
         let ok = false;
         if (fs.existsSync("/usr/bin/sips")) {
           try {
-            execCmd(
-              `/usr/bin/sips -s format jpeg -s formatOptions 65 -Z 320 "${srcPath}" --out "${tmpOut}"`,
-            );
+            execFileCmd("/usr/bin/sips", [
+              "-s",
+              "format",
+              "jpeg",
+              "-s",
+              "formatOptions",
+              "65",
+              "-Z",
+              "320",
+              srcPath,
+              "--out",
+              tmpOut,
+            ]);
             if (fs.existsSync(tmpOut) && fs.statSync(tmpOut).size > 0)
               ok = true;
           } catch {}
@@ -488,9 +656,18 @@ export class PreviewGenerator {
         // Fallback to ffmpeg (e.g. for DNG/RAW)
         if (!ok) {
           try {
-            execCmd(
-              `ffmpeg -y -i "${srcPath}" -vf "scale='min(320,iw)':-2" -map_metadata -1 -q:v 7 "${tmpOut}"`,
-            );
+            execFileCmd("ffmpeg", [
+              "-y",
+              "-i",
+              srcPath,
+              "-vf",
+              "scale='min(320,iw)':-2",
+              "-map_metadata",
+              "-1",
+              "-q:v",
+              "7",
+              tmpOut,
+            ]);
           } catch {}
         }
       }
@@ -505,18 +682,32 @@ export class PreviewGenerator {
 
       if (size > HARD_CAP_BYTES && fs.existsSync("/usr/bin/sips")) {
         try {
-          execCmd(
-            `/usr/bin/sips -s formatOptions 45 -Z 240 "${tmpOut}" --out "${tmpOut}"`,
-          );
+          execFileCmd("/usr/bin/sips", [
+            "-s",
+            "formatOptions",
+            "45",
+            "-Z",
+            "240",
+            tmpOut,
+            "--out",
+            tmpOut,
+          ]);
           size = fs.statSync(tmpOut).size;
         } catch {}
       }
 
       if (size > HARD_CAP_BYTES && fs.existsSync("/usr/bin/sips")) {
         try {
-          execCmd(
-            `/usr/bin/sips -s formatOptions 35 -Z 160 "${tmpOut}" --out "${tmpOut}"`,
-          );
+          execFileCmd("/usr/bin/sips", [
+            "-s",
+            "formatOptions",
+            "35",
+            "-Z",
+            "160",
+            tmpOut,
+            "--out",
+            tmpOut,
+          ]);
         } catch {}
       }
 

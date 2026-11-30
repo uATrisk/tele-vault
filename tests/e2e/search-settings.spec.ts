@@ -17,7 +17,7 @@ test.describe("Search Options, Filters, Logo, and Settings E2E", () => {
 
     // 3. Unlock with passphrase
     await expect(page.locator("h1")).toContainText("Unlock TeleVault");
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
 
     // Wait for main vault view

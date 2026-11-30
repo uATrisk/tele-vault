@@ -17,6 +17,10 @@ import { api } from "../api";
 import { DriveEmptyState } from "./DriveEmptyState";
 import { DriveUploadingCard, isMediaUpload } from "./DriveMainView";
 import type { UploadQueueItem } from "../upload/uploader";
+import {
+  scanDropDataTransfer,
+  ScannedUploadFile,
+} from "../upload/folderUpload";
 import { TimelinePhotoCard } from "./TimelinePhotoCard";
 import { Menu, MenuItemProps } from "./ui/Menu";
 import {
@@ -41,7 +45,7 @@ interface TimelineGridProps {
   onToggleSelect: (id: string, e?: React.MouseEvent) => void;
   onItemClick: (item: ItemManifest) => void;
   onDropFiles: (
-    files: FileList | File[],
+    files: FileList | File[] | ScannedUploadFile[] | Promise<ScannedUploadFile[]>,
     originCoords?: { x: number; y: number },
   ) => void;
   filterLabel?: string;
@@ -107,6 +111,8 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
     {},
   );
   const hoverTimerRef = useRef<any>(null);
+  const liveHoverAbortRef = useRef<AbortController | null>(null);
+  const activeHoverTargetRef = useRef<string | null>(null);
   const liveHoverCacheRef = useRef<Map<string, string>>(new Map());
 
   const handleLiveCardMouseEnter = useCallback(
@@ -115,15 +121,25 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
       const companion = getCompanionItem(item, allLibraryItems || items);
       if (!companion || !isVideoItem(companion)) return;
 
+      activeHoverTargetRef.current = item.id;
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      liveHoverAbortRef.current?.abort();
+
       hoverTimerRef.current = setTimeout(async () => {
+        if (activeHoverTargetRef.current !== item.id) return;
+
         // If already in memory cache, display immediately
         if (liveHoverCacheRef.current.has(companion.id)) {
           const cachedUrl = liveHoverCacheRef.current.get(companion.id)!;
+          liveHoverCacheRef.current.delete(companion.id);
+          liveHoverCacheRef.current.set(companion.id, cachedUrl);
           setLiveHoverUrls((prev) => ({ ...prev, [item.id]: cachedUrl }));
           setActiveLiveHoverId(item.id);
           return;
         }
+
+        const ac = new AbortController();
+        liveHoverAbortRef.current = ac;
 
         try {
           const shouldLoadPreview = Boolean(
@@ -134,6 +150,7 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
           const chunksToLoad = shouldLoadPreview
             ? companion.preview!.chunks
             : companion.chunks;
+          if (!chunksToLoad || chunksToLoad.length === 0) return;
           const totalChunks = chunksToLoad.length;
           const subkeyLabel = shouldLoadPreview
             ? `file/${companion.id}/preview`
@@ -143,7 +160,7 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
 
           const decryptedChunks = await Promise.all(
             chunksToLoad.map(async (c, idx) => {
-              const cipherBytes = await api.downloadChunk(c.fileId);
+              const cipherBytes = await api.downloadChunk(c.fileId, ac.signal);
               return await decryptChunk(
                 fileKey,
                 fileIdBytes,
@@ -153,6 +170,10 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
               );
             }),
           );
+
+          if (ac.signal.aborted || activeHoverTargetRef.current !== item.id) {
+            return;
+          }
 
           const totalBytes = decryptedChunks.reduce(
             (acc, c) => acc + c.byteLength,
@@ -168,14 +189,33 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
           const isChromium =
             typeof navigator !== "undefined" &&
             /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
-          const mime = isChromium ? "video/mp4" : "video/quicktime";
+          const mime = shouldLoadPreview
+            ? companion.preview?.mime || "video/mp4"
+            : isChromium
+              ? "video/mp4"
+              : companion.mime || "video/quicktime";
           const blob = new Blob([fullBuffer as BlobPart], { type: mime });
           const objUrl = URL.createObjectURL(blob);
+
+          if (liveHoverCacheRef.current.size >= 10) {
+            const oldestId = liveHoverCacheRef.current.keys().next().value;
+            if (oldestId !== undefined) {
+              const oldUrl = liveHoverCacheRef.current.get(oldestId);
+              liveHoverCacheRef.current.delete(oldestId);
+              if (oldUrl) URL.revokeObjectURL(oldUrl);
+            }
+          }
+
           liveHoverCacheRef.current.set(companion.id, objUrl);
+          if (ac.signal.aborted || activeHoverTargetRef.current !== item.id) {
+            return;
+          }
           setLiveHoverUrls((prev) => ({ ...prev, [item.id]: objUrl }));
           setActiveLiveHoverId(item.id);
-        } catch (err) {
-          console.error("Live photo hover playback failed:", err);
+        } catch (err: any) {
+          if (err?.name !== "AbortError") {
+            console.error("Live photo hover playback failed:", err);
+          }
         }
       }, 250);
     },
@@ -183,21 +223,27 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
   );
 
   const handleLiveCardMouseLeave = useCallback(() => {
+    activeHoverTargetRef.current = null;
     if (hoverTimerRef.current) {
       clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
+    liveHoverAbortRef.current?.abort();
+    liveHoverAbortRef.current = null;
     setActiveLiveHoverId(null);
   }, []);
 
   useEffect(() => {
     return () => {
+      activeHoverTargetRef.current = null;
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      liveHoverAbortRef.current?.abort();
       for (const url of liveHoverCacheRef.current.values()) {
         try {
           URL.revokeObjectURL(url);
         } catch {}
       }
+      liveHoverCacheRef.current.clear();
     };
   }, []);
 
@@ -835,9 +881,13 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
       passive: false,
     });
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    window.addEventListener("blur", handlePointerUp);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+      window.removeEventListener("blur", handlePointerUp);
     };
   }, [onSetSelection]);
 
@@ -875,11 +925,18 @@ const TimelineGridComponent: React.FC<TimelineGridProps> = ({
         ref={parentRef}
         onPointerDown={handleGridPointerDown}
         className="flex-1 h-full bg-transparent overflow-y-auto p-4 sm:p-6 select-none relative"
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types.includes("Files")) {
+            e.preventDefault();
+          }
+        }}
         onDrop={(e) => {
+          if (!e.dataTransfer?.types.includes("Files")) return;
           e.preventDefault();
-          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            onDropFiles(e.dataTransfer.files, {
+          e.stopPropagation();
+          const scan = scanDropDataTransfer(e.dataTransfer);
+          if (scan) {
+            onDropFiles(scan, {
               x: e.clientX,
               y: e.clientY,
             });

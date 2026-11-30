@@ -194,6 +194,9 @@ export async function rewrapVault(
   currentHeader: VaultHeader,
   iterations = 600_000,
 ): Promise<VaultHeader> {
+  if (!rawMasterKey || rawMasterKey.length !== 32) {
+    throw new Error("Master key must be exactly 32 bytes (256 bits)");
+  }
   const newSalt = randomBytes(16);
   const newIv = randomBytes(12);
 

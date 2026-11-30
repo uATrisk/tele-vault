@@ -325,7 +325,7 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
                         ) : (
                           <span className="text-amber-600 dark:text-amber-400">
                             Outdated: Vault has new uploads since last rehearsal
-                            at $
+                            at{" "}
                             {new Date(rehearsal.timestamp).toLocaleTimeString()}
                             . Please re-rehearse.
                           </span>
@@ -385,7 +385,7 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
                         `Downloaded at ${new Date(lastRecoveryDownload).toLocaleTimeString()}. Keep this file safe.`
                       ) : (
                         <span className="text-amber-600 dark:text-amber-400">
-                          Outdated: Vault has new uploads since last backup at $
+                          Outdated: Vault has new uploads since last backup at{" "}
                           {new Date(lastRecoveryDownload).toLocaleTimeString()}.
                           Please re-download.
                         </span>
@@ -502,7 +502,7 @@ export const ReadyToWipeModal: React.FC<ReadyToWipeModalProps> = ({
                         ) : (
                           <span className="text-amber-600 dark:text-amber-400">
                             Outdated: Vault has new uploads since last sample
-                            test at $
+                            test at{" "}
                             {new Date(
                               sampleTest.timestamp,
                             ).toLocaleTimeString()}

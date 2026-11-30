@@ -176,4 +176,110 @@ describe("Safety Fixes: Batched Cleanup, >48h Detection, and Stale Records Pruni
       .first();
     expect(row99992).not.toBeNull();
   });
+
+  it("GET /api/items advances dual-table cursor without skipping tombstones when items saturate limit", async () => {
+    await env.DB.prepare(
+      "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind("item_a", 1, 1, "aa", 10, 0, Date.now())
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind("item_b", 2, 1, "bb", 10, 0, Date.now())
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO tombstones (id, seq) VALUES (?, ?)",
+    )
+      .bind("dead_1", 5)
+      .run();
+
+    const page1Res = await worker.fetch(
+      new Request("http://localhost/api/items?since=0&limit=1", {
+        headers: { Host: "localhost", Cookie: authCookie },
+      }),
+      env,
+    );
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as any;
+    expect(page1.items.map((i: any) => i.id)).toEqual(["item_a"]);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextSeq).toBe(1);
+
+    const page2Res = await worker.fetch(
+      new Request(
+        `http://localhost/api/items?since=${page1.nextSeq}&limit=1`,
+        { headers: { Host: "localhost", Cookie: authCookie } },
+      ),
+      env,
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = (await page2Res.json()) as any;
+    expect(page2.items.map((i: any) => i.id)).toEqual(["item_b"]);
+
+    const page3Res = await worker.fetch(
+      new Request(
+        `http://localhost/api/items?since=${page2.nextSeq}&limit=5`,
+        { headers: { Host: "localhost", Cookie: authCookie } },
+      ),
+      env,
+    );
+    expect(page3Res.status).toBe(200);
+    const page3 = (await page3Res.json()) as any;
+    expect(page3.tombstones.map((t: any) => t.id)).toEqual(["dead_1"]);
+    expect(page3.hasMore).toBe(false);
+  });
+
+  it("DELETE /api/items/:id handles items with >100 chunks without exceeding D1 bind limit", async () => {
+    const itemId = "many_chunks_item_1";
+    await env.DB.prepare(
+      "INSERT INTO items (id, seq, rev, manifest, size_bytes, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(itemId, 1, 1, "cc", 10500, 105, Date.now())
+      .run();
+
+    for (let i = 0; i < 105; i++) {
+      await env.DB.prepare(
+        "INSERT INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
+      )
+        .bind(itemId, i, 2000 + i, `fid_${i}`, 100)
+        .run();
+    }
+
+    const res = await worker.fetch(
+      new Request(`http://localhost/api/items/${itemId}`, {
+        method: "DELETE",
+        headers: { Host: "localhost", Cookie: authCookie },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.ok).toBe(true);
+
+    const remainingChunks = await env.DB.prepare(
+      "SELECT COUNT(*) as cnt FROM chunks WHERE item_id = ?",
+    )
+      .bind(itemId)
+      .first();
+    expect(remainingChunks?.cnt).toBe(0);
+  });
+
+  it("POST /api/repair/chunks validates chunk fields strictly", async () => {
+    const res = await worker.fetch(
+      new Request("http://localhost/api/repair/chunks", {
+        method: "POST",
+        headers: {
+          Host: "localhost",
+          Cookie: authCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          chunks: [{ itemId: "", idx: -1, messageId: 0, fileId: "", size: -5 }],
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(400);
+  });
 });

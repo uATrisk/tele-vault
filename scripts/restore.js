@@ -1,6 +1,17 @@
-// TeleVault Disaster Recovery Restore CLI
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { isDirectCliEntry, readDevVarsFile } from "./cli-utils";
+export function isLocalHostname(urlStr) {
+    try {
+        const parsed = new URL(urlStr);
+        const host = parsed.hostname.toLowerCase();
+        return (host === "localhost" ||
+            host === "127.0.0.1" ||
+            host === "::1" ||
+            host === "[::1]");
+    }
+    catch {
+        return false;
+    }
+}
 export function parseRestoreArgs(argv) {
     return {
         force: argv.includes("--force"),
@@ -16,13 +27,13 @@ export async function runRestoreCLI(options = {}) {
     const force = options.force ?? parsed.force;
     const remote = options.remote ?? parsed.remote;
     const yes = options.yes ?? parsed.yes;
-    let accessToken = options.accessToken || process.env.ACCESS_TOKEN;
+    const devVars = readDevVarsFile();
+    let accessToken = options.accessToken || process.env.ACCESS_TOKEN || devVars.ACCESS_TOKEN;
     const workerUrl = (options.workerUrl ||
         process.env.WORKER_URL ||
         "http://127.0.0.1:8787").replace(/\/+$/, "");
-    // Safety: if the worker URL looks like a remote (non-localhost) address,
-    // require explicit --remote and --yes flags to prevent accidental production writes.
-    const isRemoteUrl = !workerUrl.includes("127.0.0.1") && !workerUrl.includes("localhost");
+    // Safety: check parsed URL hostname rather than substring matching
+    const isRemoteUrl = !isLocalHostname(workerUrl);
     if (isRemoteUrl && !remote) {
         console.error("❌ Safety guard: the target worker URL appears to be remote.");
         console.error("   Add --remote to confirm you intend to restore against a remote Worker,");
@@ -37,14 +48,6 @@ export async function runRestoreCLI(options = {}) {
     }
     if (isRemoteUrl) {
         console.warn("⚠️  REMOTE mode: restore will write to the remote D1 database. Proceeding...");
-    }
-    // Try reading ACCESS_TOKEN from .dev.vars if not in env
-    const devVarsPath = path.join(process.cwd(), ".dev.vars");
-    if (!accessToken && fs.existsSync(devVarsPath)) {
-        const devVars = fs.readFileSync(devVarsPath, "utf8");
-        const tokenMatch = devVars.match(/ACCESS_TOKEN=(.+)/);
-        if (tokenMatch)
-            accessToken = tokenMatch[1].trim();
     }
     if (!accessToken) {
         console.error("❌ Missing ACCESS_TOKEN! Please configure .dev.vars or set ACCESS_TOKEN in environment.");
@@ -118,6 +121,6 @@ export async function runRestoreCLI(options = {}) {
         process.exit(1);
     }
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectCliEntry(import.meta.url)) {
     runRestoreCLI().catch(console.error);
 }

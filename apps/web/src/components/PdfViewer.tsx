@@ -47,27 +47,11 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
 
       {/* Embedded PDF Viewer */}
       <div className="flex-1 w-full h-full bg-[#2A2B2D]">
-        <object
-          data={blobUrl}
-          type="application/pdf"
-          className="w-full h-full border-none"
+        <iframe
+          src={blobUrl}
+          className="w-full h-full border-none bg-white"
           title={name}
-        >
-          <div className="flex flex-col items-center justify-center h-full p-8 text-center text-white/80 space-y-3">
-            <Icon name="pdf" size={48} className="text-[#F28B82]" />
-            <p className="text-sm font-medium">
-              Your browser cannot display this PDF inline.
-            </p>
-            <a
-              href={blobUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2 rounded-xl bg-accent text-white text-xs font-medium hover:brightness-110 transition-all shadow-md"
-            >
-              Open PDF in new tab
-            </a>
-          </div>
-        </object>
+        />
       </div>
     </div>
   );

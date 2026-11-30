@@ -44,7 +44,7 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
     const rootHeaders = parsed["/*"];
 
     expect(rootHeaders["content-security-policy"]).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     );
     expect(rootHeaders["x-content-type-options"]).toBe("nosniff");
     expect(rootHeaders["referrer-policy"]).toBe("no-referrer");
@@ -127,7 +127,7 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
     // 1. Root page "/"
     const rootHeaders = resolveStaticHeaders("/");
     expect(rootHeaders["content-security-policy"]).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     );
     expect(rootHeaders["x-frame-options"]).toBe("DENY");
     expect(rootHeaders["x-content-type-options"]).toBe("nosniff");
@@ -145,7 +145,7 @@ describe("SEC-02: Security Headers & CSP Synchronization", () => {
     // 2. Hashed JS asset "/assets/index-DI-hhmUT.js"
     const assetHeaders = resolveStaticHeaders("/assets/index-DI-hhmUT.js");
     expect(assetHeaders["content-security-policy"]).toBe(
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     );
     expect(assetHeaders["x-frame-options"]).toBe("DENY");
     expect(assetHeaders["x-content-type-options"]).toBe("nosniff");

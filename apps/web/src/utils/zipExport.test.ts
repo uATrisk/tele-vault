@@ -228,4 +228,79 @@ describe("PERF-01: streaming zip export", () => {
     expect(result).toBeNull();
     delete (globalThis as any).window;
   });
+
+  it("preserves trashed folder hierarchy and deduplicates colliding ZIP entry paths", async () => {
+    const masterKey = await importMasterKey(randomBytes(32));
+    const fileId = "0123456789abcdef0123456789abcdef";
+    const fileKey = await deriveSubkey(masterKey, `file/${fileId}`);
+    const plainChunk = new TextEncoder().encode("trashed export");
+    const cipherChunk = await encryptChunk(
+      fileKey,
+      hexToBytes(fileId),
+      0,
+      1,
+      plainChunk,
+    );
+
+    vi.spyOn(api, "downloadChunk").mockResolvedValue(cipherChunk);
+
+    const trashedRoot: ItemManifest = {
+      v: 2,
+      id: "root_folder_1",
+      kind: "folder",
+      parentId: null,
+      name: "TrashedRoot",
+      size: 0,
+      mime: "application/x-directory",
+      sha256: "",
+      chunkSize: 0,
+      chunks: [],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: true,
+      albumIds: [],
+    };
+    const trashedSub: ItemManifest = {
+      ...trashedRoot,
+      id: "sub_folder_1",
+      parentId: trashedRoot.id,
+      name: "Sub",
+    };
+    const trashedFileA: ItemManifest = {
+      v: 2,
+      id: fileId,
+      kind: "file",
+      parentId: trashedSub.id,
+      name: "dup.txt",
+      size: plainChunk.byteLength,
+      mime: "text/plain",
+      sha256: "abc",
+      chunkSize: 16777216,
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: true,
+      albumIds: [],
+      chunks: [{ fileId: "c1", size: plainChunk.byteLength, messageId: 1 }],
+    };
+    const trashedFileB: ItemManifest = {
+      ...trashedFileA,
+      id: fileId,
+    };
+
+    const res = await createZipStream({
+      targets: [trashedRoot, trashedFileB, { ...trashedFileB }],
+      allItems: [trashedRoot, trashedSub, trashedFileA],
+      masterKey,
+    });
+    const zipBytes = new Uint8Array(await res.arrayBuffer());
+    const zipAscii = Buffer.from(zipBytes).toString("latin1");
+    expect(zipAscii).toContain("TrashedRoot/Sub/dup.txt");
+    expect(zipAscii).toContain("dup (1).txt");
+  });
 });

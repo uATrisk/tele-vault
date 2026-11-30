@@ -464,4 +464,202 @@ describe("Section 7.4: Automated Recovery Drills", () => {
     expect(res.failedCount).toBe(0);
     verifyRestoredFiles(outDir);
   });
+
+  it("Drill (f): Multi-part v1 JSON snapshot head, hex-manifest referenceDecrypt, and partial file cleanup on chunk error", async () => {
+    const mKey = await deriveSubkey(testMasterKey, "manifest");
+    const idBytes = nodeCrypto.randomBytes(16);
+    const idHex = idBytes.toString("hex");
+    const content = Buffer.from("hex-manifest recovery check");
+    const sha256 = nodeCrypto.createHash("sha256").update(content).digest("hex");
+    const fileKey = await deriveSubkey(testMasterKey, `file/${idHex}`);
+    const encChunk = await encryptChunk(fileKey, idBytes, 0, 1, content);
+    const hexChunkFid = "drill_f_hex_chunk_0";
+    mockTg.files.set(hexChunkFid, {
+      file_id: hexChunkFid,
+      file_path: `documents/${hexChunkFid}.bin`,
+      file_size: encChunk.length,
+      data: Buffer.from(encChunk),
+    });
+
+    const hexManifest: ItemManifest = {
+      v: 2,
+      id: idHex,
+      kind: "file",
+      parentId: null,
+      name: "hex_item.txt",
+      mime: "text/plain",
+      size: content.length,
+      sha256,
+      chunkSize: CHUNK_PLAIN,
+      chunks: [{ messageId: 8001, fileId: hexChunkFid, size: content.length }],
+      takenAt: null,
+      uploadedAt: new Date().toISOString(),
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+    const encManifest = await encryptManifest(mKey, idBytes, 1, hexManifest);
+    const hexManifestBlob = new TextEncoder().encode(bytesToHex(encManifest));
+
+    // 1. Verify hex-encoded manifestBlob works in reference-decryptor (<200 lines)
+    const hexBackupPath = path.join(tmpDir, "hex_manifest.tvbackup");
+    fs.writeFileSync(
+      hexBackupPath,
+      packSnapshotPart(testHeader, [{ id: idHex, seq: 1, rev: 1, manifestBlob: hexManifestBlob }]),
+    );
+    const refOut = path.join(tmpDir, "recovered-ref-hex");
+    const refRes = referenceDecrypt(hexBackupPath, PASSPHRASE, refOut);
+    expect(refRes.manifests).toHaveLength(1);
+    expect(refRes.manifests[0].name).toBe("hex_item.txt");
+
+    // 2. Verify multi-part JSON snapshot head (2 parts) via pinned Telegram message
+    const part2IdBytes = nodeCrypto.randomBytes(16);
+    const part2Id = part2IdBytes.toString("hex");
+    const part2Content = Buffer.from("second part payload bytes");
+    const part2FileKey = await deriveSubkey(testMasterKey, `file/${part2Id}`);
+    const part2EncChunk = await encryptChunk(part2FileKey, part2IdBytes, 0, 1, part2Content);
+    const part2Fid = "drill_f_part2_chunk_0";
+    mockTg.files.set(part2Fid, {
+      file_id: part2Fid,
+      file_path: `documents/${part2Fid}.bin`,
+      file_size: part2EncChunk.length,
+      data: Buffer.from(part2EncChunk),
+    });
+
+    const part2Manifest: ItemManifest = {
+      v: 2,
+      id: part2Id,
+      kind: "file",
+      parentId: null,
+      name: "part2_file.txt",
+      mime: "text/plain",
+      size: part2Content.length,
+      sha256: nodeCrypto.createHash("sha256").update(part2Content).digest("hex"),
+      chunkSize: CHUNK_PLAIN,
+      chunks: [{ messageId: 8002, fileId: part2Fid, size: part2Content.length }],
+      takenAt: null,
+      uploadedAt: new Date().toISOString(),
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+    const part2EncManifest = await encryptManifest(mKey, part2IdBytes, 1, part2Manifest);
+
+    const p1Bytes = packSnapshotPart(testHeader, [{ id: idHex, seq: 1, rev: 1, manifestBlob: hexManifestBlob }]);
+    const p2Bytes = packSnapshotPart(testHeader, [{ id: part2Id, seq: 2, rev: 1, manifestBlob: part2EncManifest }]);
+    const p1Fid = "drill_f_snap_part_0";
+    const p2Fid = "drill_f_snap_part_1";
+    mockTg.files.set(p1Fid, {
+      file_id: p1Fid,
+      file_path: `documents/${p1Fid}.bin`,
+      file_size: p1Bytes.length,
+      data: Buffer.from(p1Bytes),
+    });
+    mockTg.files.set(p2Fid, {
+      file_id: p2Fid,
+      file_path: `documents/${p2Fid}.bin`,
+      file_size: p2Bytes.length,
+      data: Buffer.from(p2Bytes),
+    });
+
+    const headJson = {
+      version: 1,
+      vaultHeader: testHeader,
+      parts: [
+        { fileId: p1Fid, size: p1Bytes.length },
+        { fileId: p2Fid, size: p2Bytes.length },
+      ],
+    };
+    const headBuf = Buffer.from(JSON.stringify(headJson));
+    const headFid = "drill_f_snap_head";
+    mockTg.files.set(headFid, {
+      file_id: headFid,
+      file_path: `documents/${headFid}.json`,
+      file_size: headBuf.length,
+      data: headBuf,
+    });
+    const chat = mockTg.chats.get(parseInt(CHAT_ID, 10))!;
+    chat.pinned_message = {
+      message_id: 8010,
+      document: { file_id: headFid, file_name: "snapshot_head.json" },
+    };
+
+    const multiOut = path.join(tmpDir, "recovered-multipart");
+    const multiRes = await runRecovery({
+      botToken: BOT_TOKEN,
+      chatId: CHAT_ID,
+      passphrase: PASSPHRASE,
+      outputDir: multiOut,
+      apiBase: `http://127.0.0.1:${mockPort}`,
+    });
+    expect(multiRes.restoredCount).toBe(2);
+    expect(multiRes.failedCount).toBe(0);
+    expect(fs.readFileSync(path.join(multiOut, "hex_item.txt")).toString()).toBe(
+      "hex-manifest recovery check",
+    );
+    expect(fs.readFileSync(path.join(multiOut, "part2_file.txt")).toString()).toBe(
+      "second part payload bytes",
+    );
+
+    // 3. Verify partial target file is unlinked if chunk 1 fails after chunk 0 was written to disk
+    const failIdBytes = nodeCrypto.randomBytes(16);
+    const failId = failIdBytes.toString("hex");
+    const failFileKey = await deriveSubkey(testMasterKey, `file/${failId}`);
+    const failChunk0Enc = await encryptChunk(
+      failFileKey,
+      failIdBytes,
+      0,
+      2,
+      Buffer.from("first-chunk-written-before-failure"),
+    );
+    const failChunk0Fid = "drill_f_fail_chunk_0";
+    mockTg.files.set(failChunk0Fid, {
+      file_id: failChunk0Fid,
+      file_path: `documents/${failChunk0Fid}.bin`,
+      file_size: failChunk0Enc.length,
+      data: Buffer.from(failChunk0Enc),
+    });
+    const failManifest: ItemManifest = {
+      v: 2,
+      id: failId,
+      kind: "file",
+      parentId: null,
+      name: "broken_half.bin",
+      mime: "application/octet-stream",
+      size: 64,
+      sha256: "00".repeat(32),
+      chunkSize: CHUNK_PLAIN,
+      chunks: [
+        { messageId: 8003, fileId: failChunk0Fid, size: 34 },
+        { messageId: 999999, fileId: "missing_chunk_file_id", size: 30 },
+      ],
+      takenAt: null,
+      uploadedAt: new Date().toISOString(),
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+    const failEncManifest = await encryptManifest(mKey, failIdBytes, 1, failManifest);
+    const failSnap = packSnapshotPart(testHeader, [{ id: failId, seq: 3, rev: 1, manifestBlob: failEncManifest }]);
+    const failSnapPath = path.join(tmpDir, "fail_partial.tvbackup");
+    fs.writeFileSync(failSnapPath, failSnap);
+
+    const failOut = path.join(tmpDir, "recovered-partial-cleanup");
+    const failRes = await runRecovery({
+      backupFile: failSnapPath,
+      passphrase: PASSPHRASE,
+      outputDir: failOut,
+      botToken: BOT_TOKEN,
+      chatId: CHAT_ID,
+      apiBase: `http://127.0.0.1:${mockPort}`,
+    });
+    expect(failRes.failedCount).toBe(1);
+    expect(fs.existsSync(path.join(failOut, "broken_half.bin"))).toBe(false);
+  });
 });

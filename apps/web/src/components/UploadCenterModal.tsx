@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Icon } from "./ui/Icon";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { toast } from "./ui/Toaster";
+import { copyToClipboard } from "../lib/utils";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import {
   uploadManager,
   UploadQueueItem,
@@ -152,6 +154,8 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
   const [cleanupNotice, setCleanupNotice] = useState(
     uploadManager.cleanupNotice,
   );
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(dialogRef, isOpen);
 
   // Real-time tick for live countdowns (e.g. Telegram cooling down)
   const [, setTick] = useState(0);
@@ -387,8 +391,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
       const a = document.createElement("a");
       a.href = url;
       a.download = `televault-upload-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.style.display = "none";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1000);
     } else {
       const report = queue.map((q) => ({
         id: q.id,
@@ -410,8 +419,13 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
       const a = document.createElement("a");
       a.href = url;
       a.download = `televault-upload-report-${new Date().toISOString().slice(0, 10)}.json`;
+      a.style.display = "none";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1000);
     }
   };
 
@@ -436,9 +450,11 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Upload Center"
+        tabIndex={-1}
         className="w-full sm:w-[540px] max-w-full h-full sm:h-auto sm:max-h-[85vh] bg-surface text-text-primary rounded-t-3xl sm:rounded-3xl shadow-[0_16px_60px_rgba(0,0,0,0.2),0_4px_16px_rgba(0,0,0,0.08)] border border-divider/40 flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150 select-none"
         onClick={(e) => e.stopPropagation()}
       >
@@ -516,11 +532,15 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
                 cleanupNotice.unremovableMessageIds.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(
+                    onClick={async () => {
+                      const ok = await copyToClipboard(
                         cleanupNotice.unremovableMessageIds!.join(", "),
                       );
-                      toast.success("Copied message IDs to clipboard");
+                      if (ok) {
+                        toast.success("Copied message IDs to clipboard");
+                      } else {
+                        toast.error("Failed to copy message IDs");
+                      }
                     }}
                     className="px-2 py-0.5 rounded bg-surface-secondary border border-divider/40 text-text-primary hover:bg-hover text-[11px] cursor-pointer"
                     title="Copy Telegram message IDs"

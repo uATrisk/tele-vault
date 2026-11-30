@@ -233,11 +233,13 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
   const hasActiveFilters =
     categoryFilter !== "all" ||
     modifiedFilter !== "all" ||
+    ratingFilter !== "all" ||
     Boolean(searchQuery.trim());
 
   const handleResetFilters = () => {
     onCategoryFilterChange?.("all");
     onModifiedFilterChange?.("all");
+    onRatingFilterChange?.("all");
     onSearchChange("");
   };
 

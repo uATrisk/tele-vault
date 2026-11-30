@@ -10,6 +10,7 @@ import {
   randomBytes,
   bytesToHex,
 } from "@televault/crypto";
+import { isDirectCliEntry } from "./cli-utils";
 
 const MOCK_BASE =
   process.env.TELEGRAM_API_BASE || "http://127.0.0.1:8788/bot{token}";
@@ -84,7 +85,7 @@ export async function runMockSmokeCLI() {
   console.log("============================================\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectCliEntry(import.meta.url)) {
   runMockSmokeCLI().catch((err) => {
     console.error("❌ Mock smoke test failed:", err);
     process.exit(1);

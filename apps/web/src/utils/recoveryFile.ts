@@ -66,8 +66,10 @@ export class RecoveryFileManager {
     const a = document.createElement("a");
     a.href = url;
     a.download = `televault-backup-${new Date().toISOString().slice(0, 10)}.tvbackup`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     this.recordDownloadTime();
   }

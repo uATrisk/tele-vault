@@ -1,12 +1,17 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { verifyLibraryIntegrity } from "./integrity";
+import { verifyItemReadback } from "./readbackVerifier";
+import { snapshotRehearsalManager } from "./snapshotRehearsal";
 import {
   ItemManifest,
   createVault,
   deriveSubkey,
   encryptThumbnail,
+  encryptManifest,
+  packSnapshotPart,
   hexToBytes,
   bytesToHex,
+  sha256Sync,
 } from "@televault/crypto";
 
 describe("Integrity Verification (Section 10.3 / 3.2)", () => {
@@ -257,5 +262,299 @@ describe("Integrity Verification (Section 10.3 / 3.2)", () => {
     expect(katResult.passed).toBe(true);
     expect(katResult.testsRun).toBe(3);
     expect(katResult.details.length).toBe(3);
+  });
+
+  it("accepts real encrypted chunk overhead (+28B) and 0-byte empty chunk lists", async () => {
+    const encryptedItem: ItemManifest = {
+      v: 2,
+      id: "44556677889900114455667788990011",
+      kind: "file",
+      parentId: null,
+      name: "real-upload.jpg",
+      mime: "image/jpeg",
+      size: 2048,
+      sha256: "f".repeat(64),
+      chunkSize: 16 * 1024 * 1024,
+      chunks: [{ fileId: "tg_real_0", messageId: 400, size: 2048 + 28 }],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+    const emptyItem: ItemManifest = {
+      ...encryptedItem,
+      id: "55667788990011225566778899001122",
+      name: "empty.txt",
+      size: 0,
+      sha256:
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      chunks: [],
+    };
+
+    const report = await verifyLibraryIntegrity([encryptedItem, emptyItem], {
+      mode: "manifest_only",
+    });
+    expect(report.cleanCount).toBe(2);
+    expect(report.corruptCount).toBe(0);
+  });
+
+  it("snapshotRehearsalManager decrypts hex-encoded manifest blobs packed like Worker snapshot.ts", async () => {
+    const { header, masterKey } = await createVault(
+      "rehearsal-hex-test-passphrase",
+      10_000,
+    );
+    const manifestKey = await deriveSubkey(masterKey, "manifest");
+    const itemId = "66778899001122336677889900112233";
+    const liveItem: ItemManifest = {
+      v: 2,
+      id: itemId,
+      kind: "file",
+      parentId: null,
+      name: "snap-photo.jpg",
+      mime: "image/jpeg",
+      size: 4096,
+      sha256: "a".repeat(64),
+      chunkSize: 16 * 1024 * 1024,
+      chunks: [{ fileId: "tg_s_1", messageId: 10, size: 4096 + 28 }],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+
+    const encManifest = await encryptManifest(
+      manifestKey,
+      hexToBytes(itemId),
+      2,
+      liveItem,
+    );
+    const packed = packSnapshotPart(header, [
+      {
+        id: itemId,
+        seq: 1,
+        rev: 2,
+        manifestBlob: new TextEncoder().encode(bytesToHex(encManifest)),
+      },
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: any) => {
+        const url = String(input);
+        if (url.endsWith("/api/snapshot")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              partFileId: "part_hex_1",
+              headMessageId: 99,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/chunks/part_hex_1")) {
+          return new Response(packed as unknown as BodyInit, { status: 200 });
+        }
+        return new Response("Not Found", { status: 404 });
+      }),
+    );
+
+    try {
+      const res = await snapshotRehearsalManager.runRehearsal(masterKey, [
+        liveItem,
+      ]);
+      expect(res.passed).toBe(true);
+      expect(res.itemCount).toBe(1);
+      expect(res.totalBytes).toBe(4096);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("verifyItemReadback bumps revision from item.rev instead of hardcoding 1 -> 2", async () => {
+    const { masterKey } = await createVault("readback-rev-passphrase", 10_000);
+    const { encryptChunk } = await import("@televault/crypto");
+    const itemId = "77889900112233447788990011223344";
+    const fileKey = await deriveSubkey(masterKey, `file/${itemId}`);
+    const plain = new TextEncoder().encode("rev3 payload");
+    const cipher = await encryptChunk(fileKey, hexToBytes(itemId), 0, 1, plain);
+
+    const item: ItemManifest = {
+      v: 2,
+      rev: 3,
+      id: itemId,
+      kind: "file",
+      parentId: null,
+      name: "renamed.txt",
+      mime: "text/plain",
+      size: plain.length,
+      sha256: sha256Sync(plain),
+      chunkSize: 16 * 1024 * 1024,
+      chunks: [{ fileId: "tg_r3_0", messageId: 12, size: cipher.byteLength }],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+
+    let putBody: any = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: any, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/chunks/tg_r3_0")) {
+          return new Response(cipher as unknown as BodyInit, { status: 200 });
+        }
+        if (url.includes(`/api/items/${itemId}`) && init?.method === "PUT") {
+          putBody = JSON.parse(String(init.body));
+          return new Response(
+            JSON.stringify({ ok: true, rev: 4, seq: 10 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }),
+    );
+
+    try {
+      const res = await verifyItemReadback(item, masterKey);
+      expect(res.ok).toBe(true);
+      expect(putBody?.expectedRev).toBe(3);
+      expect(item.rev).toBe(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("snapshotRehearsalManager fails when a live item is missing from the snapshot", async () => {
+    const { header, masterKey } = await createVault(
+      "rehearsal-missing-pass",
+      10_000,
+    );
+    const { packSnapshotPart, encryptManifest } = await import(
+      "@televault/crypto"
+    );
+    const manifestKey = await deriveSubkey(masterKey, "manifest");
+    const liveItemA: ItemManifest = {
+      v: 2,
+      rev: 1,
+      id: "aaaabbbbccccddddaaaabbbbccccdddd",
+      kind: "file",
+      parentId: null,
+      name: "present.jpg",
+      mime: "image/jpeg",
+      size: 1024,
+      sha256: "a".repeat(64),
+      chunkSize: 16 * 1024 * 1024,
+      chunks: [{ fileId: "f1", messageId: 1, size: 1024 }],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+    };
+    const liveItemB: ItemManifest = {
+      ...liveItemA,
+      id: "11112222333344441111222233334444",
+      name: "missing.jpg",
+    };
+
+    const encA = await encryptManifest(
+      manifestKey,
+      hexToBytes(liveItemA.id),
+      1,
+      liveItemA,
+    );
+    const packed = packSnapshotPart(header, [
+      {
+        id: liveItemA.id,
+        seq: 1,
+        rev: 1,
+        manifestBlob: new TextEncoder().encode(bytesToHex(encA)),
+      },
+    ]);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: any) => {
+        const url = String(input);
+        if (url.endsWith("/api/snapshot")) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              partFileId: "part_missing_test",
+              headMessageId: 10,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/chunks/part_missing_test")) {
+          return new Response(packed as unknown as BodyInit, { status: 200 });
+        }
+        return new Response("Not Found", { status: 404 });
+      }),
+    );
+
+    try {
+      const res = await snapshotRehearsalManager.runRehearsal(masterKey, [
+        liveItemA,
+        liveItemB,
+      ]);
+      expect(res.passed).toBe(false);
+      expect(res.error).toContain("missing from snapshot");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("CheckFilesEngine prefers active vault items over trashed items sharing a SHA-256", async () => {
+    const { CheckFilesEngine } = await import("./checkFiles");
+    const content = new TextEncoder().encode("same-bytes-live-and-trashed");
+    const hash = sha256Sync(content);
+    const file = new File([content], "photo.txt", { type: "text/plain" });
+
+    const trashedItem: ItemManifest = {
+      v: 2,
+      rev: 2,
+      id: "aaaa1111bbbb2222cccc3333dddd4444",
+      kind: "file",
+      parentId: null,
+      name: "photo.txt",
+      mime: "text/plain",
+      size: content.byteLength,
+      sha256: hash,
+      chunkSize: 16 * 1024 * 1024,
+      chunks: [{ fileId: "c1", messageId: 1, size: content.byteLength }],
+      uploadedAt: new Date().toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: true,
+      albumIds: [],
+    };
+    const activeItem: ItemManifest = {
+      ...trashedItem,
+      id: "eeee5555ffff66667777888899990000",
+      trashed: false,
+      verifiedAt: new Date().toISOString(),
+    };
+
+    // Order active BEFORE trashed: previously trashedItem overwrote activeItem in the Map
+    const engine = new CheckFilesEngine();
+    const res = await engine.runCheck([file], [activeItem, trashedItem]);
+    expect(res).toHaveLength(1);
+    expect(res[0].status).toBe("verified");
+    expect(res[0].vaultItemId).toBe(activeItem.id);
   });
 });

@@ -15,6 +15,7 @@ export interface WebCodecsSupport {
 
 export interface PreviewResult {
   blob: Blob;
+  mime?: string;
   width: number;
   height: number;
   durationMs: number;
@@ -261,143 +262,200 @@ export async function generateWebCodecsPreview(
 
   onProgress?.("Transcoding to 360p preview...", 25);
 
+  // Compute aspect-preserving even dimensions within 640x360 bounding box
+  const srcW = videoTrack.video?.width || 640;
+  const srcH = videoTrack.video?.height || 360;
+  const fitScale = Math.min(640 / Math.max(1, srcW), 360 / Math.max(1, srcH), 1);
+  const toEven = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+  const targetW = toEven(srcW * fitScale) || 640;
+  const targetH = toEven(srcH * fitScale) || 360;
+
   const muxer = new Mp4Muxer.Muxer({
     target: new Mp4Muxer.ArrayBufferTarget(),
     video: {
       codec: "avc",
-      width: 640,
-      height: 360,
+      width: targetW,
+      height: targetH,
     },
     fastStart: "in-memory",
   });
 
-  const encoder = new VideoEncoder({
-    output: (chunk, meta) => {
-      muxer.addVideoChunk(chunk, meta);
-    },
-    error: (e) => console.error("WebCodecs VideoEncoder error:", e),
-  });
-
-  encoder.configure({
-    codec: "avc1.4d001f",
-    width: 640,
-    height: 360,
-    bitrate: targetBitrate,
-    framerate: 30,
-  });
-
-  let decodedFrames = 0;
-  let presentationTimestamp = 0;
-  const frameIntervalUs = 33333; // ~30fps
+  let decoder: VideoDecoder | null = null;
+  let encoder: VideoEncoder | null = null;
+  let encoderError: any = null;
   let lastDecoderError: any = null;
-
-  const decoder = new VideoDecoder({
-    output: (frame) => {
-      decodedFrames++;
-      const currentTs = isSampled ? presentationTimestamp : frame.timestamp;
-      const resized = new VideoFrame(frame, {
-        displayWidth: 640,
-        displayHeight: 360,
-        timestamp: currentTs,
-      });
-      frame.close();
-
-      if (isSampled) {
-        presentationTimestamp += frameIntervalUs;
-      }
-
-      const keyFrame = decodedFrames % 30 === 1;
-      encoder.encode(resized, { keyFrame });
-      resized.close();
-
-      if (decodedFrames % 60 === 0) {
-        const pct = Math.min(
-          95,
-          25 + Math.round((decodedFrames / samplesToProcess.length) * 70),
-        );
-        onProgress?.(
-          `Encoding 360p (${decodedFrames}/${samplesToProcess.length} frames)...`,
-          pct,
-        );
-      }
-    },
-    error: (e) => {
-      lastDecoderError = e;
-      console.error("WebCodecs VideoDecoder error:", e);
-    },
-  });
-
-  // Verify decoder config support
-  const codecString = videoTrack.codec || "avc1.4d001f";
-  onStep?.(`decoder_configure (${codecString})`);
-  const decoderConfig: VideoDecoderConfig = {
-    codec: codecString,
-    codedWidth: videoTrack.video.width,
-    codedHeight: videoTrack.video.height,
-  };
-  if (description) {
-    decoderConfig.description = description;
-  }
+  let onDecodeErrorWaiter: (() => void) | null = null;
 
   try {
-    decoder.configure(decoderConfig);
-  } catch (decErr: any) {
-    if (
-      codecString.startsWith("hvc") ||
-      codecString.startsWith("hev") ||
-      isHevcFile
-    ) {
-      throw new Error(
-        "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
-      );
-    }
-    throw decErr;
-  }
+    encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        muxer.addVideoChunk(chunk, meta);
+      },
+      error: (e) => {
+        encoderError = e;
+        console.error("WebCodecs VideoEncoder error:", e);
+      },
+    });
 
-  onStep?.("decode");
-  for (let sIdx = 0; sIdx < samplesToProcess.length; sIdx++) {
-    if (decoder.decodeQueueSize > 8) {
-      await new Promise<void>((r) => {
-        decoder.ondequeue = () => {
-          decoder.ondequeue = null;
-          r();
-        };
-      });
+    encoder.configure({
+      codec: "avc1.4d001f",
+      width: targetW,
+      height: targetH,
+      bitrate: targetBitrate,
+      framerate: 30,
+    });
+
+    let decodedFrames = 0;
+    let presentationTimestamp = 0;
+    const frameIntervalUs = 33333; // ~30fps
+
+    decoder = new VideoDecoder({
+      output: (frame) => {
+        decodedFrames++;
+        try {
+          const currentTs = isSampled ? presentationTimestamp : frame.timestamp;
+          const resized = new VideoFrame(frame, {
+            displayWidth: targetW,
+            displayHeight: targetH,
+            timestamp: currentTs,
+          });
+          if (isSampled) {
+            presentationTimestamp += frameIntervalUs;
+          }
+          const keyFrame = decodedFrames % 30 === 1;
+          try {
+            encoder!.encode(resized, { keyFrame });
+          } finally {
+            resized.close();
+          }
+        } finally {
+          frame.close();
+        }
+
+        if (decodedFrames % 60 === 0) {
+          const pct = Math.min(
+            95,
+            25 + Math.round((decodedFrames / samplesToProcess.length) * 70),
+          );
+          onProgress?.(
+            `Encoding 360p (${decodedFrames}/${samplesToProcess.length} frames)...`,
+            pct,
+          );
+        }
+      },
+      error: (e) => {
+        lastDecoderError = e;
+        onDecodeErrorWaiter?.();
+        console.error("WebCodecs VideoDecoder error:", e);
+      },
+    });
+
+    // Verify decoder config support
+    const codecString = videoTrack.codec || "avc1.4d001f";
+    onStep?.(`decoder_configure (${codecString})`);
+    const decoderConfig: VideoDecoderConfig = {
+      codec: codecString,
+      codedWidth: srcW,
+      codedHeight: srcH,
+    };
+    if (description) {
+      decoderConfig.description = description;
     }
-    const sample = samplesToProcess[sIdx];
-    const type = sample.is_sync ? "key" : "delta";
-    decoder.decode(
-      new EncodedVideoChunk({
-        type,
-        timestamp: (sample.dts * 1_000_000) / sample.timescale,
-        duration: (sample.duration * 1_000_000) / sample.timescale,
-        data: sample.data,
-      }),
-    );
+
+    try {
+      decoder.configure(decoderConfig);
+    } catch (decErr: any) {
+      if (
+        codecString.startsWith("hvc") ||
+        codecString.startsWith("hev") ||
+        isHevcFile
+      ) {
+        throw new Error(
+          "Preview not possible in this browser (HEVC). Open TeleVault in Safari to make it.",
+        );
+      }
+      throw decErr;
+    }
+
+    onStep?.("decode");
+    for (let sIdx = 0; sIdx < samplesToProcess.length; sIdx++) {
+      if (decoder.decodeQueueSize > 8) {
+        await new Promise<void>((r) => {
+          const t = setTimeout(() => {
+            if (decoder) decoder.ondequeue = null;
+            onDecodeErrorWaiter = null;
+            r();
+          }, 2000);
+          const done = () => {
+            clearTimeout(t);
+            if (decoder) decoder.ondequeue = null;
+            onDecodeErrorWaiter = null;
+            r();
+          };
+          onDecodeErrorWaiter = done;
+          decoder!.ondequeue = done;
+        });
+      }
+      if (lastDecoderError) {
+        throw new Error(
+          `Decoder failure at sample ${sIdx}: ${lastDecoderError?.message || lastDecoderError}`,
+        );
+      }
+      if (encoderError) {
+        throw new Error(
+          `Encoder failure at sample ${sIdx}: ${encoderError?.message || encoderError}`,
+        );
+      }
+      const sample = samplesToProcess[sIdx];
+      const type = sample.is_sync ? "key" : "delta";
+      decoder.decode(
+        new EncodedVideoChunk({
+          type,
+          timestamp: (sample.dts * 1_000_000) / sample.timescale,
+          duration: (sample.duration * 1_000_000) / sample.timescale,
+          data: sample.data,
+        }),
+      );
+      if (lastDecoderError) {
+        throw new Error(
+          `Decoder failure at sample ${sIdx}: ${lastDecoderError?.message || lastDecoderError}`,
+        );
+      }
+    }
+
+    onStep?.("encode");
+    await Promise.race([
+      decoder.flush(),
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error("VideoDecoder flush timed out")), 4000),
+      ),
+    ]);
     if (lastDecoderError) {
       throw new Error(
-        `Decoder failure at sample ${sIdx}: ${lastDecoderError?.message || lastDecoderError}`,
+        `Decoder flush error: ${lastDecoderError?.message || lastDecoderError}`,
       );
     }
+    await Promise.race([
+      encoder.flush(),
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 4000),
+      ),
+    ]);
+    if (encoderError) {
+      throw new Error(
+        `Encoder flush error: ${encoderError?.message || encoderError}`,
+      );
+    }
+    onStep?.("mux");
+    muxer.finalize();
+  } finally {
+    try {
+      if (decoder && decoder.state !== "closed") decoder.close();
+    } catch {}
+    try {
+      if (encoder && encoder.state !== "closed") encoder.close();
+    } catch {}
   }
-
-  onStep?.("encode");
-  await Promise.race([
-    decoder.flush(),
-    new Promise<void>((_, reject) =>
-      setTimeout(() => reject(new Error("VideoDecoder flush timed out")), 4000),
-    ),
-  ]);
-  decoder.close();
-  await Promise.race([
-    encoder.flush(),
-    new Promise<void>((_, reject) =>
-      setTimeout(() => reject(new Error("VideoEncoder flush timed out")), 4000),
-    ),
-  ]);
-  encoder.close();
-  onStep?.("mux");
-  muxer.finalize();
 
   const previewBytes = new Uint8Array(muxer.target.buffer);
   const HARD_CAP_BYTES = 14 * 1024 * 1024; // 14 MB
@@ -414,8 +472,9 @@ export async function generateWebCodecsPreview(
 
   return {
     blob,
-    width: 640,
-    height: 360,
+    mime: "video/mp4",
+    width: targetW,
+    height: targetH,
     durationMs: previewDurationMs,
     isSampled,
     generator: "webcodecs-360p",
@@ -666,6 +725,7 @@ export async function generateCanvasFallbackPreview(
       onProgress?.("144p Preview ready", 100);
       return {
         blob: resBlob,
+        mime: mimeType,
         width: 256,
         height: 144,
         durationMs: totalPreviewDurationMs,
@@ -829,6 +889,7 @@ export async function generateCanvasFallbackPreview(
 
       return {
         blob: resultBlob,
+        mime: "video/mp4",
         width: 256,
         height: 144,
         durationMs: totalPreviewDurationMs,
@@ -898,6 +959,30 @@ export async function generateVideoPreviewWithFallback(
     throw new Error(
       "Decoder failure: Injected decoder error on both WebCodecs and fallback",
     );
+  }
+
+  const isLargeBlob =
+    typeof Blob !== "undefined" &&
+    input instanceof Blob &&
+    input.size > 64 * 1024 * 1024;
+
+  if (!isLargeBlob) {
+    try {
+      const support = await checkWebCodecsSupport();
+      if (support.supported) {
+        return await generateWebCodecsPreview(
+          input,
+          fileName,
+          onProgress,
+          onStep,
+        );
+      }
+    } catch (wcErr: any) {
+      console.warn(
+        "[webcodecs] Primary WebCodecs preview failed, falling back to 144p canvas:",
+        wcErr,
+      );
+    }
   }
 
   try {

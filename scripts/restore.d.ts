@@ -5,6 +5,7 @@ export interface RestoreCLIOptions {
     workerUrl?: string;
     accessToken?: string;
 }
+export declare function isLocalHostname(urlStr: string): boolean;
 export declare function parseRestoreArgs(argv: string[]): {
     force: boolean;
     remote: boolean;

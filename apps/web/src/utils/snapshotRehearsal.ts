@@ -63,11 +63,22 @@ export class SnapshotRehearsalManager {
       let totalBytes = 0;
 
       for (const itemRecord of unpacked.items) {
+        let manifestBytes = itemRecord.manifestBlob;
+        const manifestText = new TextDecoder()
+          .decode(itemRecord.manifestBlob)
+          .trim();
+        if (
+          manifestText.length >= 56 &&
+          manifestText.length % 2 === 0 &&
+          /^[0-9a-fA-F]+$/.test(manifestText)
+        ) {
+          manifestBytes = hexToBytes(manifestText);
+        }
         const decrypted = await decryptManifest(
           manifestKey,
           hexToBytes(itemRecord.id),
           itemRecord.rev,
-          itemRecord.manifestBlob,
+          manifestBytes,
         );
         decryptedItems.push(decrypted);
         totalBytes += decrypted.size || 0;
@@ -78,13 +89,23 @@ export class SnapshotRehearsalManager {
       for (const it of liveItems) {
         liveItemMap.set(it.id, it);
       }
+      const snapshotIdSet = new Set<string>();
 
-      // Confirm item count and IDs
+      // Confirm snapshot items exist in live index and no live item is missing from snapshot
       for (const decrypted of decryptedItems) {
+        snapshotIdSet.add(decrypted.id);
         const live = liveItemMap.get(decrypted.id);
         if (!live) {
           throw new Error(
             `Snapshot contained item ${decrypted.id} not in live index`,
+          );
+        }
+      }
+
+      for (const live of liveItems) {
+        if (!snapshotIdSet.has(live.id)) {
+          throw new Error(
+            `Live item ${live.id} (${live.name}) is missing from snapshot`,
           );
         }
       }

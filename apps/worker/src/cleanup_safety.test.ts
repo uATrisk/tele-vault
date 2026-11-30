@@ -364,4 +364,79 @@ describe("PART D & E: Cleanup Safety, 6-Hour Timing, 48-Hour Telegram Limit & Sc
     expect(cleanupData.deletedCount).toBe(1);
     expect(mockTelegram.messages.has(962)).toBe(false);
   });
+
+  it("6. GET /api/stats ignores <6h active uploads while scheduled() prunes stray_messages and expired rate_limits", async () => {
+    const baseTime = 1700100000000;
+    vi.useFakeTimers();
+    vi.setSystemTime(baseTime);
+    const freshSigned = await signSession(`uid_${baseTime}`, env.SESSION_SECRET);
+    const freshCookie = `${SESSION_COOKIE_NAME}=${freshSigned}`;
+
+    const twoHoursAgo = baseTime - 2 * 3600 * 1000;
+    const tenHoursAgo = baseTime - 10 * 3600 * 1000;
+    const fiftyHoursAgo = baseTime - 50 * 3600 * 1000;
+    const thirtyHoursAgo = baseTime - 30 * 3600 * 1000;
+
+    await env.DB.prepare(
+      `INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes, last_seen_at)
+       VALUES ('up-recent', 0, 971, 'fid-971', ?, 8192, ?),
+              ('up-stale', 0, 972, 'fid-972', ?, 10240, ?)`,
+    )
+      .bind(twoHoursAgo, twoHoursAgo, tenHoursAgo, tenHoursAgo)
+      .run();
+
+    // Verify /api/stats only counts the >6h stale chunk (10240 bytes), not the active 2h upload
+    const statsRes = await worker.fetch(
+      new Request("http://localhost/api/stats", {
+        headers: { Host: "localhost", Cookie: freshCookie },
+      }),
+      env,
+    );
+    expect(statsRes.status).toBe(200);
+    const statsJson = (await statsRes.json()) as any;
+    expect(statsJson.stats.leftoverChunksCount).toBe(1);
+    expect(statsJson.stats.leftoverChunksBytes).toBe(10240);
+
+    // Seed stray_messages (<48h deletable + >48h ancient) and rate_limits (expired + fresh)
+    mockTelegram.messages.set(981, { message_id: 981, text: "stray-recent" });
+    mockTelegram.messages.set(982, { message_id: 982, text: "stray-ancient" });
+
+    await env.DB.prepare(
+      "INSERT INTO stray_messages (message_id, created_at) VALUES (981, ?), (982, ?)",
+    )
+      .bind(tenHoursAgo, fiftyHoursAgo)
+      .run();
+
+    await env.DB.prepare(
+      "INSERT INTO rate_limits (key, count, reset_at) VALUES ('api:old', 10, ?), ('api:fresh', 2, ?)",
+    )
+      .bind(thirtyHoursAgo, baseTime + 60000)
+      .run();
+
+    const event = {
+      scheduledTime: baseTime,
+      cron: "* * * * *",
+    } as ScheduledEvent;
+    const ctx = {
+      waitUntil: () => {},
+      passThroughOnException: () => {},
+    } as unknown as ExecutionContext;
+    await worker.scheduled(event, env, ctx);
+
+    // Recent stray deleted from Telegram & DB; >48h stray pruned from DB without touching Telegram
+    expect(mockTelegram.messages.has(981)).toBe(false);
+    expect(mockTelegram.messages.has(982)).toBe(true);
+    const remainingStrays = await env.DB.prepare(
+      "SELECT message_id FROM stray_messages",
+    ).all();
+    expect(remainingStrays.results).toHaveLength(0);
+
+    // Expired rate limit purged, fresh rate limits preserved
+    const remainingLimits = await env.DB.prepare(
+      "SELECT key FROM rate_limits",
+    ).all<{ key: string }>();
+    const remainingKeys = remainingLimits.results.map((r) => r.key);
+    expect(remainingKeys).not.toContain("api:old");
+    expect(remainingKeys).toContain("api:fresh");
+  });
 });

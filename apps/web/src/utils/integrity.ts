@@ -1,5 +1,6 @@
 import {
   ItemManifest,
+  CHUNK_PLAIN,
   calculateChunkCount,
   hexToBytes,
   bytesToHex,
@@ -206,12 +207,13 @@ export async function verifyLibraryIntegrity(
     // 2. Non-folder files must have valid chunks and sizes
     if (item.kind !== "folder") {
       const chunks = item.chunks || [];
+      const isZeroByteEmpty = item.size === 0 && chunks.length === 0;
       const expectedChunkCount = calculateChunkCount(
         item.size,
-        item.chunkSize || 20 * 1024 * 1024,
+        item.chunkSize || CHUNK_PLAIN,
       );
 
-      if (chunks.length !== expectedChunkCount) {
+      if (!isZeroByteEmpty && chunks.length !== expectedChunkCount) {
         issues.push({
           itemId: item.id,
           name: item.name,
@@ -221,7 +223,12 @@ export async function verifyLibraryIntegrity(
       }
 
       const totalChunkBytes = chunks.reduce((acc, c) => acc + (c.size || 0), 0);
-      if (totalChunkBytes !== item.size) {
+      const CHUNK_OVERHEAD = 28; // 12-byte IV + 16-byte AES-GCM tag per encrypted chunk
+      const matchesPlainSize = totalChunkBytes === item.size;
+      const matchesEncryptedSize =
+        chunks.length > 0 &&
+        totalChunkBytes === item.size + chunks.length * CHUNK_OVERHEAD;
+      if (!matchesPlainSize && !matchesEncryptedSize) {
         issues.push({
           itemId: item.id,
           name: item.name,

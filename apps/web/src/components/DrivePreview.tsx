@@ -43,6 +43,8 @@ import {
   clampPanToViewport,
 } from "../utils/imageZoom";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
+import { copyToClipboard } from "../lib/utils";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import { api } from "../api";
 import { motion } from "motion/react";
 import { useDrag, usePinch } from "@use-gesture/react";
@@ -60,6 +62,7 @@ interface DrivePreviewProps {
   onTrash: (item: ItemManifest) => void;
   onOpenDetails?: () => void;
   onRename?: (item: ItemManifest) => void;
+  onItemUpdated?: (item: ItemManifest) => void;
   isTrashView?: boolean;
   onRestore?: (item: ItemManifest) => void;
   onDeleteForever?: (item: ItemManifest) => void;
@@ -139,12 +142,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   onTrash,
   onOpenDetails,
   onRename,
+  onItemUpdated,
   isTrashView,
   onRestore,
   onDeleteForever,
   onSelectItem,
 }) => {
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  const [mediaBlob, setMediaBlob] = useState<Blob | null>(null);
   const [posterUrl, setPosterUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState<string>(
@@ -196,7 +201,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [copiedExifField, setCopiedExifField] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
-  const preloadedBlobsRef = useRef<Map<string, string>>(new Map());
+  const preloadedBlobsRef = useRef<
+    Map<string, { url: string; blob?: Blob; viewerBlob?: Blob }>
+  >(new Map());
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
   const [originalLoadFailed, setOriginalLoadFailed] = useState(false);
 
@@ -361,12 +368,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     }
   }, []);
 
+  useDialogFocusTrap(previewContainerRef, true);
+
   // Cleanup all preloaded blob URLs when DrivePreview unmounts
   useEffect(() => {
     return () => {
-      preloadedBlobsRef.current.forEach((url) => {
+      preloadedBlobsRef.current.forEach((entry) => {
         try {
-          URL.revokeObjectURL(url);
+          URL.revokeObjectURL(entry.url);
         } catch {}
       });
       preloadedBlobsRef.current.clear();
@@ -432,6 +441,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
+    let tempThumbUrl: string | null = null;
+    mediaBlobRef.current = null;
+    setMediaBlob(null);
+    const cacheKey = (id: string, isOriginal: boolean) =>
+      `${id}:${isOriginal ? "orig" : "prev"}`;
     setIsLoading(true);
     setIsImgLoaded(false);
     setDismissDragY(0);
@@ -450,18 +464,28 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       for (const targetItem of targetsToPreload) {
-        if (!targetItem || preloadedBlobsRef.current.has(targetItem.id))
-          continue;
+        if (!targetItem) continue;
+        const targetCacheKey = cacheKey(targetItem.id, false);
+        if (preloadedBlobsRef.current.has(targetCacheKey)) continue;
 
         (async () => {
           try {
-            // Keep preloaded cache size under 10 items to prevent memory bloat
+            if (!active) return;
+
+            // Keep preloaded cache size under 10 items to prevent memory bloat (never evict active entry)
+            const activeEntryKey = cacheKey(
+              item.id,
+              !isRawImage &&
+                (viewOriginalImage ||
+                  forcePlayOriginal ||
+                  !(item.preview?.chunks && item.preview.chunks.length > 0)),
+            );
             if (preloadedBlobsRef.current.size > 10) {
-              const firstKey = preloadedBlobsRef.current.keys().next().value;
-              if (firstKey) {
-                const oldUrl = preloadedBlobsRef.current.get(firstKey);
-                if (oldUrl) URL.revokeObjectURL(oldUrl);
-                preloadedBlobsRef.current.delete(firstKey);
+              for (const [candidateKey, oldEntry] of preloadedBlobsRef.current.entries()) {
+                if (candidateKey === activeEntryKey) continue;
+                if (oldEntry?.url) URL.revokeObjectURL(oldEntry.url);
+                preloadedBlobsRef.current.delete(candidateKey);
+                break;
               }
             }
 
@@ -475,16 +499,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 masterKey,
                 `file/${targetItem.id}/preview`,
               );
+              if (!active) return;
               const fileIdBytes = hexToBytes(targetItem.id);
               const fullBuffer = await fetchAndDecryptChunksParallel(
                 targetItem.preview.chunks,
                 fileKey,
                 fileIdBytes,
-                () => true,
+                () => active,
                 undefined,
                 3,
               );
-              if (!fullBuffer) return;
+              if (!active || !fullBuffer) return;
 
               if (
                 targetItem.preview.sha256 &&
@@ -497,11 +522,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 type: targetItem.preview.mime,
               });
               const u = URL.createObjectURL(blob);
-              preloadedBlobsRef.current.set(targetItem.id, u);
+              if (!active) {
+                URL.revokeObjectURL(u);
+                return;
+              }
+              preloadedBlobsRef.current.set(targetCacheKey, {
+                url: u,
+                viewerBlob: blob,
+              });
               return;
             }
 
-            // 2. If target item is a photo, preload its decrypted thumbnail/preview via coalesced queue
+            // 2. If target item is a photo without a separate preview, warm the thumbnail cache
             const targetMeta = getFileTypeMeta(
               targetItem.mime,
               targetItem.kind,
@@ -512,24 +544,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               targetItem.mime.startsWith("image/")
             ) {
               const cached = await idb.getCachedThumb(targetItem.id);
-              if (cached) {
-                const u8 = new Uint8Array(cached as any);
-                const isJpeg =
-                  u8.length >= 2 && u8[0] === 0xff && u8[1] === 0xd8;
-                const blob = new Blob([cached as BlobPart], {
-                  type: isJpeg ? "image/jpeg" : "image/webp",
-                });
-                preloadedBlobsRef.current.set(
-                  targetItem.id,
-                  URL.createObjectURL(blob),
-                );
-                return;
+              if (!active) return;
+              if (!cached) {
+                const thumbKey = await deriveSubkey(masterKey, "thumb");
+                if (!active) return;
+                thumbnailQueue.request(targetItem.id, thumbKey, () => {});
               }
-
-              const thumbKey = await deriveSubkey(masterKey, "thumb");
-              thumbnailQueue.request(targetItem.id, thumbKey, (blobUrl) => {
-                preloadedBlobsRef.current.set(targetItem.id, blobUrl);
-              });
             }
           } catch {}
         })();
@@ -553,10 +573,17 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       const isPreviewAvailable = Boolean(
         item.preview && item.preview.chunks && item.preview.chunks.length > 0,
       );
+      const wantOriginal =
+        !isRawImage &&
+        (viewOriginalImage || forcePlayOriginal || !isPreviewAvailable);
+      const itemCacheKey = cacheKey(item.id, wantOriginal);
 
-      // Check preloaded cache first for instant playback
-      if (preloadedBlobsRef.current.has(item.id)) {
-        objectUrl = preloadedBlobsRef.current.get(item.id)!;
+      // Check mode-matched preloaded cache first for instant playback
+      const cachedEntry = preloadedBlobsRef.current.get(itemCacheKey);
+      if (cachedEntry) {
+        mediaBlobRef.current = cachedEntry.blob ?? null;
+        setMediaBlob(cachedEntry.blob ?? cachedEntry.viewerBlob ?? null);
+        objectUrl = cachedEntry.url;
         setMediaUrl(objectUrl);
         setIsLoading(false);
         triggerPreloadNearby();
@@ -564,9 +591,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
 
       // 1. Instant Image Preview (RAW/DNG & Photos):
-      // Display the high-quality decrypted preview immediately (same preview shown in grid!)
+      // Display the decrypted grid thumbnail immediately while higher-res media loads
+      let thumbLoaded = false;
       if (isImg) {
-        let thumbLoaded = false;
         try {
           const cachedThumb = await idb.getCachedThumb(item.id);
           if (cachedThumb && active) {
@@ -577,8 +604,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
             const thumbBlob = new Blob([cachedThumb as BlobPart], {
               type: isJpeg ? "image/jpeg" : "image/webp",
             });
-            objectUrl = URL.createObjectURL(thumbBlob);
-            setMediaUrl(objectUrl);
+            tempThumbUrl = URL.createObjectURL(thumbBlob);
+            setMediaUrl(tempThumbUrl);
             setIsLoading(false);
             thumbLoaded = true;
           }
@@ -604,8 +631,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               const thumbBlob = new Blob([new Uint8Array(decrypted)], {
                 type: isJpeg ? "image/jpeg" : "image/webp",
               });
-              objectUrl = URL.createObjectURL(thumbBlob);
-              setMediaUrl(objectUrl);
+              tempThumbUrl = URL.createObjectURL(thumbBlob);
+              setMediaUrl(tempThumbUrl);
               setIsLoading(false);
               thumbLoaded = true;
               idb
@@ -615,16 +642,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           } catch {}
         }
 
-        // If not viewing original image, display the instant high-quality preview immediately (same preview shown in grid!)
-        if (!viewOriginalImage && thumbLoaded) {
-          setIsLoading(false);
-          triggerPreloadNearby();
-          return;
-        }
-
         // For RAW camera images (.dng, .raw, etc.), browsers cannot decode raw sensor streams in <img>.
-        // We ALWAYS keep the rendered preview JPEG visible on screen in <img>.
-        // NEVER attempt to pass raw sensor data (DNG/CR2/NEF/ARW) to an <img> element!
+        // Upgrade from grid thumbnail to the 2560px JPEG preview when available, and never load raw sensor bytes into <img>.
         if (isRawImage) {
           if (item.preview?.chunks && item.preview.chunks.length > 0) {
             try {
@@ -645,9 +664,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               const blob = new Blob([fullBuffer as BlobPart], {
                 type: item.preview.mime || "image/jpeg",
               });
-              mediaBlobRef.current = blob;
               objectUrl = URL.createObjectURL(blob);
+              preloadedBlobsRef.current.set(cacheKey(item.id, false), {
+                url: objectUrl,
+              });
               setMediaUrl(objectUrl);
+              if (tempThumbUrl) {
+                URL.revokeObjectURL(tempThumbUrl);
+                tempThumbUrl = null;
+              }
             } catch {}
           }
           setIsLoading(false);
@@ -705,6 +730,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           else if (ext === "pdf") targetMime = "application/pdf";
           else if (isTextFile(item.mime, item.name)) targetMime = "text/plain";
         }
+        if (meta.category === "pdf") targetMime = "application/pdf";
+        else if (isTextFile(item.mime, item.name)) targetMime = "text/plain";
 
         const fileKey = await deriveSubkey(masterKey, subkeyLabel);
         const fileIdBytes = hexToBytes(item.id);
@@ -771,9 +798,18 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         // Only set mediaBlobRef if this is the original file, so Download original never downloads the preview
         mediaBlobRef.current = shouldLoadPreview ? null : blob;
         objectUrl = URL.createObjectURL(blob);
-        preloadedBlobsRef.current.set(item.id, objectUrl);
+        preloadedBlobsRef.current.set(cacheKey(item.id, !shouldLoadPreview), {
+          url: objectUrl,
+          blob: shouldLoadPreview ? undefined : blob,
+          viewerBlob: blob,
+        });
         if (active) {
+          setMediaBlob(blob);
           setMediaUrl(objectUrl);
+          if (tempThumbUrl) {
+            URL.revokeObjectURL(tempThumbUrl);
+            tempThumbUrl = null;
+          }
           setIsLoading(false);
           triggerPreloadNearby();
         }
@@ -785,9 +821,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
         if (active) {
           setIsLoading(false);
-          setLoadProgress(
-            `Decryption failed: ${err.message || "Unknown error"}`,
-          );
+          if (!thumbLoaded) {
+            setLoadProgress(
+              `Decryption failed: ${err.message || "Unknown error"}`,
+            );
+          }
         }
       }
     }
@@ -797,7 +835,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     return () => {
       active = false;
       mediaBlobRef.current = null;
-      if (objectUrl && !preloadedBlobsRef.current.has(item.id)) {
+      if (tempThumbUrl) {
+        URL.revokeObjectURL(tempThumbUrl);
+      }
+      if (
+        objectUrl &&
+        !Array.from(preloadedBlobsRef.current.values()).some(
+          (entry) => entry.url === objectUrl,
+        )
+      ) {
         URL.revokeObjectURL(objectUrl);
       }
     };
@@ -830,9 +876,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
   const playLiveMotion = useCallback(async () => {
     if (!companionItem || !masterKey) return;
-    const cached = preloadedBlobsRef.current.get(companionItem.id);
+    const liveCacheKey = `${companionItem.id}:live`;
+    const cached = preloadedBlobsRef.current.get(liveCacheKey);
     if (cached) {
-      setLiveMotionUrl(cached);
+      setLiveMotionUrl(cached.url);
       setIsPlayingLiveMotion(true);
       return;
     }
@@ -884,7 +931,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       const mime = isChromium ? "video/mp4" : "video/quicktime";
       const blob = new Blob([fullBuffer], { type: mime });
       const objUrl = URL.createObjectURL(blob);
-      preloadedBlobsRef.current.set(companionItem.id, objUrl);
+      preloadedBlobsRef.current.set(liveCacheKey, { url: objUrl, blob });
       setLiveMotionUrl(objUrl);
       setIsLoadingLiveMotion(false);
       setIsPlayingLiveMotion(true);
@@ -897,8 +944,10 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   // Silent background pre-fetch for companion Live Photo video for instant 0ms playback
   useEffect(() => {
     if (!companionItem || !isVideoItem(companionItem) || !masterKey) return;
-    if (preloadedBlobsRef.current.has(companionItem.id)) {
-      setLiveMotionUrl(preloadedBlobsRef.current.get(companionItem.id)!);
+    const liveCacheKey = `${companionItem.id}:live`;
+    const cachedLive = preloadedBlobsRef.current.get(liveCacheKey);
+    if (cachedLive) {
+      setLiveMotionUrl(cachedLive.url);
       return;
     }
 
@@ -951,7 +1000,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         const mime = isChromium ? "video/mp4" : "video/quicktime";
         const blob = new Blob([fullBuffer], { type: mime });
         const objUrl = URL.createObjectURL(blob);
-        preloadedBlobsRef.current.set(companionItem.id, objUrl);
+        preloadedBlobsRef.current.set(liveCacheKey, { url: objUrl, blob });
         if (active) {
           setLiveMotionUrl(objUrl);
         }
@@ -1052,23 +1101,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       setDownloadProgress(null);
 
       const { downloadItemFile } = await import("../utils/streamDownload");
-      let existingBlob = mediaBlobRef.current;
       const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
         item.name,
       );
-      // For RAW images, ensure we download the original DNG file, not a preview JPEG
-      if (isRawImage) {
-        existingBlob = null;
-      } else if (
-        !existingBlob &&
-        mediaUrl &&
-        (!item.preview || viewOriginalImage)
-      ) {
-        try {
-          const res = await fetch(mediaUrl);
-          existingBlob = await res.blob();
-        } catch {}
-      }
+      // Only reuse the verified full original blob (never temporary thumbnails or previews)
+      const existingBlob = isRawImage ? null : mediaBlobRef.current;
       const res = await downloadItemFile({
         item,
         masterKey,
@@ -1133,7 +1170,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         masterKey,
         (stage) => setPreviewGenStage(stage),
       );
-      Object.assign(item, updated);
+      if (onItemUpdated) {
+        onItemUpdated(updated);
+      } else {
+        Object.assign(item, updated);
+      }
       setIsGeneratingPreview(false);
       setPreviewGenStage(null);
       setPreviewTrigger((v) => v + 1);
@@ -1142,7 +1183,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       setPreviewGenStage(null);
       setPreviewGenError(err?.message || "Preview generation failed");
     }
-  }, [item, masterKey]);
+  }, [item, masterKey, onItemUpdated]);
 
   // Full keyboard navigation & power shortcuts
   useEffect(() => {
@@ -1164,6 +1205,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         if (isSlideshow) {
           setIsSlideshow(false);
         } else if (showInfo) {
@@ -1177,19 +1219,23 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         }
       } else if (e.key === "p" || e.key === "P") {
         e.preventDefault();
+        e.stopPropagation();
         setIsSlideshow((prev) => !prev);
       } else if (e.key === "0" && (e.metaKey || e.ctrlKey)) {
         // Cmd+0 / Ctrl+0 resets zoom
         e.preventDefault();
+        e.stopPropagation();
         setZoom(1);
         setPan({ x: 0, y: 0 });
       } else if (e.key === "ArrowRight" || e.key === "j" || e.key === "J") {
         if (!isMediaActive || e.shiftKey) {
           if (zoom > 1) {
             e.preventDefault();
+            e.stopPropagation();
             setPan((p) => clampPan({ x: p.x - 60, y: p.y }, zoom));
           } else {
             e.preventDefault();
+            e.stopPropagation();
             onNext();
           }
         }
@@ -1197,29 +1243,39 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         if (!isMediaActive || e.shiftKey) {
           if (zoom > 1) {
             e.preventDefault();
+            e.stopPropagation();
             setPan((p) => clampPan({ x: p.x + 60, y: p.y }, zoom));
           } else {
             e.preventDefault();
+            e.stopPropagation();
             onPrev();
           }
         }
       } else if (e.key === "i" || e.key === "I") {
         e.preventDefault();
+        e.stopPropagation();
         setShowInfo((prev) => !prev);
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
+        e.stopPropagation();
         onToggleStar(item);
       } else if (e.key === "d" || e.key === "D") {
         e.preventDefault();
+        e.stopPropagation();
         handleDownload();
       } else if (e.key === "f" || e.key === "F") {
-        e.preventDefault();
-        toggleFullscreen();
+        if (!isVideoActive || !mediaUrl) {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleFullscreen();
+        }
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
+        e.stopPropagation();
         setZoom((z) => Math.min(6, parseFloat((z + 0.25).toFixed(2))));
       } else if (e.key === "-" || e.key === "_") {
         e.preventDefault();
+        e.stopPropagation();
         setZoom((z) => {
           const next = Math.max(1, parseFloat((z - 0.25).toFixed(2)));
           if (next <= 1.02) {
@@ -1230,6 +1286,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         });
       } else if (e.key === "z" || e.key === "Z") {
         e.preventDefault();
+        e.stopPropagation();
         setZoom((prev) => (prev > 1.05 ? 1 : 2.5));
         setPan({ x: 0, y: 0 });
       } else if (
@@ -1240,31 +1297,38 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           !isMediaActive)
       ) {
         e.preventDefault();
+        e.stopPropagation();
         if (isPlayingLiveMotion) setIsPlayingLiveMotion(false);
         else playLiveMotion();
       } else if (e.key === " " && isSlideshow) {
         e.preventDefault();
+        e.stopPropagation();
         setIsSlideshow(false);
       } else if (e.key === " " && !isMediaActive) {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       } else if (["1", "2", "3", "4", "5"].includes(e.key)) {
         e.preventDefault();
+        e.stopPropagation();
         const rating = parseInt(e.key, 10);
         if (onRate) onRate(item, rating);
         else onToggleStar(item);
       } else if (e.key === "0") {
         e.preventDefault();
+        e.stopPropagation();
         if (onRate) onRate(item, 0);
         else onToggleStar(item);
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (!isTrashView) {
           e.preventDefault();
+          e.stopPropagation();
           onTrash(item);
         }
       } else if (e.key === "F2") {
         if (!isTrashView && onRename) {
           e.preventDefault();
+          e.stopPropagation();
           onRename(item);
         }
       }
@@ -1287,6 +1351,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     zoom,
     clampPan,
     isSlideshow,
+    mediaUrl,
+    toggleFullscreen,
+    playLiveMotion,
+    isPlayingLiveMotion,
+    companionItem,
   ]);
 
   const zoomRef = useRef(zoom);
@@ -1434,10 +1503,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     };
 
     root.addEventListener("wheel", handleWheel, { passive: false });
-    window.addEventListener("wheel", handleWheel, { passive: false });
     return () => {
       root.removeEventListener("wheel", handleWheel);
-      window.removeEventListener("wheel", handleWheel);
     };
   }, [isImg, clampPan]);
 
@@ -2187,7 +2254,12 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
           ) : meta.category === "pdf" ? (
             <PdfViewer blobUrl={mediaUrl} name={item.name} size={item.size} />
           ) : isTextFile(item.mime, item.name) ? (
-            <TextViewer blobUrl={mediaUrl} name={item.name} size={item.size} />
+            <TextViewer
+              blob={mediaBlob}
+              blobUrl={mediaUrl}
+              name={item.name}
+              size={item.size}
+            />
           ) : (
             <div
               ref={imageContainerRef}
@@ -2992,9 +3064,11 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     <span>SHA-256 Checksum</span>
                     <button
                       type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(item.sha256);
-                        alert("SHA-256 copied to clipboard");
+                      onClick={async () => {
+                        const ok = await copyToClipboard(item.sha256);
+                        if (ok) {
+                          alert("SHA-256 copied to clipboard");
+                        }
                       }}
                       className="text-[11px] text-amber-400 hover:underline flex items-center gap-1"
                     >

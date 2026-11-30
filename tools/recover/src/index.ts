@@ -183,7 +183,7 @@ export async function runRecovery(opts: RecoverOptions = {}) {
       }
     }
 
-    // Look for snapshot part among messages (file ends with .bin or named snapshot)
+    // Look for snapshot part among messages (pick latest if multiple exist)
     let foundPartPath: string | null = null;
     for (const msg of messages) {
       if (msg.file && exportMessageFileMap.has(msg.id)) {
@@ -191,11 +191,13 @@ export async function runRecovery(opts: RecoverOptions = {}) {
         if (fs.existsSync(filePath)) {
           const headerProbe = Buffer.alloc(8);
           const fd = fs.openSync(filePath, "r");
-          fs.readSync(fd, headerProbe, 0, 8, 0);
-          fs.closeSync(fd);
+          try {
+            fs.readSync(fd, headerProbe, 0, 8, 0);
+          } finally {
+            fs.closeSync(fd);
+          }
           if (headerProbe.toString("utf8") === "TV1SNAP\0") {
             foundPartPath = filePath;
-            break;
           }
         }
       }
@@ -225,20 +227,56 @@ export async function runRecovery(opts: RecoverOptions = {}) {
       "Downloading latest pinned snapshot container from Telegram...",
     );
     snapshotBytes = await tgClient.getFileBuffer(pinned.document.file_id);
-    if (snapshotBytes[0] === 0x7b /* '{' */) {
-      const headJson = JSON.parse(new TextDecoder().decode(snapshotBytes));
-      if (headJson.parts && headJson.parts.length > 0) {
-        console.log(
-          `Snapshot head references part fileId ${headJson.parts[0].fileId}, downloading...`,
-        );
-        snapshotBytes = await tgClient.getFileBuffer(headJson.parts[0].fileId);
-      }
-    }
   }
 
-  // 2. Unpack Snapshot
+  // 2. Unpack Snapshot (supports binary TV1SNAP\0, multi-part JSON head, or v2 JSON container)
   console.log("Unpacking snapshot part container...");
-  const unpacked = unpackSnapshotPart(snapshotBytes);
+  let unpacked: ReturnType<typeof unpackSnapshotPart>;
+  if (snapshotBytes[0] === 0x7b /* '{' */) {
+    const headJson = JSON.parse(new TextDecoder().decode(snapshotBytes));
+    if (Array.isArray(headJson.parts) && headJson.parts.length > 0 && tgClient) {
+      const mergedItems = new Map<string, ReturnType<typeof unpackSnapshotPart>["items"][number]>();
+      let partVaultHeader = headJson.vaultHeader;
+      for (const part of headJson.parts) {
+        console.log(
+          `Snapshot head references part fileId ${part.fileId}, downloading...`,
+        );
+        const partBytes = await tgClient.getFileBuffer(part.fileId);
+        const partUnpacked = unpackSnapshotPart(partBytes);
+        partVaultHeader = partUnpacked.vaultHeader;
+        for (const item of partUnpacked.items) {
+          const prev = mergedItems.get(item.id);
+          if (!prev || item.rev >= prev.rev) {
+            mergedItems.set(item.id, item);
+          }
+        }
+      }
+      unpacked = {
+        vaultHeader: partVaultHeader,
+        items: Array.from(mergedItems.values()),
+      };
+    } else if (
+      headJson.version === 2 &&
+      headJson.vaultHeader &&
+      Array.isArray(headJson.items)
+    ) {
+      unpacked = {
+        vaultHeader: headJson.vaultHeader,
+        items: headJson.items.map((it: any) => ({
+          id: it.id,
+          seq: it.seq,
+          rev: it.rev,
+          manifestBlob: new TextEncoder().encode(it.manifest),
+        })),
+      };
+    } else {
+      throw new Error(
+        "Snapshot JSON head does not contain downloadable parts or v2 items",
+      );
+    }
+  } else {
+    unpacked = unpackSnapshotPart(snapshotBytes);
+  }
   const vaultHeader = unpacked.vaultHeader;
 
   // 3. Unlock Master Key
@@ -257,16 +295,12 @@ export async function runRecovery(opts: RecoverOptions = {}) {
   const manifests: ItemManifest[] = [];
   for (const itemRecord of unpacked.items) {
     let manifestBytes = itemRecord.manifestBlob;
-    // Handle hex-encoded manifestBlob gracefully
-    if (
-      manifestBytes.length > 28 &&
-      /^[0-9a-fA-F]+$/.test(
-        new TextDecoder().decode(manifestBytes.subarray(0, 32)),
-      )
-    ) {
-      try {
-        manifestBytes = hexToBytes(new TextDecoder().decode(manifestBytes));
-      } catch {}
+    // Handle hex-encoded manifestBlob gracefully (must be full even-length hex >= 56 chars)
+    if (manifestBytes.length >= 56) {
+      const decodedText = new TextDecoder().decode(manifestBytes).trim();
+      if (decodedText.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(decodedText)) {
+        manifestBytes = hexToBytes(decodedText);
+      }
     }
     const manifest = await decryptManifest(
       manifestKey,
@@ -305,23 +339,31 @@ export async function runRecovery(opts: RecoverOptions = {}) {
   let totalBytes = 0;
   const failures: Array<{ name: string; error: string }> = [];
 
-  // Create all folders first
+  // Create all non-trashed folders first (trashed folders created on demand inside _trash)
   for (const m of manifests) {
     if (m.kind === "folder") {
       const relPath = getFolderPath(m.id);
-      const fullPath = path.resolve(outputDir, relPath);
+      const baseRel = m.trashed ? path.join("_trash", relPath) : relPath;
+      const fullPath = path.resolve(outputDir, baseRel);
       if (fullPath.startsWith(path.resolve(outputDir))) {
         fs.mkdirSync(fullPath, { recursive: true });
       }
     }
   }
 
-  // Restore files
-  const fileManifests = manifests.filter((m) => m.kind !== "folder");
+  // Restore active files first, then trashed files into _trash/; disambiguate colliding paths
+  const fileManifests = manifests
+    .filter((m) => m.kind !== "folder")
+    .sort((a, b) => Number(Boolean(a.trashed)) - Number(Boolean(b.trashed)));
+  const usedTargetPaths = new Set<string>();
+
   for (let i = 0; i < fileManifests.length; i++) {
     const m = fileManifests[i];
     const relFolder = getFolderPath(m.parentId);
-    const targetFolder = path.resolve(outputDir, relFolder);
+    const effectiveRelFolder = m.trashed
+      ? path.join("_trash", relFolder)
+      : relFolder;
+    const targetFolder = path.resolve(outputDir, effectiveRelFolder);
     if (!targetFolder.startsWith(path.resolve(outputDir))) {
       throw new Error(`Security error: folder path escapes output directory`);
     }
@@ -329,7 +371,15 @@ export async function runRecovery(opts: RecoverOptions = {}) {
 
     const safeFileName =
       path.basename(m.name.replace(/\\/g, "/")) || `file_${m.id}`;
-    const targetFilePath = path.resolve(targetFolder, safeFileName);
+    let targetFilePath = path.resolve(targetFolder, safeFileName);
+    if (usedTargetPaths.has(targetFilePath)) {
+      const parsed = path.parse(safeFileName);
+      targetFilePath = path.resolve(
+        targetFolder,
+        `${parsed.name}_${m.id.slice(0, 6)}${parsed.ext}`,
+      );
+    }
+    usedTargetPaths.add(targetFilePath);
     if (!targetFilePath.startsWith(path.resolve(outputDir))) {
       throw new Error(`Security error: file path escapes output directory`);
     }
@@ -356,6 +406,8 @@ export async function runRecovery(opts: RecoverOptions = {}) {
       }
     }
 
+    let outFd: number | null = null;
+    let openedFile = false;
     try {
       if (m.size === 0 || !m.chunks || m.chunks.length === 0) {
         fs.writeFileSync(targetFilePath, Buffer.alloc(0));
@@ -375,7 +427,8 @@ export async function runRecovery(opts: RecoverOptions = {}) {
 
       const fileKey = await deriveSubkey(masterKey, `file/${m.id}`);
       const hasher = createIncrementalSha256();
-      const outFd = fs.openSync(targetFilePath, "w");
+      outFd = fs.openSync(targetFilePath, "w");
+      openedFile = true;
 
       for (let cIdx = 0; cIdx < m.chunks.length; cIdx++) {
         const chunkInfo = m.chunks[cIdx];
@@ -415,10 +468,12 @@ export async function runRecovery(opts: RecoverOptions = {}) {
       }
 
       fs.closeSync(outFd);
+      outFd = null;
 
       const recoveredHash = hasher.digestHex();
       if (recoveredHash.toLowerCase() !== m.sha256.toLowerCase()) {
         fs.unlinkSync(targetFilePath);
+        openedFile = false;
         throw new Error(
           `SHA-256 integrity check failed (got ${recoveredHash}, expected ${m.sha256})`,
         );
@@ -426,14 +481,31 @@ export async function runRecovery(opts: RecoverOptions = {}) {
 
       // Preserve modified date where available (Section 8)
       if (m.modifiedAt) {
-        const mtime = new Date(m.modifiedAt);
-        fs.utimesSync(targetFilePath, mtime, mtime);
+        try {
+          const mtime = new Date(m.modifiedAt);
+          if (!isNaN(mtime.getTime())) {
+            fs.utimesSync(targetFilePath, mtime, mtime);
+          }
+        } catch {
+          // ignore utimes failures
+        }
       }
 
       restoredCount++;
       totalBytes += m.size;
       console.log(`   -> Restored & verified intact.`);
     } catch (err: any) {
+      if (outFd !== null) {
+        try {
+          fs.closeSync(outFd);
+        } catch {}
+        outFd = null;
+      }
+      if (openedFile && fs.existsSync(targetFilePath)) {
+        try {
+          fs.unlinkSync(targetFilePath);
+        } catch {}
+      }
       failedCount++;
       failures.push({ name: m.name, error: err.message || "Unknown error" });
       console.error(`   -> FAILED: ${err.message}`);

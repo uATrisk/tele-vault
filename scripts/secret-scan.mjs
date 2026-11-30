@@ -4,32 +4,37 @@ import path from "node:path";
 
 console.log("🔍 Running secret scan...");
 
-// 1. Try running gitleaks if available
+// 1. Try running gitleaks if available (only treat missing binary as optional, never swallow real leak failures)
+let gitleaksInstalled = false;
 try {
   execSync("gitleaks version", { stdio: "ignore" });
-  console.log("Running gitleaks detect...");
-  execSync("gitleaks detect --no-git --verbose", { stdio: "inherit" });
-  console.log("✅ gitleaks passed.");
+  gitleaksInstalled = true;
 } catch {
   console.log(
     "gitleaks binary not present, running built-in AST/regex secret scan...",
   );
 }
 
+if (gitleaksInstalled) {
+  console.log("Running gitleaks detect...");
+  execSync("gitleaks detect --no-git --verbose", { stdio: "inherit" });
+  console.log("✅ gitleaks passed.");
+}
+
 // 2. Built-in custom secret scanner
 const SECRET_PATTERNS = [
   {
     name: "Telegram Bot Token",
-    regex: /(?:^|[^0-9])([0-9]{8,10}:[a-zA-Z0-9_-]{35})(?:$|[^a-zA-Z0-9_-])/,
+    regex: /(?:^|[^0-9])([0-9]{8,10}:[a-zA-Z0-9_-]{35})(?:$|[^a-zA-Z0-9_-])/g,
   },
   {
     name: "Generic Private Key",
-    regex: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+    regex: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
   },
   {
     name: "Hardcoded Access Token",
     regex:
-      /(?:ACCESS_TOKEN|access_token|SESSION_SECRET)\s*[:=]\s*['"][a-zA-Z0-9_-]{32,}['"]/,
+      /(?:ACCESS_TOKEN|access_token|SESSION_SECRET)\s*[:=]\s*['"][a-zA-Z0-9_-]{32,}['"]/g,
   },
 ];
 
@@ -102,8 +107,8 @@ function scanDir(dir) {
 
       const content = fs.readFileSync(fullPath, "utf8");
       for (const pattern of SECRET_PATTERNS) {
-        const match = content.match(pattern.regex);
-        if (match) {
+        pattern.regex.lastIndex = 0;
+        for (const match of content.matchAll(pattern.regex)) {
           const matchedString = match[1] || match[0];
           if (!WHITELISTED_STRINGS.some((w) => matchedString.includes(w))) {
             console.error(

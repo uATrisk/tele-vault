@@ -56,11 +56,11 @@ async function unlockVault(page: Page) {
         .catch(() => null),
     ]);
     if (nextScreen === "unlock") {
-      await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+      await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
       await page.click('button[type="submit"]');
     }
   } else if (firstScreen === "unlock") {
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
   }
   await expect(mainHeader).toBeVisible({ timeout: 15000 });

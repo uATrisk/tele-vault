@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   VaultHeader,
   changeVaultPassphrase,
@@ -36,6 +36,9 @@ import {
 import { budgetGuard, CloudflarePlan } from "../utils/budgetGuard";
 import { areLivePhotoCompanions } from "../utils/repairThumbnails";
 import { recoveryFileManager } from "../utils/recoveryFile";
+import { uploadManager } from "../upload/uploader";
+import { copyToClipboard } from "../lib/utils";
+import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 
 interface SettingsModalProps {
   header: VaultHeader;
@@ -48,6 +51,7 @@ interface SettingsModalProps {
   autoLockMinutes: number;
   onSetAutoLockMinutes: (mins: number) => void;
   onVaultUpdated: (newHeader: VaultHeader) => void;
+  onItemUpdated?: (updatedItem: ItemManifest) => void;
   theme?: "light" | "dark" | "system";
   onSetTheme?: (theme: "light" | "dark" | "system") => void;
   initialTab?: SettingsTab;
@@ -73,6 +77,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   autoLockMinutes,
   onSetAutoLockMinutes,
   onVaultUpdated,
+  onItemUpdated,
   theme = "system",
   onSetTheme,
   initialTab = "general",
@@ -123,6 +128,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const removableCount = Math.max(0, orphanCount - over48HoursCount);
   const removableBytes = Math.max(0, orphanSizeBytes - over48HoursBytes);
   const [cleanConfirmOpen, setCleanConfirmOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(dialogRef, true);
   const [cleaningOrphans, setCleaningOrphans] = useState(false);
   const [cleanResult, setCleanResult] = useState<{
     deletedCount: number;
@@ -508,7 +515,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setOrphanLoading(true);
     setCleanResult(null);
     try {
-      const res = await api.getOrphanUploads([], false);
+      const res = await api.getOrphanUploads(
+        uploadManager.getActiveOrPausedUploadIds(),
+        false,
+      );
       if (res.ok) {
         setOrphanCount(res.orphanCount);
         setOrphanSizeBytes(res.orphanSizeBytes);
@@ -536,7 +546,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     try {
       while (remaining > 0) {
-        const res = await api.cleanupOrphanUploads([], false, 15);
+        const res = await api.cleanupOrphanUploads(
+          uploadManager.getActiveOrPausedUploadIds(),
+          false,
+          15,
+        );
         totalDeleted += res.deletedCount || 0;
         totalBytes += res.deletedBytes || 0;
         if (res.failedList) allFailed.push(...res.failedList);
@@ -612,8 +626,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setPassphraseError("New passphrases do not match.");
       return;
     }
-    if (newPassphrase.length < 14) {
-      setPassphraseError("New passphrase must be at least 14 characters.");
+    const wordCount = newPassphrase.trim().split(/\s+/).filter(Boolean).length;
+    if (newPassphrase.length < 14 && wordCount < 5) {
+      setPassphraseError(
+        "New passphrase must be at least 14 characters or 5 words.",
+      );
       return;
     }
 
@@ -759,21 +776,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             );
           }
 
+          const currentRev = item.rev || 1;
+          const nextRev = currentRev + 1;
           const updatedManifest: ItemManifest = {
             ...item,
+            rev: nextRev,
             verifiedAt: new Date().toISOString(),
             verifyMethod: "readback",
           };
 
-          const currentRev = 1;
           const encManifest = await encryptManifest(
             manifestKey,
             hexToBytes(item.id),
-            currentRev + 1,
+            nextRev,
             updatedManifest,
           );
 
           await api.updateItem(item.id, bytesToHex(encManifest), currentRev);
+          onItemUpdated?.(updatedManifest);
 
           verifiedCount++;
         } catch (err: any) {
@@ -885,7 +905,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             },
             abortController.signal,
           );
-          Object.assign(item, updated);
+          if (onItemUpdated) {
+            onItemUpdated(updated);
+          } else {
+            Object.assign(item, updated);
+          }
           processed++;
         } catch (err: any) {
           if (abortController.signal.aborted) break;
@@ -987,22 +1011,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTrashingGroupKey(group.sha256);
     try {
       const manifestKey = await deriveSubkey(masterKey, "manifest");
+      const nowIso = new Date().toISOString();
       for (const dup of group.duplicates) {
+        const expectedRev = dup.rev || 1;
+        const nextRev = expectedRev + 1;
         const updatedManifest: ItemManifest = {
           ...dup,
+          rev: nextRev,
           trashed: true,
+          trashedAt: nowIso,
         };
         const encManifest = await encryptManifest(
           manifestKey,
           hexToBytes(dup.id),
-          (dup as any).rev ? (dup as any).rev + 1 : 2,
+          nextRev,
           updatedManifest,
         );
-        await api.updateItem(
-          dup.id,
-          bytesToHex(encManifest),
-          (dup as any).rev || 1,
-        );
+        await api.updateItem(dup.id, bytesToHex(encManifest), expectedRev);
+        onItemUpdated?.(updatedManifest);
       }
       toast.success(
         `Safely moved ${group.duplicates.length} duplicate cop${group.duplicates.length === 1 ? "y" : "ies"} of "${group.original.name}" to Trash`,
@@ -1020,24 +1046,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTrashingDuplicates(true);
     try {
       const manifestKey = await deriveSubkey(masterKey, "manifest");
+      const nowIso = new Date().toISOString();
       let movedCount = 0;
       for (const group of duplicateGroups) {
         for (const dup of group.duplicates) {
+          const expectedRev = dup.rev || 1;
+          const nextRev = expectedRev + 1;
           const updatedManifest: ItemManifest = {
             ...dup,
+            rev: nextRev,
             trashed: true,
+            trashedAt: nowIso,
           };
           const encManifest = await encryptManifest(
             manifestKey,
             hexToBytes(dup.id),
-            (dup as any).rev ? (dup as any).rev + 1 : 2,
+            nextRev,
             updatedManifest,
           );
-          await api.updateItem(
-            dup.id,
-            bytesToHex(encManifest),
-            (dup as any).rev || 1,
-          );
+          await api.updateItem(dup.id, bytesToHex(encManifest), expectedRev);
+          onItemUpdated?.(updatedManifest);
           movedCount++;
         }
       }
@@ -1052,9 +1080,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-dialog-title"
+      tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
@@ -1944,11 +1974,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(
+                                onClick={async () => {
+                                  const ok = await copyToClipboard(
                                     over48HoursMessageIds.join(", "),
                                   );
-                                  toast.success("Copied Telegram message IDs");
+                                  if (ok) {
+                                    toast.success("Copied Telegram message IDs");
+                                  } else {
+                                    toast.error(
+                                      "Failed to copy Telegram message IDs",
+                                    );
+                                  }
                                 }}
                                 className="text-[11px] h-7 px-2.5 font-medium cursor-pointer"
                               >

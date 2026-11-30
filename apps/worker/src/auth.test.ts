@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { signSession, verifySession } from "./auth";
+import { constantTimeCompare, signSession, verifySession } from "./auth";
 
 describe("SEC-01: verifySession security and strict expiration", () => {
   const SECRET = "test_secret_for_session_verification_hmac_32_chars";
@@ -149,5 +149,48 @@ describe("SEC-01 / PERF: General Rate Limiter Production vs Dev Thresholds", () 
       devEnv,
     );
     expect(devRes.status).not.toBe(429);
+  });
+
+  it("validates constantTimeCompare lengths, empty secrets in verifySession, and login input types", async () => {
+    expect(await constantTimeCompare("abc", "abcd")).toBe(false);
+    expect(await constantTimeCompare("abcd", "abc")).toBe(false);
+    expect(await constantTimeCompare("same_secret", "same_secret")).toBe(true);
+    expect(await constantTimeCompare("", "")).toBe(true);
+
+    // Empty secret or token must return false cleanly without WebCrypto DataError
+    expect(await verifySession("uid_1.sig", "")).toBe(false);
+    expect(await verifySession("", "secret")).toBe(false);
+
+    const db = createMockD1Database(":memory:");
+    const baseEnv: Env = {
+      DB: db,
+      TELEGRAM_BOT_TOKEN: "123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ",
+      TELEGRAM_CHAT_ID: "-1001234567890",
+      ACCESS_TOKEN: "test_access_token",
+      SESSION_SECRET: "test_session_secret_min_32_characters_hmac",
+      ENVIRONMENT: "dev",
+    };
+
+    // Non-string login token returns 400 (not 500 TypeError)
+    const badLoginRes = await worker.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { Host: "localhost", "Content-Type": "application/json" },
+        body: JSON.stringify({ token: 12345 }),
+      }),
+      baseEnv,
+    );
+    expect(badLoginRes.status).toBe(400);
+
+    // Unconfigured SESSION_SECRET returns 500 cleanly instead of crashing HMAC sign
+    const unconfiguredRes = await worker.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { Host: "localhost", "Content-Type": "application/json" },
+        body: JSON.stringify({ token: "test_access_token" }),
+      }),
+      { ...baseEnv, SESSION_SECRET: "" },
+    );
+    expect(unconfiguredRes.status).toBe(500);
   });
 });

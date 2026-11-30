@@ -88,8 +88,15 @@ export function unpackSnapshot(snapshotBuf) {
 
 // 5. Decrypt Manifest
 export function decryptItemManifest(manifestKey, itemId, rev, manifestBlob) {
-  const iv = manifestBlob.subarray(0, 12);
-  const ciphertextWithTag = manifestBlob.subarray(12);
+  let bytes = Buffer.isBuffer(manifestBlob)
+    ? manifestBlob
+    : Buffer.from(manifestBlob);
+  if (bytes.length >= 56 && bytes.length % 2 === 0) {
+    const asText = bytes.toString("utf8").trim();
+    if (/^[0-9a-fA-F]+$/.test(asText)) bytes = Buffer.from(asText, "hex");
+  }
+  const iv = bytes.subarray(0, 12);
+  const ciphertextWithTag = bytes.subarray(12);
   const aad = Buffer.concat([
     Buffer.from("tv1/manifest", "utf8"),
     hexToBytes(itemId),

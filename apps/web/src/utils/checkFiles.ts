@@ -65,8 +65,16 @@ export class CheckFilesEngine {
     const hashToItem = new Map<string, ItemManifest>();
 
     for (const item of vaultItems) {
-      if (item.sha256) {
-        hashToItem.set(item.sha256.toLowerCase(), item);
+      if (!item.sha256) continue;
+      const key = item.sha256.toLowerCase();
+      const existing = hashToItem.get(key);
+      // Prioritize active (non-trashed) items, and prefer verified over unverified
+      if (
+        !existing ||
+        (existing.trashed && !item.trashed) ||
+        (!existing.trashed && !item.trashed && !existing.verifiedAt && Boolean(item.verifiedAt))
+      ) {
+        hashToItem.set(key, item);
       }
     }
 

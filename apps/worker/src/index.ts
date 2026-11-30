@@ -8,6 +8,7 @@ import {
   recordLoginFailure,
   resetLoginFailure,
   constantTimeCompare,
+  extractClientIp,
   setSessionCookie,
   clearSessionCookie,
 } from "./auth";
@@ -16,6 +17,9 @@ import { restoreFromTelegram } from "./restore";
 import { APP_VERSION } from "./version";
 
 function hexToBytes(hex: string): Uint8Array {
+  if (typeof hex !== "string" || hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) {
+    throw new Error("Invalid hexadecimal string");
+  }
   const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < bytes.length; i++) {
     bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
@@ -57,7 +61,7 @@ app.use("*", async (c, next) => {
   // CSP: Strict same-origin only, frame-ancestors none, no third-party scripts (S5, S6)
   res.headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
   );
 
   if (c.env.ENVIRONMENT !== "dev") {
@@ -110,11 +114,41 @@ app.onError((err, c) => {
 export function isProtectedMessage(
   messageId: number,
   currentSnapshotMsgId: number | null,
+  currentSnapshotPartMsgId: number | null = null,
 ): boolean {
   if (messageId === 255) return true;
   if (currentSnapshotMsgId !== null && messageId === currentSnapshotMsgId)
     return true;
+  if (
+    currentSnapshotPartMsgId !== null &&
+    messageId === currentSnapshotPartMsgId
+  )
+    return true;
   return false;
+}
+
+async function getProtectedSnapshotIds(db: D1Database): Promise<{
+  snapshotMsgId: number | null;
+  snapshotPartMsgId: number | null;
+}> {
+  const rows = await db
+    .prepare(
+      "SELECT key, value FROM meta WHERE key IN ('last_snapshot_msg_id', 'last_snapshot_part_msg_id')",
+    )
+    .all<{ key: string; value: string }>();
+  const map = Object.fromEntries(
+    (rows.results || []).map((r) => [r.key, r.value]),
+  );
+  const headId = map["last_snapshot_msg_id"]
+    ? parseInt(map["last_snapshot_msg_id"], 10)
+    : NaN;
+  const partId = map["last_snapshot_part_msg_id"]
+    ? parseInt(map["last_snapshot_part_msg_id"], 10)
+    : NaN;
+  return {
+    snapshotMsgId: Number.isFinite(headId) ? headId : null,
+    snapshotPartMsgId: Number.isFinite(partId) ? partId : null,
+  };
 }
 
 // 3. Public Endpoints (exempted in authMiddleware)
@@ -148,10 +182,7 @@ app.post("/api/auth/login", async (c) => {
     }
   }
 
-  const ip =
-    c.req.header("cf-connecting-ip") ||
-    c.req.header("x-forwarded-for") ||
-    "127.0.0.1";
+  const ip = extractClientIp(c);
   const rateLimit = await checkLoginRateLimit(c.env.DB, ip);
   if (!rateLimit.allowed) {
     return c.json(
@@ -163,8 +194,15 @@ app.post("/api/auth/login", async (c) => {
     );
   }
 
-  const body = (await c.req.json().catch(() => ({}))) as { token?: string };
-  if (!body.token) {
+  if (!c.env.ACCESS_TOKEN || !c.env.SESSION_SECRET) {
+    return c.json(
+      { ok: false, error: "Server authentication is not configured" },
+      500,
+    );
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as { token?: unknown };
+  if (typeof body.token !== "string" || !body.token) {
     await recordLoginFailure(c.env.DB, ip);
     return c.json({ ok: false, error: "Token is required" }, 400);
   }
@@ -203,9 +241,16 @@ app.get("/api/vault", async (c) => {
     "SELECT value FROM meta WHERE key = 'reset_epoch'",
   ).first<{ value: string }>();
 
+  let parsedHeader: any;
+  try {
+    parsedHeader = JSON.parse(row.header);
+  } catch {
+    return c.json({ ok: false, error: "Corrupted vault header in database" }, 500);
+  }
+
   return c.json({
     ok: true,
-    header: JSON.parse(row.header),
+    header: parsedHeader,
     rev: row.rev,
     createdAt: row.created_at,
     resetEpoch: epochRow?.value ? parseInt(epochRow.value, 10) : 0,
@@ -252,7 +297,10 @@ app.post("/api/vault/rewrap", async (c) => {
   if (
     !body.header ||
     typeof body.header !== "object" ||
-    typeof body.expectedRev !== "number"
+    Array.isArray(body.header) ||
+    typeof body.expectedRev !== "number" ||
+    !Number.isInteger(body.expectedRev) ||
+    body.expectedRev < 0
   ) {
     return c.json(
       { ok: false, error: "header and expectedRev are required" },
@@ -281,6 +329,13 @@ app.post("/api/vault/rewrap", async (c) => {
       409,
     );
   }
+
+  // Flag snapshot_dirty so cron builds a fresh snapshot containing the rewrapped vault header
+  await c.env.DB.prepare(
+    "INSERT OR REPLACE INTO meta (key, value) VALUES ('snapshot_dirty', '1')",
+  )
+    .run()
+    .catch(() => {});
 
   return c.json({ ok: true, rev: newRev });
 });
@@ -407,6 +462,7 @@ app.post("/api/chunks", async (c) => {
     } catch {
       fileName = fileNameHeader;
     }
+    fileName = fileName.replace(/[\r\n\0]/g, "").slice(0, 512) || null;
   }
 
   await c.env.DB.prepare(
@@ -426,12 +482,17 @@ app.post("/api/chunks", async (c) => {
 
   // If a superseded message existed, clean it up from Telegram
   if (existingPending && existingPending.message_id !== tgResult.messageId) {
-    const snapMeta = await c.env.DB.prepare(
-      "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
-    ).first<{ value: string }>();
-    const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+    const { snapshotMsgId, snapshotPartMsgId } = await getProtectedSnapshotIds(
+      c.env.DB,
+    );
 
-    if (!isProtectedMessage(existingPending.message_id, snapshotMsgId)) {
+    if (
+      !isProtectedMessage(
+        existingPending.message_id,
+        snapshotMsgId,
+        snapshotPartMsgId,
+      )
+    ) {
       try {
         await tg.deleteMessage(existingPending.message_id);
       } catch {
@@ -695,8 +756,9 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
 
   const queryLimit = c.req.query("limit");
   const rawLimit = queryLimit || body?.limit;
+  const parsedLimit = parseInt(rawLimit?.toString() || "15", 10);
   const limit = Math.min(
-    Math.max(1, parseInt(rawLimit?.toString() || "15", 10)),
+    Math.max(1, Number.isFinite(parsedLimit) ? parsedLimit : 15),
     25,
   );
 
@@ -708,10 +770,9 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   const tg = new TelegramClient(c.env);
 
   // Protected messages safety invariant: never touch message 255 or current snapshot messages
-  const snapMeta = await c.env.DB.prepare(
-    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
-  ).first<{ value: string }>();
-  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+  const { snapshotMsgId, snapshotPartMsgId } = await getProtectedSnapshotIds(
+    c.env.DB,
+  );
 
   // 1. Get total eligible count before this batch
   const countRow = await c.env.DB.prepare(
@@ -759,7 +820,8 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
   }> = [];
 
   for (const row of orphanRows.results) {
-    if (isProtectedMessage(row.message_id, snapshotMsgId)) continue;
+    if (isProtectedMessage(row.message_id, snapshotMsgId, snapshotPartMsgId))
+      continue;
     if (
       excludeSet.has(row.upload_id) ||
       (row.upload_id.endsWith("_prev") &&
@@ -809,6 +871,7 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
 
     try {
       await tg.deleteMessage(row.message_id);
+      invalidateChunkCaches([row.file_id]);
       await c.env.DB.prepare(
         "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
       )
@@ -823,6 +886,7 @@ const handleOrphanCleanup = async (c: Context<{ Bindings: Env }>) => {
           err.message,
         )
       ) {
+        invalidateChunkCaches([row.file_id]);
         await c.env.DB.prepare(
           "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
         )
@@ -878,15 +942,17 @@ app.post("/api/cleanup/stale-records", async (c) => {
 
   if (body.pruneAllOver48h) {
     const res = await c.env.DB.prepare(
-      "DELETE FROM pending_chunks WHERE created_at < ?",
+      "DELETE FROM pending_chunks WHERE created_at < ? AND message_id NOT IN (SELECT message_id FROM chunks)",
     )
       .bind(fortyEightHoursAgo)
       .run();
     prunedCount = res.meta.changes || 0;
   } else if (Array.isArray(body.messageIds) && body.messageIds.length > 0) {
     for (const mid of body.messageIds) {
+      if (typeof mid !== "number" || !Number.isInteger(mid) || mid <= 0)
+        continue;
       const res = await c.env.DB.prepare(
-        "DELETE FROM pending_chunks WHERE message_id = ? AND created_at < ?",
+        "DELETE FROM pending_chunks WHERE message_id = ? AND created_at < ? AND message_id NOT IN (SELECT message_id FROM chunks)",
       )
         .bind(mid, fortyEightHoursAgo)
         .run();
@@ -912,7 +978,7 @@ app.get("/api/uploads/:uploadId", async (c) => {
   }
 
   const rows = await c.env.DB.prepare(
-    "SELECT idx, message_id, file_id, created_at FROM pending_chunks WHERE upload_id = ? ORDER BY idx ASC",
+    "SELECT idx, message_id, file_id, created_at, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? ORDER BY idx ASC",
   )
     .bind(uploadId)
     .all<{
@@ -920,6 +986,7 @@ app.get("/api/uploads/:uploadId", async (c) => {
       message_id: number;
       file_id: string;
       created_at: number;
+      size_bytes: number;
     }>();
 
   return c.json({
@@ -930,6 +997,7 @@ app.get("/api/uploads/:uploadId", async (c) => {
       messageId: r.message_id,
       fileId: r.file_id,
       createdAt: r.created_at,
+      size: r.size_bytes,
     })),
   });
 });
@@ -937,6 +1005,27 @@ app.get("/api/uploads/:uploadId", async (c) => {
 // Bounded in-memory caches to accelerate chunk serving & eliminate duplicate D1/Telegram lookups
 const chunkExistsCache = new Set<string>();
 const filePathCache = new Map<string, { path: string; expires: number }>();
+
+function invalidateChunkCaches(fileIds: string[]): void {
+  for (const fid of fileIds) {
+    if (!fid) continue;
+    chunkExistsCache.delete(fid);
+    filePathCache.delete(fid);
+  }
+}
+
+async function batchD1(
+  db: D1Database,
+  statements: D1PreparedStatement[],
+  chunkSize = 100,
+): Promise<D1Result[]> {
+  const allResults: D1Result[] = [];
+  for (let i = 0; i < statements.length; i += chunkSize) {
+    const res = await db.batch(statements.slice(i, i + chunkSize));
+    allResults.push(...res);
+  }
+  return allResults;
+}
 
 function getCachedFilePath(fileId: string): string | null {
   const entry = filePathCache.get(fileId);
@@ -965,12 +1054,15 @@ app.get("/api/chunks/:fileId", async (c) => {
     return c.json({ ok: false, error: "Invalid fileId parameter" }, 400);
   }
 
-  // Confirm fileId exists in chunks or pending_chunks (memory cache or D1 lookup)
+  // Confirm fileId exists in chunks, pending_chunks, or active snapshot metadata (memory cache or D1 lookup)
   if (!chunkExistsCache.has(fileId)) {
     const chunkExists = await c.env.DB.prepare(
-      "SELECT file_id FROM chunks WHERE file_id = ? UNION SELECT file_id FROM pending_chunks WHERE file_id = ? LIMIT 1",
+      `SELECT file_id FROM chunks WHERE file_id = ?
+       UNION SELECT file_id FROM pending_chunks WHERE file_id = ?
+       UNION SELECT value AS file_id FROM meta WHERE key IN ('last_snapshot_part_file_id', 'last_snapshot_head_file_id') AND value = ?
+       LIMIT 1`,
     )
-      .bind(fileId, fileId)
+      .bind(fileId, fileId, fileId)
       .first<{ file_id: string }>();
 
     if (!chunkExists) {
@@ -990,9 +1082,13 @@ app.get("/api/chunks/:fileId", async (c) => {
     let downloadRes: Response;
 
     if (filePath) {
-      downloadRes = await tg.getDownloadStream(filePath);
-      // Invalidate if path expired / stale
-      if (!downloadRes.ok && downloadRes.status === 404) {
+      try {
+        downloadRes = await tg.getDownloadStream(filePath);
+      } catch (err: any) {
+        if (err instanceof TelegramRateLimitError || err?.status === 429) {
+          throw err;
+        }
+        // Invalidate stale cached Telegram file_path and resolve fresh one
         filePathCache.delete(fileId);
         filePath = await tg.getFile(fileId);
         setCachedFilePath(fileId, filePath);
@@ -1057,8 +1153,9 @@ const handleCancelUpload = async (
   const queryLimit = c.req.query("limit");
   const body = await c.req.json().catch(() => ({}));
   const rawLimit = queryLimit || body?.limit;
+  const parsedLimit = parseInt(rawLimit?.toString() || "15", 10);
   const limit = Math.min(
-    Math.max(1, parseInt(rawLimit?.toString() || "15", 10)),
+    Math.max(1, Number.isFinite(parsedLimit) ? parsedLimit : 15),
     25,
   );
 
@@ -1067,10 +1164,9 @@ const handleCancelUpload = async (
   const fortyEightHoursAgo = Date.now() - 48 * 3600 * 1000;
 
   // Protected messages safety invariant: never touch message 255 or current snapshot messages
-  const snapMeta = await c.env.DB.prepare(
-    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
-  ).first<{ value: string }>();
-  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+  const { snapshotMsgId, snapshotPartMsgId } = await getProtectedSnapshotIds(
+    c.env.DB,
+  );
 
   // 0. Total pending count before batch
   const countRow = await c.env.DB.prepare(
@@ -1082,13 +1178,14 @@ const handleCancelUpload = async (
 
   // 1. Fetch pending chunks for this upload (including preview chunks) capped at batch limit
   const pendingRows = await c.env.DB.prepare(
-    "SELECT upload_id, idx, message_id, created_at, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? OR upload_id = ? ORDER BY idx ASC LIMIT ?",
+    "SELECT upload_id, idx, message_id, file_id, created_at, COALESCE(size_bytes, 0) as size_bytes FROM pending_chunks WHERE upload_id = ? OR upload_id = ? ORDER BY idx ASC LIMIT ?",
   )
     .bind(uploadId, prevUploadId, limit)
     .all<{
       upload_id: string;
       idx: number;
       message_id: number;
+      file_id: string;
       created_at: number;
       size_bytes: number;
     }>();
@@ -1100,7 +1197,8 @@ const handleCancelUpload = async (
 
   for (const row of pendingRows.results) {
     // Invariant protection: never delete pinned snapshot or setup message 255
-    if (isProtectedMessage(row.message_id, snapshotMsgId)) continue;
+    if (isProtectedMessage(row.message_id, snapshotMsgId, snapshotPartMsgId))
+      continue;
 
     // Safety: verify chunk does not belong to a committed item
     const committedCheck = await c.env.DB.prepare(
@@ -1129,6 +1227,7 @@ const handleCancelUpload = async (
 
     try {
       await tg.deleteMessage(row.message_id);
+      invalidateChunkCaches([row.file_id]);
       await c.env.DB.prepare(
         "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
       )
@@ -1177,8 +1276,14 @@ app.post("/api/upload/cancel", async (c) => {
 
 // --- Items (Encrypted Manifests) ---
 app.get("/api/items", async (c) => {
-  const since = parseInt(c.req.query("since") || "0", 10);
-  const limit = Math.min(parseInt(c.req.query("limit") || "100", 10), 500);
+  const parsedSince = parseInt(c.req.query("since") || "0", 10);
+  const since =
+    Number.isFinite(parsedSince) && parsedSince >= 0 ? parsedSince : 0;
+  const parsedLimit = parseInt(c.req.query("limit") || "100", 10);
+  const limit = Math.min(
+    Math.max(1, Number.isFinite(parsedLimit) ? parsedLimit : 100),
+    500,
+  );
 
   const items = await c.env.DB.prepare(
     "SELECT id, seq, rev, manifest, size_bytes, chunk_count, created_at FROM items WHERE seq > ? ORDER BY seq ASC LIMIT ?",
@@ -1200,17 +1305,37 @@ app.get("/api/items", async (c) => {
     .bind(since, limit)
     .all<{ seq: number; id: string }>();
 
+  const itemsSaturated = items.results.length === limit;
+  const tombsSaturated = tombstones.results.length === limit;
+
+  let filteredItems = items.results;
+  let filteredTombstones = tombstones.results;
   let maxSeq = since;
-  for (const it of items.results) {
-    if (it.seq > maxSeq) maxSeq = it.seq;
-  }
-  for (const t of tombstones.results) {
-    if (t.seq > maxSeq) maxSeq = t.seq;
+
+  if (itemsSaturated && tombsSaturated) {
+    const lastItemSeq = items.results[items.results.length - 1].seq;
+    const lastTombSeq = tombstones.results[tombstones.results.length - 1].seq;
+    maxSeq = Math.min(lastItemSeq, lastTombSeq);
+    filteredItems = items.results.filter((it) => it.seq <= maxSeq);
+    filteredTombstones = tombstones.results.filter((t) => t.seq <= maxSeq);
+  } else if (itemsSaturated) {
+    maxSeq = items.results[items.results.length - 1].seq;
+    filteredTombstones = tombstones.results.filter((t) => t.seq <= maxSeq);
+  } else if (tombsSaturated) {
+    maxSeq = tombstones.results[tombstones.results.length - 1].seq;
+    filteredItems = items.results.filter((it) => it.seq <= maxSeq);
+  } else {
+    for (const it of items.results) {
+      if (it.seq > maxSeq) maxSeq = it.seq;
+    }
+    for (const t of tombstones.results) {
+      if (t.seq > maxSeq) maxSeq = t.seq;
+    }
   }
 
   return c.json({
     ok: true,
-    items: items.results.map((i) => ({
+    items: filteredItems.map((i) => ({
       id: i.id,
       seq: i.seq,
       rev: i.rev,
@@ -1219,10 +1344,34 @@ app.get("/api/items", async (c) => {
       chunkCount: i.chunk_count,
       createdAt: i.created_at,
     })),
-    tombstones: tombstones.results,
+    tombstones: filteredTombstones,
     nextSeq: maxSeq,
+    hasMore: itemsSaturated || tombsSaturated,
   });
 });
+
+function isValidChunkInput(ch: any): ch is {
+  idx: number;
+  messageId: number;
+  fileId: string;
+  size: number;
+} {
+  return (
+    Boolean(ch) &&
+    typeof ch === "object" &&
+    Number.isInteger(ch.idx) &&
+    ch.idx >= 0 &&
+    ch.idx <= 100000 &&
+    Number.isInteger(ch.messageId) &&
+    ch.messageId > 0 &&
+    typeof ch.fileId === "string" &&
+    ch.fileId.length > 0 &&
+    ch.fileId.length <= 128 &&
+    typeof ch.size === "number" &&
+    Number.isFinite(ch.size) &&
+    ch.size >= 0
+  );
+}
 
 app.post("/api/items", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
@@ -1248,7 +1397,12 @@ app.post("/api/items", async (c) => {
     typeof body.manifest !== "string" ||
     body.manifest.length > 131072 ||
     !Array.isArray(body.chunks) ||
-    body.chunks.length > 2000
+    body.chunks.length > 2000 ||
+    !body.chunks.every(isValidChunkInput) ||
+    (body.thumb !== undefined &&
+      body.thumb !== null &&
+      typeof body.thumb === "string" &&
+      body.thumb.length > 524288)
   ) {
     return c.json({ ok: false, error: "Invalid commit payload" }, 400);
   }
@@ -1299,15 +1453,26 @@ app.post("/api/items", async (c) => {
       ];
 
       if (body.thumb) {
-        const rawBytes =
-          typeof body.thumb === "string"
-            ? hexToBytes(body.thumb)
-            : toUint8Array(body.thumb);
-        statements.push(
-          c.env.DB.prepare(
-            "INSERT OR REPLACE INTO thumbs (item_id, bytes, thumb_blob) VALUES (?, '', ?)",
-          ).bind(body.id, rawBytes),
-        );
+        if (
+          typeof body.thumb === "string" &&
+          (!/^[0-9a-fA-F]*$/.test(body.thumb) || body.thumb.length % 2 !== 0)
+        ) {
+          statements.push(
+            c.env.DB.prepare(
+              "INSERT OR REPLACE INTO thumbs (item_id, bytes, thumb_blob) VALUES (?, ?, NULL)",
+            ).bind(body.id, body.thumb),
+          );
+        } else {
+          const rawBytes =
+            typeof body.thumb === "string"
+              ? hexToBytes(body.thumb)
+              : toUint8Array(body.thumb);
+          statements.push(
+            c.env.DB.prepare(
+              "INSERT OR REPLACE INTO thumbs (item_id, bytes, thumb_blob) VALUES (?, '', ?)",
+            ).bind(body.id, rawBytes),
+          );
+        }
       }
 
       for (const ch of body.chunks) {
@@ -1315,6 +1480,11 @@ app.post("/api/items", async (c) => {
           c.env.DB.prepare(
             "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
           ).bind(body.id, ch.idx, ch.messageId, ch.fileId, ch.size),
+        );
+        statements.push(
+          c.env.DB.prepare(
+            "DELETE FROM pending_chunks WHERE message_id = ?",
+          ).bind(ch.messageId),
         );
       }
 
@@ -1326,7 +1496,7 @@ app.post("/api/items", async (c) => {
         );
       }
 
-      await c.env.DB.batch(statements);
+      await batchD1(c.env.DB, statements, 100);
       return c.json({ ok: true, seq: newSeq });
     } catch (err: any) {
       if (
@@ -1371,10 +1541,16 @@ app.put("/api/items/:id", async (c) => {
     !body.manifest ||
     typeof body.manifest !== "string" ||
     body.manifest.length > 131072 ||
-    typeof body.expectedRev !== "number"
+    typeof body.expectedRev !== "number" ||
+    !Number.isInteger(body.expectedRev) ||
+    body.expectedRev < 0 ||
+    (body.chunks !== undefined &&
+      (!Array.isArray(body.chunks) ||
+        body.chunks.length > 2000 ||
+        !body.chunks.every(isValidChunkInput)))
   ) {
     return c.json(
-      { ok: false, error: "manifest and expectedRev are required" },
+      { ok: false, error: "Invalid manifest, expectedRev, or chunks payload" },
       400,
     );
   }
@@ -1403,10 +1579,18 @@ app.put("/api/items/:id", async (c) => {
               "INSERT OR REPLACE INTO chunks (item_id, idx, message_id, file_id, size) VALUES (?, ?, ?, ?, ?)",
             ).bind(id, ch.idx, ch.messageId, ch.fileId, ch.size),
           );
+          statements.push(
+            c.env.DB.prepare(
+              "DELETE FROM pending_chunks WHERE message_id = ?",
+            ).bind(ch.messageId),
+          );
         }
       }
 
-      const results = await c.env.DB.batch(statements);
+      const results =
+        statements.length <= 100
+          ? await c.env.DB.batch(statements)
+          : await c.env.DB.batch([statements[0]]);
       if (results[0].meta.changes === 0) {
         const existing = await c.env.DB.prepare(
           "SELECT rev FROM items WHERE id = ?",
@@ -1426,6 +1610,10 @@ app.put("/api/items/:id", async (c) => {
           },
           409,
         );
+      }
+
+      if (statements.length > 100) {
+        await batchD1(c.env.DB, statements.slice(1), 100);
       }
 
       return c.json({ ok: true, rev: newRev, seq: newSeq });
@@ -1489,38 +1677,41 @@ app.delete("/api/items/:id", async (c) => {
   const tg = new TelegramClient(c.env);
 
   // Protected messages safety invariant: never touch message 255 or snapshot messages
-  const snapMeta = await c.env.DB.prepare(
-    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
-  ).first<{ value: string }>();
-  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+  const { snapshotMsgId, snapshotPartMsgId } = await getProtectedSnapshotIds(
+    c.env.DB,
+  );
 
   // 1. Fetch chunks to delete Telegram messages
   const chunkRows = await c.env.DB.prepare(
-    "SELECT message_id, idx FROM chunks WHERE item_id = ?",
+    "SELECT message_id, file_id, idx FROM chunks WHERE item_id = ?",
   )
     .bind(id)
-    .all<{ message_id: number; idx: number }>();
+    .all<{ message_id: number; file_id: string; idx: number }>();
 
   const messageIds = chunkRows.results.map((r) => r.message_id);
 
   // Safety invariant check (Requirement 2.1):
   // Ensure NO message ID is referenced by ANY other live or trashed item in chunks table.
+  // Chunk queries in batches of 90 to stay strictly under D1/SQLite 100-bind-parameter limit.
   if (messageIds.length > 0) {
-    const placeholders = messageIds.map(() => "?").join(",");
-    const sharedChunks = await c.env.DB.prepare(
-      `SELECT item_id, message_id FROM chunks WHERE message_id IN (${placeholders}) AND item_id != ?`,
-    )
-      .bind(...messageIds, id)
-      .all<{ item_id: string; message_id: number }>();
+    for (let i = 0; i < messageIds.length; i += 90) {
+      const slice = messageIds.slice(i, i + 90);
+      const placeholders = slice.map(() => "?").join(",");
+      const sharedChunks = await c.env.DB.prepare(
+        `SELECT item_id, message_id FROM chunks WHERE message_id IN (${placeholders}) AND item_id != ?`,
+      )
+        .bind(...slice, id)
+        .all<{ item_id: string; message_id: number }>();
 
-    if (sharedChunks.results && sharedChunks.results.length > 0) {
-      return c.json(
-        {
-          ok: false,
-          error: `Safety invariant violation: message #${sharedChunks.results[0].message_id} is referenced by another item (${sharedChunks.results[0].item_id}). Deletion aborted.`,
-        },
-        409,
-      );
+      if (sharedChunks.results && sharedChunks.results.length > 0) {
+        return c.json(
+          {
+            ok: false,
+            error: `Safety invariant violation: message #${sharedChunks.results[0].message_id} is referenced by another item (${sharedChunks.results[0].item_id}). Deletion aborted.`,
+          },
+          409,
+        );
+      }
     }
   }
 
@@ -1529,7 +1720,7 @@ app.delete("/api/items/:id", async (c) => {
   let deletedChunks = 0;
 
   const validChunks = chunkRows.results.filter(
-    (ch) => !isProtectedMessage(ch.message_id, snapshotMsgId),
+    (ch) => !isProtectedMessage(ch.message_id, snapshotMsgId, snapshotPartMsgId),
   );
   const validMessageIds = validChunks.map((ch) => ch.message_id);
 
@@ -1571,6 +1762,8 @@ app.delete("/api/items/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM items WHERE id = ?").bind(id),
   ]);
 
+  invalidateChunkCaches(chunkRows.results.map((r) => r.file_id));
+
   return c.json({
     ok: true,
     tombstoneSeq,
@@ -1584,18 +1777,30 @@ app.post("/api/messages/delete", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     messageIds?: number[];
   };
-  if (!Array.isArray(body.messageIds) || body.messageIds.length === 0) {
+  if (
+    !Array.isArray(body.messageIds) ||
+    body.messageIds.length === 0 ||
+    body.messageIds.length > 500
+  ) {
     return c.json({ ok: false, error: "messageIds array required" }, 400);
   }
   const tg = new TelegramClient(c.env);
-  const snapMeta = await c.env.DB.prepare(
-    "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
-  ).first<{ value: string }>();
-  const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+  const { snapshotMsgId, snapshotPartMsgId } = await getProtectedSnapshotIds(
+    c.env.DB,
+  );
 
   const results: Array<{ messageId: number; ok: boolean; error?: string }> = [];
   for (const mid of body.messageIds) {
-    if (isProtectedMessage(mid, snapshotMsgId)) {
+    if (typeof mid !== "number" || !Number.isInteger(mid) || mid <= 0) {
+      results.push({
+        messageId: mid,
+        ok: false,
+        error: "Invalid message ID",
+      });
+      continue;
+    }
+
+    if (isProtectedMessage(mid, snapshotMsgId, snapshotPartMsgId)) {
       results.push({
         messageId: mid,
         ok: false,
@@ -1767,12 +1972,18 @@ app.get("/api/stats", async (c) => {
     (metaRows.results || []).map((r) => [r.key, r.value]),
   );
 
+  const sixHoursAgo = Date.now() - 6 * 3600 * 1000;
   const pendingRow = await c.env.DB.prepare(
-    `SELECT COUNT(*) as count, COALESCE(SUM(COALESCE(p.size_bytes, 0)), 0) as total_size, MIN(p.created_at) as oldest_at
+    `SELECT COUNT(*) as count,
+            COALESCE(SUM(COALESCE(p.size_bytes, 16777216)), 0) as total_size,
+            MIN(p.created_at) as oldest_at
      FROM pending_chunks p
      LEFT JOIN chunks c ON p.message_id = c.message_id
-     WHERE c.message_id IS NULL`,
-  ).first<{ count: number; total_size: number; oldest_at: number | null }>();
+     WHERE c.message_id IS NULL
+       AND (CASE WHEN p.last_seen_at IS NOT NULL AND p.last_seen_at > 0 THEN p.last_seen_at ELSE p.created_at END) < ?`,
+  )
+    .bind(sixHoursAgo)
+    .first<{ count: number; total_size: number; oldest_at: number | null }>();
   const actualPendingCount = pendingRow?.count || 0;
 
   const leftoverCount = actualPendingCount;
@@ -1905,17 +2116,36 @@ app.post("/api/repair/chunks", async (c) => {
     }>;
   };
 
-  if (!body.chunks || !Array.isArray(body.chunks) || body.chunks.length === 0) {
-    return c.json({ ok: false, error: "chunks array required" }, 400);
+  if (
+    !body.chunks ||
+    !Array.isArray(body.chunks) ||
+    body.chunks.length === 0 ||
+    body.chunks.length > 2000
+  ) {
+    return c.json({ ok: false, error: "chunks array required (1-2000)" }, 400);
   }
 
   const statements: D1PreparedStatement[] = [];
   for (const chunk of body.chunks) {
     if (
-      !chunk.itemId ||
+      !chunk ||
+      typeof chunk.itemId !== "string" ||
+      chunk.itemId.length === 0 ||
+      chunk.itemId.length > 64 ||
       typeof chunk.idx !== "number" ||
-      !chunk.fileId ||
-      !chunk.messageId
+      !Number.isInteger(chunk.idx) ||
+      chunk.idx < 0 ||
+      chunk.idx > 100000 ||
+      typeof chunk.fileId !== "string" ||
+      chunk.fileId.length === 0 ||
+      chunk.fileId.length > 128 ||
+      typeof chunk.messageId !== "number" ||
+      !Number.isInteger(chunk.messageId) ||
+      chunk.messageId <= 0 ||
+      (chunk.size !== undefined &&
+        (typeof chunk.size !== "number" ||
+          !Number.isFinite(chunk.size) ||
+          chunk.size < 0))
     ) {
       return c.json({ ok: false, error: "invalid chunk record" }, 400);
     }
@@ -1932,7 +2162,7 @@ app.post("/api/repair/chunks", async (c) => {
     );
   }
 
-  await c.env.DB.batch(statements);
+  await batchD1(c.env.DB, statements, 100);
 
   return c.json({
     ok: true,
@@ -1973,7 +2203,10 @@ app.post("/api/restore", async (c) => {
       c.env.TELEGRAM_CHAT_ID,
       c.env.DB,
       c.env.TELEGRAM_API_BASE,
+      { force: Boolean(body.force) },
     );
+    chunkExistsCache.clear();
+    filePathCache.clear();
     return c.json({
       ok: true,
       version: res.version,
@@ -1997,20 +2230,19 @@ export default {
 
   // Scheduled Cron Handler (Section 8.4)
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
-    // 1. Snapshot if changes occurred
-    const seqRow = await env.DB.prepare(
-      "SELECT value FROM meta WHERE key = 'seq_counter'",
-    ).first<{
-      value: string;
-    }>();
-    const lastSnapRow = await env.DB.prepare(
-      "SELECT value FROM meta WHERE key = 'last_snapshot_seq'",
-    ).first<{ value: string }>();
+    // 1. Snapshot if changes occurred (seq counter or passphrase rewrap dirty flag)
+    const snapshotRows = await env.DB.prepare(
+      "SELECT key, value FROM meta WHERE key IN ('seq_counter', 'last_snapshot_seq', 'snapshot_dirty')",
+    ).all<{ key: string; value: string }>();
+    const snapMap = Object.fromEntries(
+      (snapshotRows.results || []).map((r) => [r.key, r.value]),
+    );
 
-    const currentSeq = parseInt(seqRow?.value || "0", 10);
-    const lastSnapSeq = parseInt(lastSnapRow?.value || "0", 10);
+    const currentSeq = parseInt(snapMap["seq_counter"] || "0", 10);
+    const lastSnapSeq = parseInt(snapMap["last_snapshot_seq"] || "0", 10);
+    const snapshotDirty = snapMap["snapshot_dirty"] === "1";
 
-    if (currentSeq > lastSnapSeq) {
+    if (currentSeq > lastSnapSeq || snapshotDirty) {
       await buildAndPinSnapshot(env.DB, env);
     }
 
@@ -2024,10 +2256,9 @@ export default {
     const fortyHoursAgo = now - 40 * 3600 * 1000;
     const fortyEightHoursAgo = now - 48 * 3600 * 1000;
 
-    const snapMeta = await env.DB.prepare(
-      "SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'",
-    ).first<{ value: string }>();
-    const snapshotMsgId = snapMeta?.value ? parseInt(snapMeta.value, 10) : null;
+    const { snapshotMsgId, snapshotPartMsgId } = await getProtectedSnapshotIds(
+      env.DB,
+    );
     const tg = new TelegramClient(env);
 
     // Find uploads where oldest chunk was sent >= 40 hours ago and no heartbeat in 6 hours
@@ -2061,8 +2292,12 @@ export default {
         }>();
 
       for (const row of uploadChunks.results) {
-        // Safety: Never touch protected messages (255, snapshot)
-        if (isProtectedMessage(row.message_id, snapshotMsgId)) continue;
+        // Safety: Never touch protected messages (255, snapshot head/part)
+        if (
+          isProtectedMessage(row.message_id, snapshotMsgId, snapshotPartMsgId)
+        ) {
+          continue;
+        }
 
         // Safety: Never touch committed items
         const isCommitted = await env.DB.prepare(
@@ -2087,21 +2322,101 @@ export default {
         // Delete from Telegram and D1
         try {
           await tg.deleteMessage(row.message_id);
+          invalidateChunkCaches([row.file_id]);
           await env.DB.prepare(
             "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
           )
             .bind(row.upload_id, row.idx)
             .run();
-        } catch (err) {
-          console.error(
-            `[Cron Auto-Cleanup] Failed to delete chunk ${row.message_id}:`,
-            err,
-          );
+        } catch (err: any) {
+          if (
+            err?.message &&
+            /not found|cannot be deleted|message to delete not found/i.test(
+              err.message,
+            )
+          ) {
+            invalidateChunkCaches([row.file_id]);
+            await env.DB.prepare(
+              "DELETE FROM pending_chunks WHERE upload_id = ? AND idx = ?",
+            )
+              .bind(row.upload_id, row.idx)
+              .run();
+          } else {
+            console.error(
+              `[Cron Auto-Cleanup] Failed to delete chunk ${row.message_id}:`,
+              err,
+            );
+          }
         }
       }
     }
 
-    // 3. Count remaining leftovers (>6h without heartbeat) and store in meta for UI reporting
+    // 3. Retry and prune stray_messages left over from interrupted chunk replacements
+    try {
+      const strayRows = await env.DB.prepare(
+        "SELECT message_id, created_at FROM stray_messages LIMIT 50",
+      ).all<{ message_id: number; created_at: number }>();
+
+      for (const stray of strayRows.results || []) {
+        if (
+          isProtectedMessage(stray.message_id, snapshotMsgId, snapshotPartMsgId)
+        ) {
+          await env.DB.prepare(
+            "DELETE FROM stray_messages WHERE message_id = ?",
+          )
+            .bind(stray.message_id)
+            .run();
+          continue;
+        }
+        const inActiveChunks = await env.DB.prepare(
+          "SELECT 1 FROM chunks WHERE message_id = ? LIMIT 1",
+        )
+          .bind(stray.message_id)
+          .first();
+        if (inActiveChunks || stray.created_at < fortyEightHoursAgo) {
+          await env.DB.prepare(
+            "DELETE FROM stray_messages WHERE message_id = ?",
+          )
+            .bind(stray.message_id)
+            .run();
+          continue;
+        }
+        try {
+          await tg.deleteMessage(stray.message_id);
+          await env.DB.prepare(
+            "DELETE FROM stray_messages WHERE message_id = ?",
+          )
+            .bind(stray.message_id)
+            .run();
+        } catch (err: any) {
+          if (
+            err?.message &&
+            /not found|cannot be deleted|message to delete not found/i.test(
+              err.message,
+            )
+          ) {
+            await env.DB.prepare(
+              "DELETE FROM stray_messages WHERE message_id = ?",
+            )
+              .bind(stray.message_id)
+              .run();
+          }
+        }
+      }
+    } catch {
+      // Ignore if stray_messages table does not exist in isolated test fixtures
+    }
+
+    // 4. Purge expired rate_limits rows (keep 24h buffer)
+    try {
+      await env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < ?")
+        .bind(now - 24 * 3600 * 1000)
+        .run();
+    } catch {
+      // Ignore if rate_limits table does not exist in isolated test fixtures
+    }
+
+    // 5. Count remaining leftovers (>6h without heartbeat) and store in meta for UI reporting
     await syncLeftoverMeta(env.DB, sixHoursAgo);
   },
 };

@@ -97,13 +97,32 @@ export class WorkerApiClient {
         if (res.status === 429) {
           let retryAfter = 5;
           const retryHdr = res.headers.get("retry-after");
+          const bodyText = await res.clone().text().catch(() => "");
           if (retryHdr) {
             const sec = parseInt(retryHdr, 10);
             if (!isNaN(sec)) retryAfter = sec;
           } else {
-            const bodyText = await res.text().catch(() => "");
-            const match = bodyText.match(/retry in (\d+)s/i);
+            const match = bodyText.match(/retry (?:in|after) (\d+)s/i);
             if (match) retryAfter = parseInt(match[1], 10);
+          }
+
+          let quotaErrMsg = `Rate limited (${res.status})`;
+          try {
+            const j = JSON.parse(bodyText);
+            if (j?.error) quotaErrMsg = j.error;
+          } catch {}
+
+          // Daily CF budget limits return multi-minute/multi-hour Retry-After;
+          // bubble immediately to the caller so waitForDailyReset() can handle them.
+          const isDailyQuota =
+            retryAfter > 120 ||
+            /daily|budget|quota/i.test(quotaErrMsg);
+          if (isDailyQuota) {
+            throw new ApiError(quotaErrMsg, 429, false, retryAfter);
+          }
+
+          if (attempt >= retries) {
+            throw new ApiError(quotaErrMsg, 429, false, retryAfter);
           }
 
           console.warn(
@@ -113,7 +132,7 @@ export class WorkerApiClient {
           continue;
         }
 
-        // Check for Cloudflare Limit / Error HTML pages
+        // Check for Cloudflare Limit / Error HTML pages (clone body so non-HTML 5xx JSON stays readable)
         const contentType = (
           res.headers.get("content-type") || ""
         ).toLowerCase();
@@ -121,8 +140,15 @@ export class WorkerApiClient {
           res.status >= 500 ||
           (!res.ok && contentType.includes("text/html"))
         ) {
-          const bodyText = await res.text().catch(() => "");
+          const bodyText = await res.clone().text().catch(() => "");
           if (bodyText.includes("<html") || bodyText.includes("Cloudflare")) {
+            if (attempt >= retries) {
+              throw new ApiError(
+                `Cloudflare error page (HTTP ${res.status}) on ${path}`,
+                res.status,
+                true,
+              );
+            }
             const backoffMs = Math.min(
               30000,
               1000 * Math.pow(2, attempt) + Math.random() * 500,
@@ -137,6 +163,9 @@ export class WorkerApiClient {
 
         return res;
       } catch (networkErr: any) {
+        if (networkErr instanceof ApiError && networkErr.status === 429) {
+          throw networkErr;
+        }
         if (attempt >= retries) throw networkErr;
         const backoffMs = 1000 * Math.pow(2, attempt);
         console.warn(
@@ -170,12 +199,22 @@ export class WorkerApiClient {
         throw new ApiError(`Failed to list items: ${res.status}`, res.status);
       const json = await res.json();
       const items = json.items || [];
-      if (items.length === 0) break;
       all.push(...items);
-      const maxSeq = Math.max(...items.map((i: any) => i.seq || 0));
-      if (maxSeq <= since) break;
-      since = maxSeq;
-      if (items.length < 500) break;
+      const tombCount = Array.isArray(json.tombstones)
+        ? json.tombstones.length
+        : 0;
+      const nextSeq =
+        typeof json.nextSeq === "number"
+          ? json.nextSeq
+          : items.length > 0
+            ? Math.max(...items.map((i: any) => i.seq || 0))
+            : since;
+      const hasMore =
+        typeof json.hasMore === "boolean"
+          ? json.hasMore
+          : items.length >= 500 || tombCount >= 500;
+      if (!hasMore || nextSeq <= since) break;
+      since = nextSeq;
     }
 
     if (!masterKey) return all as ItemManifest[];
@@ -190,6 +229,7 @@ export class WorkerApiClient {
           item.rev ?? 1,
           hexToBytes(item.manifest),
         );
+        manifest.rev = item.rev ?? manifest.rev ?? 1;
         decryptedItems.push(manifest);
       } catch {
         // Corrupt or non-matching item manifest
@@ -199,7 +239,7 @@ export class WorkerApiClient {
   }
 
   public async getPendingUpload(uploadId: string): Promise<{
-    chunks: Array<{ idx: number; messageId: number; fileId: string }>;
+    chunks: Array<{ idx: number; messageId: number; fileId: string; size?: number }>;
   }> {
     const res = await this.rawFetch(`/api/uploads/${uploadId}`);
     if (res.status === 404) return { chunks: [] };
@@ -216,16 +256,54 @@ export class WorkerApiClient {
     deletedCount?: number;
     deletedBytes?: number;
     failedCount?: number;
+    remainingCount?: number;
   }> {
+    let totalDeleted = 0;
+    let totalBytes = 0;
+    let totalFailed = 0;
+    let lastRemaining = 0;
     try {
-      const res = await this.rawFetch(
-        `/api/uploads/${encodeURIComponent(uploadId)}`,
-        {
-          method: "DELETE",
-        },
-      );
-      if (!res.ok) return { ok: false };
-      return await res.json();
+      for (let batch = 0; batch < 200; batch++) {
+        const res = await this.rawFetch(
+          `/api/uploads/${encodeURIComponent(uploadId)}`,
+          {
+            method: "DELETE",
+          },
+        );
+        if (!res.ok) {
+          return {
+            ok: batch > 0 && totalDeleted > 0,
+            deletedCount: totalDeleted,
+            deletedBytes: totalBytes,
+            failedCount: totalFailed,
+            remainingCount: lastRemaining,
+          };
+        }
+        const data = (await res.json()) as any;
+        totalDeleted += data.deletedCount || 0;
+        totalBytes += data.deletedBytes || 0;
+        totalFailed += data.failedCount || 0;
+        lastRemaining = data.remainingCount ?? 0;
+        if (
+          lastRemaining <= 0 ||
+          ((data.deletedCount || 0) === 0 && (data.over48HoursCount || 0) === 0)
+        ) {
+          return {
+            ok: Boolean(data.ok),
+            deletedCount: totalDeleted,
+            deletedBytes: totalBytes,
+            failedCount: totalFailed,
+            remainingCount: lastRemaining,
+          };
+        }
+      }
+      return {
+        ok: true,
+        deletedCount: totalDeleted,
+        deletedBytes: totalBytes,
+        failedCount: totalFailed,
+        remainingCount: lastRemaining,
+      };
     } catch {
       return { ok: false };
     }

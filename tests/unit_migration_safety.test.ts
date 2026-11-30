@@ -107,6 +107,31 @@ describe("Section 11.A: Unit & Property Tests", () => {
       expect(status.isPaused).toBe(true);
       expect(status.percentageUsed).toBeGreaterThanOrEqual(85);
     });
+
+    it("preserves prior localStorage daily counts across fresh BudgetGuard instances", async () => {
+      const store = new Map<string, string>();
+      const origLs = (globalThis as any).localStorage;
+      const now = new Date();
+      const todayPrefix = `televault_daily_budget_${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}`;
+      store.set(`${todayPrefix}_req`, "1234");
+      store.set(`${todayPrefix}_writes`, "5678");
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+      };
+      try {
+        const { BudgetGuard } = await import(
+          "../apps/web/src/utils/budgetGuard"
+        );
+        const fresh = new BudgetGuard();
+        const after = fresh.recordRequest(5, 10);
+        expect(after.requestsUsed).toBe(1239);
+        expect(after.writesUsed).toBe(5688);
+      } finally {
+        if (origLs === undefined) delete (globalThis as any).localStorage;
+        else (globalThis as any).localStorage = origLs;
+      }
+    });
   });
 
   describe("Manifest Field Backward-Compatibility (Section 6.1 & 8)", () => {

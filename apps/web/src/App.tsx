@@ -20,7 +20,8 @@ import { idb } from "./db";
 import { uploadManager, UploadQueueItem } from "./upload/uploader";
 import {
   uploadFilesWithStructure,
-  scanDataTransferItems,
+  scanDropDataTransfer,
+  ScannedUploadFile,
 } from "./upload/folderUpload";
 import {
   getBreadcrumbs,
@@ -32,6 +33,7 @@ import {
 import { getFileTypeMeta } from "./utils/fileType";
 import { matchItemSearch } from "./utils/searchFilter";
 import { videoThumbnailRepairManager } from "./utils/repairThumbnails";
+import { thumbnailQueue } from "./utils/thumbnailQueue";
 
 const LoginScreen = React.lazy(() =>
   import("./components/LoginScreen").then((m) => ({ default: m.LoginScreen })),
@@ -114,9 +116,8 @@ export const App: React.FC = () => {
   const [itemRevs, setItemRevs] = useState<Record<string, number>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  // Coalesced background persistence manager for manifest updates (prevents 409 conflicts & lag)
-  const inFlightUpdates = useRef<Map<string, boolean>>(new Map());
-  const pendingManifestUpdates = useRef<Map<string, ItemManifest>>(new Map());
+  // Per-item promise chain for serialized manifest updates (prevents 409 conflicts & races)
+  const inFlightUpdatePromises = useRef<Map<string, Promise<void>>>(new Map());
   const latestRevsRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -310,9 +311,15 @@ export const App: React.FC = () => {
         setCurrentRoute("drive");
         setCurrentFolderId(hash.replace("#/drive/", ""));
       } else if (hash.startsWith("#/search?q=")) {
-        const q = decodeURIComponent(hash.replace("#/search?q=", ""));
-        setSearchQuery(q);
+        let q = "";
+        try {
+          q = decodeURIComponent(hash.replace("#/search?q=", ""));
+        } catch {
+          q = hash.replace("#/search?q=", "");
+        }
         setCurrentRoute("drive");
+        setCurrentFolderId(null);
+        setSearchQuery(q);
       } else {
         setCurrentRoute("drive");
         setCurrentFolderId(null);
@@ -423,13 +430,22 @@ export const App: React.FC = () => {
       let hasMore = true;
 
       while (hasMore) {
-        const res = await api.getItems(currentSince, 1000);
-        if (!res.ok || !res.items || res.items.length === 0) {
+        const res = await api.getItems(currentSince, 500);
+        if (!res.ok) {
           break;
         }
-        allApiItems.push(...res.items);
+        if (res.items && res.items.length > 0) {
+          allApiItems.push(...res.items);
+        }
+        const tombCount = Array.isArray(res.tombstones)
+          ? res.tombstones.length
+          : 0;
+        const serverHasMore =
+          typeof (res as any).hasMore === "boolean"
+            ? (res as any).hasMore
+            : (res.items?.length || 0) >= 500 || tombCount >= 500;
         if (
-          res.items.length < 1000 ||
+          !serverHasMore ||
           typeof res.nextSeq !== "number" ||
           res.nextSeq <= currentSince
         ) {
@@ -514,6 +530,7 @@ export const App: React.FC = () => {
 
     uploadManager.setOnItemCommitted((newManifest, rev = 2) => {
       newManifest.rev = rev;
+      const isNewItem = !(newManifest.id in latestRevsRef.current);
       setItems((prev) => {
         const exists = prev.some((i) => i.id === newManifest.id);
         if (exists) {
@@ -523,16 +540,17 @@ export const App: React.FC = () => {
       });
       latestRevsRef.current[newManifest.id] = rev;
       setItemRevs((prev) => ({ ...prev, [newManifest.id]: rev }));
-      setUsedBytes((prev) => prev + (newManifest.size || 0));
-      toast.success(`${newManifest.name} upload complete`);
-      uploadManager.setExistingItems([newManifest, ...items]);
+      if (isNewItem) {
+        setUsedBytes((prev) => prev + (newManifest.size || 0));
+        toast.success(`${newManifest.name} upload complete`);
+      }
     });
 
     return () => {
       if (pendingTimer) clearTimeout(pendingTimer);
       unsubscribe();
     };
-  }, [items]);
+  }, []);
 
   // Keep uploadManager existing items continuously synchronized for zero-duplicate uploads
   useEffect(() => {
@@ -566,6 +584,10 @@ export const App: React.FC = () => {
     window.addEventListener("click", handleUserActivity);
 
     const interval = setInterval(() => {
+      if (uploadManager.hasActiveUploads()) {
+        lastActivityRef.current = Date.now();
+        return;
+      }
       const idleTime = Date.now() - lastActivityRef.current;
       if (idleTime >= autoLockMinutes * 60 * 1000) {
         handleLock();
@@ -583,6 +605,8 @@ export const App: React.FC = () => {
 
   const handleLock = () => {
     idb.clearRememberedKey().catch(() => {});
+    uploadManager.clearMasterKey();
+    thumbnailQueue.clear();
     setMasterKey(null);
     setManifestKey(null);
     setThumbKey(null);
@@ -594,13 +618,20 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    await idb.clearRememberedKey();
-    await api.logout();
+    uploadManager.clearMasterKey();
+    thumbnailQueue.clear();
+    await idb.clearRememberedKey().catch(() => {});
+    await idb.clearAllCaches().catch(() => {});
+    await api.logout().catch(() => {});
+    latestRevsRef.current = {};
+    setItemRevs({});
     setMasterKey(null);
     setManifestKey(null);
     setThumbKey(null);
     setHeader(null);
     setItems([]);
+    setSelectedIds(new Set());
+    setPreviewItem(null);
     setAppState("login");
   };
 
@@ -752,6 +783,17 @@ export const App: React.FC = () => {
     return filteredViewItems.filter((i) => i.kind !== "folder");
   }, [filteredViewItems]);
 
+  const [sortVersion, setSortVersion] = useState(0);
+  useEffect(() => {
+    const onSortChanged = () => setSortVersion((v) => v + 1);
+    window.addEventListener("tv:sort-changed", onSortChanged);
+    window.addEventListener("storage", onSortChanged);
+    return () => {
+      window.removeEventListener("tv:sort-changed", onSortChanged);
+      window.removeEventListener("storage", onSortChanged);
+    };
+  }, []);
+
   const previewItemsList = useMemo(() => {
     if (currentRoute === "photos" || currentRoute === "videos") {
       return [...filteredViewItems]
@@ -765,11 +807,11 @@ export const App: React.FC = () => {
     const sortField =
       (typeof localStorage !== "undefined" &&
         localStorage.getItem("tv_sort_field")) ||
-      "modified";
+      "name";
     const sortOrder =
       (typeof localStorage !== "undefined" &&
         localStorage.getItem("tv_sort_order")) ||
-      "desc";
+      "asc";
     return [...viewFiles].sort((a, b) => {
       let cmp = 0;
       if (sortField === "name") {
@@ -780,13 +822,13 @@ export const App: React.FC = () => {
       } else if (sortField === "size") {
         cmp = (a.size || 0) - (b.size || 0);
       } else {
-        const timeA = new Date(a.modifiedAt || a.uploadedAt).getTime();
-        const timeB = new Date(b.modifiedAt || b.uploadedAt).getTime();
+        const timeA = new Date(a.uploadedAt).getTime();
+        const timeB = new Date(b.uploadedAt).getTime();
         cmp = timeA - timeB;
       }
       return sortOrder === "asc" ? cmp : -cmp;
     });
-  }, [currentRoute, filteredViewItems, viewFiles]);
+  }, [currentRoute, filteredViewItems, viewFiles, sortVersion]);
 
   const activePreviewList = useMemo(() => {
     if (!previewItem) return previewItemsList;
@@ -868,6 +910,8 @@ export const App: React.FC = () => {
   // Global Keyboard Shortcuts & Arrow Grid Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (appState !== "unlocked") return;
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setIsCommandOpen((prev) => !prev);
@@ -876,8 +920,15 @@ export const App: React.FC = () => {
 
       if (
         document.activeElement?.tagName === "INPUT" ||
-        document.activeElement?.tagName === "TEXTAREA"
+        document.activeElement?.tagName === "TEXTAREA" ||
+        document.activeElement?.tagName === "SELECT" ||
+        (document.activeElement as HTMLElement)?.isContentEditable
       ) {
+        return;
+      }
+
+      // Never trigger background workspace shortcuts when preview or a modal dialog is open
+      if (previewItem || document.querySelector('[role="dialog"]')) {
         return;
       }
 
@@ -1205,11 +1256,32 @@ export const App: React.FC = () => {
     );
   };
 
+  const persistItemManifest = async (target: ItemManifest): Promise<void> => {
+    if (!manifestKey) return;
+    const itemId = target.id;
+    const prev =
+      inFlightUpdatePromises.current.get(itemId) || Promise.resolve();
+    const run = prev
+      .catch(() => {})
+      .then(async () => {
+        await updateSingleItemManifest(target);
+      });
+
+    const tracked = run.finally(() => {
+      if (inFlightUpdatePromises.current.get(itemId) === tracked) {
+        inFlightUpdatePromises.current.delete(itemId);
+      }
+    });
+
+    inFlightUpdatePromises.current.set(itemId, tracked);
+    return tracked;
+  };
+
   const handleRenameConfirm = async (newName: string) => {
     if (!manifestKey || !renameTarget) return;
     try {
       const updated: ItemManifest = { ...renameTarget, name: newName };
-      await updateSingleItemManifest(updated);
+      await persistItemManifest(updated);
       setItems((prev) =>
         prev.map((i) => (i.id === renameTarget.id ? updated : i)),
       );
@@ -1236,7 +1308,7 @@ export const App: React.FC = () => {
     for (const item of moveTargets) {
       const updated: ItemManifest = { ...item, parentId: targetFolderId };
       try {
-        await updateSingleItemManifest(updated);
+        await persistItemManifest(updated);
         setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
       } catch (err) {
         console.error("Move failed for item:", item.id, err);
@@ -1258,31 +1330,6 @@ export const App: React.FC = () => {
     setMoveTargets(null);
   };
 
-  const persistItemManifest = async (target: ItemManifest) => {
-    if (!manifestKey) return;
-    const itemId = target.id;
-    pendingManifestUpdates.current.set(itemId, target);
-
-    if (inFlightUpdates.current.get(itemId)) {
-      return;
-    }
-
-    inFlightUpdates.current.set(itemId, true);
-
-    try {
-      while (pendingManifestUpdates.current.has(itemId)) {
-        const nextToSave = pendingManifestUpdates.current.get(itemId)!;
-        pendingManifestUpdates.current.delete(itemId);
-        await updateSingleItemManifest(nextToSave);
-      }
-    } catch (err) {
-      console.error(`Failed to persist item manifest ${itemId}:`, err);
-      throw err;
-    } finally {
-      inFlightUpdates.current.delete(itemId);
-    }
-  };
-
   const handleToggleStarItems = async (targets: ItemManifest[]) => {
     if (!manifestKey || targets.length === 0) return;
     const allStarred = targets.every(
@@ -1290,7 +1337,7 @@ export const App: React.FC = () => {
     );
     const nextStar = !allStarred;
 
-    const originalItems = items;
+    const originalMap = new Map(targets.map((t) => [t.id, t]));
     const updatedMap = new Map<string, ItemManifest>();
     for (const item of targets) {
       const updated: ItemManifest = {
@@ -1313,18 +1360,23 @@ export const App: React.FC = () => {
       isOpen: true,
     });
 
-    // 2. Coalesced background persistence with automatic rollback on network error
-    try {
-      await Promise.all(
-        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!)),
+    // 2. Serialized background persistence with targeted rollback on network error
+    const results = await Promise.allSettled(
+      targets.map((item) => persistItemManifest(updatedMap.get(item.id)!)),
+    );
+    const failedTargets = targets.filter(
+      (_, idx) => results[idx].status === "rejected",
+    );
+    if (failedTargets.length > 0) {
+      const failedIds = new Set(failedTargets.map((f) => f.id));
+      setItems((prev) =>
+        prev.map((i) =>
+          failedIds.has(i.id) ? originalMap.get(i.id) || i : i,
+        ),
       );
-    } catch (err) {
-      console.error("Toggle star failed, rolling back:", err);
-      const targetIds = new Set(targets.map((t) => t.id));
-      setItems(originalItems);
       setPreviewItem((prev) =>
-        prev && targetIds.has(prev.id)
-          ? originalItems.find((i) => i.id === prev.id) || prev
+        prev && failedIds.has(prev.id)
+          ? originalMap.get(prev.id) || prev
           : prev,
       );
       setSnackbar({
@@ -1338,7 +1390,7 @@ export const App: React.FC = () => {
     if (!manifestKey || targets.length === 0) return;
     const isStarred = rating > 0;
 
-    const originalItems = items;
+    const originalMap = new Map(targets.map((t) => [t.id, t]));
     const updatedMap = new Map<string, ItemManifest>();
     for (const item of targets) {
       const updated: ItemManifest = {
@@ -1364,18 +1416,23 @@ export const App: React.FC = () => {
       isOpen: true,
     });
 
-    // 2. Coalesced background persistence with automatic rollback on network error
-    try {
-      await Promise.all(
-        targets.map((item) => persistItemManifest(updatedMap.get(item.id)!)),
+    // 2. Serialized background persistence with targeted rollback on network error
+    const results = await Promise.allSettled(
+      targets.map((item) => persistItemManifest(updatedMap.get(item.id)!)),
+    );
+    const failedTargets = targets.filter(
+      (_, idx) => results[idx].status === "rejected",
+    );
+    if (failedTargets.length > 0) {
+      const failedIds = new Set(failedTargets.map((f) => f.id));
+      setItems((prev) =>
+        prev.map((i) =>
+          failedIds.has(i.id) ? originalMap.get(i.id) || i : i,
+        ),
       );
-    } catch (err) {
-      console.error("Set rating failed, rolling back:", err);
-      const targetIds = new Set(targets.map((t) => t.id));
-      setItems(originalItems);
       setPreviewItem((prev) =>
-        prev && targetIds.has(prev.id)
-          ? originalItems.find((i) => i.id === prev.id) || prev
+        prev && failedIds.has(prev.id)
+          ? originalMap.get(prev.id) || prev
           : prev,
       );
       setSnackbar({
@@ -1431,6 +1488,7 @@ export const App: React.FC = () => {
     const itemsToUpdate = previousItems.filter(
       (i) => idsToTrash.has(i.id) && !i.trashed,
     );
+    const originalMap = new Map(itemsToUpdate.map((i) => [i.id, i]));
 
     const failedTargets: ItemManifest[] = [];
 
@@ -1441,7 +1499,7 @@ export const App: React.FC = () => {
         trashedAt: nowIso,
       };
       try {
-        await updateSingleItemManifest(updated);
+        await persistItemManifest(updated);
       } catch (err) {
         console.error(`Trash item failed for ${item.id}:`, err);
         failedTargets.push(item);
@@ -1453,9 +1511,7 @@ export const App: React.FC = () => {
       // Revert ONLY the items that failed, keep the succeeded ones trashed!
       setItems((prev) =>
         prev.map((i) =>
-          failedIds.has(i.id)
-            ? previousItems.find((p) => p.id === i.id) || i
-            : i,
+          failedIds.has(i.id) ? originalMap.get(i.id) || i : i,
         ),
       );
       toast.error(
@@ -1517,6 +1573,7 @@ export const App: React.FC = () => {
     const itemsToUpdate = previousItems.filter(
       (i) => idsToRestore.has(i.id) && i.trashed,
     );
+    const originalMap = new Map(itemsToUpdate.map((i) => [i.id, i]));
 
     const failedTargets: ItemManifest[] = [];
 
@@ -1527,7 +1584,7 @@ export const App: React.FC = () => {
         trashedAt: null,
       };
       try {
-        await updateSingleItemManifest(updated);
+        await persistItemManifest(updated);
       } catch (err) {
         console.error(`Restore item failed for ${item.id}:`, err);
         failedTargets.push(item);
@@ -1538,9 +1595,7 @@ export const App: React.FC = () => {
       const failedIds = new Set(failedTargets.map((f) => f.id));
       setItems((prev) =>
         prev.map((i) =>
-          failedIds.has(i.id)
-            ? previousItems.find((p) => p.id === i.id) || i
-            : i,
+          failedIds.has(i.id) ? originalMap.get(i.id) || i : i,
         ),
       );
       toast.error(
@@ -1785,34 +1840,53 @@ export const App: React.FC = () => {
 
   // 13. Drag & Drop Upload
   const handleDropFiles = async (
-    droppedFiles: FileList | File[],
+    droppedFiles:
+      | FileList
+      | File[]
+      | ScannedUploadFile[]
+      | Promise<ScannedUploadFile[]>,
     originCoords?: { x: number; y: number },
   ) => {
+    dragCounterRef.current = 0;
+    setIsWindowDragging(false);
     if (!manifestKey) return;
 
-    const fileArray = Array.from(droppedFiles);
-    if (fileArray.length === 0) return;
+    const resolved =
+      droppedFiles instanceof Promise ? await droppedFiles : droppedFiles;
+
+    let filesWithPaths: ScannedUploadFile[];
+    if (
+      Array.isArray(resolved) &&
+      resolved.length > 0 &&
+      "file" in resolved[0] &&
+      "relativePath" in resolved[0]
+    ) {
+      filesWithPaths = resolved as ScannedUploadFile[];
+    } else {
+      filesWithPaths = Array.from(resolved as FileList | File[]).map((f) => ({
+        file: f,
+        relativePath: (f as any).webkitRelativePath || f.name,
+      }));
+    }
+
+    if (filesWithPaths.length === 0) return;
 
     // Trigger snappy Fly Animation to Header Upload Icon (Part C)
     setFlyPayload({
       id: "fly-" + Date.now(),
-      count: fileArray.length,
-      firstFileName: fileArray[0].name,
-      mime: fileArray[0].type,
+      count: filesWithPaths.length,
+      firstFileName: filesWithPaths[0].file.name,
+      mime: filesWithPaths[0].file.type,
       originX: originCoords?.x,
       originY: originCoords?.y,
     });
 
-    // Check if any file has relative path (webkitdirectory or folder drop)
-    const hasRelativePaths = fileArray.some(
-      (f) => (f as any).webkitRelativePath,
+    // Check if any file has relative directory path (webkitdirectory or folder drop)
+    const hasRelativePaths = filesWithPaths.some((f) =>
+      f.relativePath.includes("/"),
     );
 
     if (hasRelativePaths) {
-      const filesWithPaths = fileArray.map((f) => ({
-        file: f,
-        relativePath: (f as any).webkitRelativePath || f.name,
-      }));
       await uploadFilesWithStructure({
         filesWithPaths,
         rootParentId: currentFolderId,
@@ -1824,17 +1898,27 @@ export const App: React.FC = () => {
         },
       });
     } else {
+      const fileArray = filesWithPaths.map((f) => f.file);
+      const existingInFolder = items
+        .filter(
+          (i) =>
+            !i.trashed &&
+            i.kind !== "folder" &&
+            (i.parentId || null) === (currentFolderId || null),
+        )
+        .map((f) => ({
+          name: f.name,
+          size: f.size,
+          parentId: f.parentId || null,
+        }));
       const hasInterrupted = uploadManager.getQueue().some((q) => !q.file);
       if (hasInterrupted) {
-        await uploadManager.matchAndResumeFiles(fileArray);
+        await uploadManager.matchAndResumeFiles(
+          fileArray,
+          currentFolderId,
+          existingInFolder,
+        );
       } else {
-        const existingInFolder = items
-          .filter((i) => !i.trashed && i.kind !== "folder")
-          .map((f) => ({
-            name: f.name,
-            size: f.size,
-            parentId: f.parentId || null,
-          }));
         uploadManager.enqueueFiles(
           fileArray,
           currentFolderId,
@@ -1892,10 +1976,12 @@ export const App: React.FC = () => {
       }
       if (e.dataTransfer?.types.includes("Files")) {
         e.preventDefault();
-        dragCounterRef.current = 0;
-        setIsWindowDragging(false);
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-          handleDropFiles(e.dataTransfer.files, { x: e.clientX, y: e.clientY });
+        const scan = scanDropDataTransfer(e.dataTransfer);
+        if (scan) {
+          handleDropFiles(scan, { x: e.clientX, y: e.clientY });
+        } else {
+          dragCounterRef.current = 0;
+          setIsWindowDragging(false);
         }
       }
     };
@@ -2044,12 +2130,16 @@ export const App: React.FC = () => {
         searchQuery={searchQuery}
         onSearchChange={(q) => {
           setSearchQuery(q);
-          if (q.trim())
+          if (q.trim()) {
             window.location.hash = `#/search?q=${encodeURIComponent(q.trim())}`;
-          else if (currentRoute === "drive")
-            window.location.hash = currentFolderId
-              ? `#/drive/${currentFolderId}`
-              : "#/drive";
+          } else {
+            window.location.hash =
+              currentRoute === "drive"
+                ? currentFolderId
+                  ? `#/drive/${currentFolderId}`
+                  : "#/drive"
+                : `#/${currentRoute}`;
+          }
         }}
         categoryFilter={categoryFilter}
         onCategoryFilterChange={setCategoryFilter}
@@ -2303,6 +2393,15 @@ export const App: React.FC = () => {
             onToggleStar={(it) => handleToggleStarItems([it])}
             onRate={(it, rating) => handleRateItems([it], rating)}
             onRename={(it) => setRenameTarget(it)}
+            onItemUpdated={(updated) => {
+              setItems((prev) =>
+                prev.map((i) => (i.id === updated.id ? updated : i)),
+              );
+              if (typeof updated.rev === "number") {
+                latestRevsRef.current[updated.id] = updated.rev;
+                setItemRevs((prev) => ({ ...prev, [updated.id]: updated.rev! }));
+              }
+            }}
             onTrash={(it) => {
               handleTrashItems([it]);
               setPreviewItem(null);
@@ -2403,6 +2502,15 @@ export const App: React.FC = () => {
             }}
             onVaultUpdated={(newHeader) => {
               setHeader(newHeader);
+            }}
+            onItemUpdated={(updated) => {
+              setItems((prev) =>
+                prev.map((i) => (i.id === updated.id ? updated : i)),
+              );
+              if (typeof updated.rev === "number") {
+                latestRevsRef.current[updated.id] = updated.rev;
+                setItemRevs((prev) => ({ ...prev, [updated.id]: updated.rev! }));
+              }
             }}
             theme={theme}
             onSetTheme={setTheme}

@@ -72,6 +72,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const [isPlayingLiveMotion, setIsPlayingLiveMotion] = useState(false);
   const [liveVideoUrl, setLiveVideoUrl] = useState<string | null>(null);
   const liveHoverTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const liveHoverAbortRef = useRef<AbortController | null>(null);
+  const isHoveringRef = useRef(false);
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
@@ -82,10 +84,13 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const isTrashed = !!(item.trashed || isTrashView);
 
   const companionItem = useMemo(() => {
-    return isVideo ? videoThumbnailRepairManager.findCompanion(item.name) : null;
-  }, [item.name, isVideo]);
+    if (allItems && allItems.length > 0) {
+      return getCompanionItem(item, allItems) ?? null;
+    }
+    return isVideo ? videoThumbnailRepairManager.findCompanion(item.name) ?? null : null;
+  }, [item, allItems, isVideo]);
 
-  const isLive = Boolean(companionItem || isLivePhotoItem(item));
+  const isLive = Boolean(companionItem || isLivePhotoItem(item, allItems));
 
   const blurPlaceholder = useMemo(() => {
     return hasVisualThumb
@@ -155,14 +160,19 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
   const liveMotionTarget = useMemo(() => {
     if (isVideo) return item;
     if (companionItem && isVideoItem(companionItem)) return companionItem;
-    return videoThumbnailRepairManager.findCompanion(item.name);
+    return null;
   }, [isVideo, item, companionItem]);
 
   const handleLiveMouseEnter = useCallback(() => {
     if (!masterKey || !isLive || !liveMotionTarget) return;
 
+    isHoveringRef.current = true;
     if (liveHoverTimerRef.current) clearTimeout(liveHoverTimerRef.current);
+    liveHoverAbortRef.current?.abort();
+
     liveHoverTimerRef.current = setTimeout(async () => {
+      const ac = new AbortController();
+      liveHoverAbortRef.current = ac;
       try {
         const shouldLoadPreview = Boolean(
           liveMotionTarget.preview?.chunks &&
@@ -182,7 +192,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
 
         const decryptedChunks = await Promise.all(
           chunksToLoad.map(async (c, idx) => {
-            const cipherBytes = await api.downloadChunk(c.fileId);
+            const cipherBytes = await api.downloadChunk(c.fileId, ac.signal);
             return await decryptChunk(
               fileKey,
               fileIdBytes,
@@ -192,6 +202,8 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             );
           }),
         );
+
+        if (ac.signal.aborted || !isHoveringRef.current) return;
 
         const totalBytes = decryptedChunks.reduce(
           (acc, c) => acc + c.byteLength,
@@ -207,22 +219,35 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
         const isChromium =
           typeof navigator !== "undefined" &&
           /Chrome|Chromium|Edg|Brave/i.test(navigator.userAgent);
-        const mime = isChromium ? "video/mp4" : "video/quicktime";
+        const mime = shouldLoadPreview
+          ? liveMotionTarget.preview?.mime || "video/mp4"
+          : isChromium
+            ? "video/mp4"
+            : liveMotionTarget.mime || "video/quicktime";
         const blob = new Blob([fullBuffer as BlobPart], { type: mime });
         const objUrl = URL.createObjectURL(blob);
+        if (ac.signal.aborted || !isHoveringRef.current) {
+          URL.revokeObjectURL(objUrl);
+          return;
+        }
         setLiveVideoUrl(objUrl);
         setIsPlayingLiveMotion(true);
-      } catch (err) {
-        console.debug("Live hover motion playback error:", err);
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          console.debug("Live hover motion playback error:", err);
+        }
       }
     }, 250);
   }, [masterKey, isLive, liveMotionTarget]);
 
   const handleLiveMouseLeave = useCallback(() => {
+    isHoveringRef.current = false;
     if (liveHoverTimerRef.current) {
       clearTimeout(liveHoverTimerRef.current);
       liveHoverTimerRef.current = null;
     }
+    liveHoverAbortRef.current?.abort();
+    liveHoverAbortRef.current = null;
     setIsPlayingLiveMotion(false);
   }, []);
 
@@ -233,6 +258,14 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
       }
     };
   }, [liveVideoUrl]);
+
+  useEffect(() => {
+    return () => {
+      isHoveringRef.current = false;
+      if (liveHoverTimerRef.current) clearTimeout(liveHoverTimerRef.current);
+      liveHoverAbortRef.current?.abort();
+    };
+  }, []);
 
   const previewLabel = isVideo
     ? "Play preview"

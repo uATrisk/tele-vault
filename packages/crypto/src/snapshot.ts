@@ -76,10 +76,17 @@ export function unpackSnapshotPart(data: Uint8Array): {
   offset += headerLen;
   const headerJson = new TextDecoder().decode(headerBytes);
   const vaultHeader = JSON.parse(headerJson) as VaultHeader;
+  if (!vaultHeader || typeof vaultHeader !== "object") {
+    throw new Error("Corrupted snapshot: invalid vault header");
+  }
 
   // 3. Items
   const itemCount = readU32be(data, offset);
   offset += 4;
+  // Each serialized item occupies at least 16 bytes (4 x u32be fields)
+  if (itemCount > Math.floor((data.length - offset) / 16)) {
+    throw new Error("Corrupted snapshot: itemCount exceeds remaining payload");
+  }
 
   const items: SnapshotItemRecord[] = [];
   for (let i = 0; i < itemCount; i++) {
@@ -90,6 +97,9 @@ export function unpackSnapshotPart(data: Uint8Array): {
     }
     const idLen = readU32be(data, offset);
     offset += 4;
+    if (data.length < offset + idLen) {
+      throw new Error("Corrupted snapshot: unexpected EOF reading item id");
+    }
     const idBytes = data.subarray(offset, offset + idLen);
     offset += idLen;
     const id = new TextDecoder().decode(idBytes);
@@ -101,6 +111,11 @@ export function unpackSnapshotPart(data: Uint8Array): {
 
     const blobLen = readU32be(data, offset);
     offset += 4;
+    if (data.length < offset + blobLen) {
+      throw new Error(
+        "Corrupted snapshot: unexpected EOF reading item manifest blob",
+      );
+    }
     const manifestBlob = data.subarray(offset, offset + blobLen);
     offset += blobLen;
 

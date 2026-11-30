@@ -1,8 +1,9 @@
 // TeleVault Purge CLI: Wipes test data from Telegram channel and resets Cloudflare D1
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as readline from "node:readline/promises";
+import { isDirectCliEntry, readDevVarsFile } from "./cli-utils";
 
 export interface PurgeSafetyCheck {
   ok: boolean;
@@ -68,17 +69,10 @@ export async function runPurgeCLI() {
     process.exit(1);
   }
 
-  let botToken = process.env.TELEGRAM_BOT_TOKEN;
-  let chatId = process.env.TELEGRAM_CHAT_ID;
-
-  const devVarsPath = path.join(process.cwd(), ".dev.vars");
-  if (fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, "utf8");
-    const tokenMatch = devVars.match(/TELEGRAM_BOT_TOKEN=(.+)/);
-    const chatMatch = devVars.match(/TELEGRAM_CHAT_ID=(.+)/);
-    if (tokenMatch) botToken = tokenMatch[1].trim();
-    if (chatMatch) chatId = chatMatch[1].trim();
-  }
+  const devVars = readDevVarsFile(path.join(process.cwd(), ".dev.vars"));
+  const botToken =
+    process.env.TELEGRAM_BOT_TOKEN || devVars.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID || devVars.TELEGRAM_CHAT_ID;
 
   if (!botToken || !chatId) {
     console.error("❌ Missing credentials! Please configure .dev.vars.");
@@ -89,7 +83,7 @@ export async function runPurgeCLI() {
   let chatTitle = "Unknown Channel";
   try {
     const chatInfo = await fetch(
-      `https://api.telegram.org/bot${botToken}/getChat?chat_id=${chatId}`,
+      `https://api.telegram.org/bot${botToken}/getChat?chat_id=${encodeURIComponent(chatId)}`,
     ).then((r) => r.json());
     if (chatInfo.ok && chatInfo.result?.title) {
       chatTitle = chatInfo.result.title;
@@ -189,40 +183,65 @@ export async function runPurgeCLI() {
   console.log(
     `Step 3: Deleting messages in Telegram channel (range 1 to ${maxId})...`,
   );
+  let tgDeleteFailures = 0;
   for (let start = 1; start <= maxId; start += 100) {
     const end = Math.min(start + 99, maxId);
     const ids: number[] = [];
     for (let id = start; id <= end; id++) ids.push(id);
 
     try {
-      const delRes = await fetch(
+      const delRes = (await fetch(
         `https://api.telegram.org/bot${botToken}/deleteMessages`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ chat_id: chatId, message_ids: ids }),
         },
-      ).then((r) => r.json());
+      ).then((r) => r.json())) as any;
 
       if (!delRes.ok) {
-        // Fallback: delete individually
+        if (delRes.error_code === 429 && delRes.parameters?.retry_after) {
+          await new Promise((r) =>
+            setTimeout(r, (delRes.parameters.retry_after + 1) * 1000),
+          );
+        }
+        // Fallback: delete individually and count real failures (ignoring "message to delete not found")
         for (const id of ids) {
-          await fetch(`https://api.telegram.org/bot${botToken}/deleteMessage`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chat_id: chatId, message_id: id }),
-          });
+          const singleRes = (await fetch(
+            `https://api.telegram.org/bot${botToken}/deleteMessage`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chat_id: chatId, message_id: id }),
+            },
+          )
+            .then((r) => r.json())
+            .catch(() => ({ ok: false, description: "network error" }))) as any;
+          if (
+            !singleRes.ok &&
+            !/message to delete not found/i.test(singleRes.description || "")
+          ) {
+            tgDeleteFailures++;
+          }
         }
       }
     } catch {
-      // Ignore network errors on non-existent IDs
+      tgDeleteFailures++;
     }
   }
-  console.log("✅ Telegram channel messages deleted.");
+  if (tgDeleteFailures > 0) {
+    console.warn(
+      `⚠️ Telegram cleanup reported ${tgDeleteFailures} non-trivial failure(s) (e.g. messages older than 48h).`,
+    );
+  } else {
+    console.log("✅ Telegram channel messages deleted.");
+  }
 
   console.log(
     "\nStep 4: Wiping Cloudflare D1 database (items, chunks, pending_chunks, thumbs, tombstones, vault)...",
   );
+  const resetEpoch = Math.floor(Date.now() / 1000).toString();
+  const workerDir = path.join(process.cwd(), "apps/worker");
   try {
     const sql = `
 DELETE FROM items;
@@ -230,23 +249,29 @@ DELETE FROM chunks;
 DELETE FROM pending_chunks;
 DELETE FROM thumbs;
 DELETE FROM tombstones;
+DELETE FROM stray_messages;
+DELETE FROM rate_limits;
 DELETE FROM meta;
 INSERT OR REPLACE INTO meta (key, value) VALUES ('seq_counter', '0');
 INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_seq', '0');
+INSERT OR REPLACE INTO meta (key, value) VALUES ('reset_epoch', '${resetEpoch}');
 DELETE FROM vault;
 `
       .trim()
       .replace(/\n/g, " ");
 
-    execSync(
-      `npx wrangler d1 execute televault-db --remote --command "${sql}"`,
+    execFileSync(
+      "npx",
+      ["wrangler", "d1", "execute", "televault-db", "--remote", "--command", sql],
       {
         stdio: "inherit",
+        cwd: workerDir,
       },
     );
     console.log("✅ Cloudflare D1 tables wiped and counters reset.");
   } catch (err: any) {
-    console.warn("⚠️ D1 reset command warning:", err.message);
+    console.error("❌ D1 reset failed:", err?.message || err);
+    process.exit(1);
   }
 
   console.log("\n============================================");
@@ -256,6 +281,9 @@ DELETE FROM vault;
   console.log("============================================\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  runPurgeCLI().catch(console.error);
+if (isDirectCliEntry(import.meta.url)) {
+  runPurgeCLI().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
 }

@@ -22,16 +22,15 @@ export function bytesToHex(bytes: Uint8Array): string {
 }
 
 export function hexToBytes(hex: string): Uint8Array {
-  if (hex.length % 2 !== 0) {
-    throw new Error(`Invalid hex string length: ${hex.length}`);
+  if (typeof hex !== "string" || hex.length % 2 !== 0) {
+    throw new Error(`Invalid hex string length: ${hex?.length}`);
+  }
+  if (!/^[0-9a-fA-F]*$/.test(hex)) {
+    throw new Error("Invalid hex character in string");
   }
   const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < hex.length; i += 2) {
-    const val = parseInt(hex.substring(i, i + 2), 16);
-    if (Number.isNaN(val)) {
-      throw new Error(`Invalid hex character in: ${hex.substring(i, i + 2)}`);
-    }
-    bytes[i / 2] = val;
+    bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16);
   }
   return bytes;
 }

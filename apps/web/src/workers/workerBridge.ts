@@ -26,6 +26,24 @@ function getWorker(): Worker | null {
       };
       workerInstance.onerror = (err) => {
         console.warn("Crypto worker error:", err);
+        for (const cb of pendingCallbacks.values()) {
+          cb.reject(new Error(err?.message || "Crypto worker failed"));
+        }
+        pendingCallbacks.clear();
+        try {
+          workerInstance?.terminate();
+        } catch {}
+        workerInstance = null;
+      };
+      workerInstance.onmessageerror = () => {
+        for (const cb of pendingCallbacks.values()) {
+          cb.reject(new Error("Crypto worker message error"));
+        }
+        pendingCallbacks.clear();
+        try {
+          workerInstance?.terminate();
+        } catch {}
+        workerInstance = null;
       };
     } catch {
       workerInstance = null;
@@ -43,7 +61,12 @@ export async function workerSha256(buffer: ArrayBuffer): Promise<string> {
     return new Promise((resolve, reject) => {
       const id = ++messageId;
       pendingCallbacks.set(id, { resolve, reject });
-      worker.postMessage({ id, type: "hash", payload: { buffer } }, [buffer]);
+      try {
+        worker.postMessage({ id, type: "hash", payload: { buffer } }, [buffer]);
+      } catch (err) {
+        pendingCallbacks.delete(id);
+        reject(err);
+      }
     });
   }
 

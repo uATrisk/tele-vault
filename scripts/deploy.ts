@@ -1,7 +1,8 @@
 // TeleVault Cloudflare Deployment CLI
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isDirectCliEntry, readDevVarsFile } from "./cli-utils";
 
 export async function runDeployCLI() {
   console.log("============================================");
@@ -10,25 +11,13 @@ export async function runDeployCLI() {
 
   const rootDir = process.cwd();
   const workerDir = path.join(rootDir, "apps/worker");
-  const devVarsPath = path.join(rootDir, ".dev.vars");
+  const devVars = readDevVarsFile(path.join(rootDir, ".dev.vars"));
 
-  let botToken = process.env.TELEGRAM_BOT_TOKEN;
-  let chatId = process.env.TELEGRAM_CHAT_ID;
-  let accessToken = process.env.ACCESS_TOKEN;
-  let sessionSecret = process.env.SESSION_SECRET;
-
-  if (fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, "utf8");
-    const tokenMatch = devVars.match(/TELEGRAM_BOT_TOKEN=(.+)/);
-    const chatMatch = devVars.match(/TELEGRAM_CHAT_ID=(.+)/);
-    const accessMatch = devVars.match(/ACCESS_TOKEN=(.+)/);
-    const sessionMatch = devVars.match(/SESSION_SECRET=(.+)/);
-
-    if (tokenMatch) botToken = tokenMatch[1].trim();
-    if (chatMatch) chatId = chatMatch[1].trim();
-    if (accessMatch) accessToken = accessMatch[1].trim();
-    if (sessionMatch) sessionSecret = sessionMatch[1].trim();
-  }
+  const botToken =
+    process.env.TELEGRAM_BOT_TOKEN || devVars.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID || devVars.TELEGRAM_CHAT_ID;
+  const accessToken = process.env.ACCESS_TOKEN || devVars.ACCESS_TOKEN;
+  const sessionSecret = process.env.SESSION_SECRET || devVars.SESSION_SECRET;
 
   if (!botToken || !chatId || !accessToken || !sessionSecret) {
     console.error(
@@ -40,9 +29,14 @@ export async function runDeployCLI() {
   // 0. Synchronize build commit version between worker and web
   let gitCommit = "1.0.0";
   try {
-    gitCommit = execSync("git rev-parse --short HEAD", { cwd: rootDir })
+    const rawCommit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: rootDir,
+    })
       .toString()
       .trim();
+    if (/^[a-zA-Z0-9._-]+$/.test(rawCommit)) {
+      gitCommit = rawCommit;
+    }
   } catch {}
   fs.writeFileSync(
     path.join(workerDir, "src/version.ts"),
@@ -54,13 +48,16 @@ export async function runDeployCLI() {
   console.log(
     "Step 1: Building production Web SPA bundle and crypto package...",
   );
-  execSync("npm run build", { stdio: "inherit", cwd: rootDir });
+  execFileSync("npm", ["run", "build"], { stdio: "inherit", cwd: rootDir });
   console.log("✅ Production bundle built.\n");
 
   // 2. Check Wrangler Authentication
   console.log("Step 2: Checking Cloudflare authentication via Wrangler...");
   try {
-    execSync("npx wrangler whoami", { stdio: "inherit", cwd: workerDir });
+    execFileSync("npx", ["wrangler", "whoami"], {
+      stdio: "inherit",
+      cwd: workerDir,
+    });
   } catch {
     console.error(
       "❌ You are not logged into Cloudflare. Please run `npx wrangler login` first.",
@@ -73,10 +70,14 @@ export async function runDeployCLI() {
     "\nStep 3: Applying D1 migrations on remote Cloudflare D1 database...",
   );
   try {
-    execSync("npx wrangler d1 migrations apply televault-db --remote", {
-      stdio: "inherit",
-      cwd: workerDir,
-    });
+    execFileSync(
+      "npx",
+      ["wrangler", "d1", "migrations", "apply", "televault-db", "--remote"],
+      {
+        stdio: "inherit",
+        cwd: workerDir,
+      },
+    );
     console.log("✅ D1 migrations applied.\n");
   } catch (err: any) {
     console.error(
@@ -103,56 +104,82 @@ export async function runDeployCLI() {
 
   for (const [key, val] of Object.entries(secrets)) {
     try {
-      execSync(`echo "${val}" | npx wrangler secret put ${key}`, {
-        stdio: "pipe",
+      execFileSync("npx", ["wrangler", "secret", "put", key], {
+        input: `${val}\n`,
+        stdio: ["pipe", "pipe", "pipe"],
         cwd: workerDir,
       });
       console.log(`✅ Secret ${key} set.`);
-    } catch {
-      console.warn(`⚠️ Could not automatically pipe secret ${key}.`);
+    } catch (err: any) {
+      console.error(
+        `❌ Failed to upload required secret ${key}:`,
+        err?.message || err,
+      );
+      process.exit(1);
     }
   }
 
   // 5. Deploy Worker + Assets
   console.log("\nStep 5: Deploying Cloudflare Worker and static assets...");
-  execSync("npx wrangler deploy", { stdio: "inherit", cwd: workerDir });
+  const deployOut = execFileSync("npx", ["wrangler", "deploy"], {
+    encoding: "utf8",
+    stdio: ["inherit", "pipe", "pipe"],
+    cwd: workerDir,
+  });
+  if (deployOut) process.stdout.write(deployOut);
 
   // 6. Post-deploy CSP & Security Headers Verification (SEC-02)
   console.log(
     "\nStep 6: Verifying security headers and CSP on deployed root and /api/health...",
   );
-  const targetUrl =
-    process.env.DEPLOYED_URL || "https://televault.dc-78b7430f.workers.dev";
+  const urlFromDeploy = deployOut?.match(/https:\/\/[^\s"'`]+\.workers\.dev/);
+  const targetUrl = (
+    process.env.DEPLOYED_URL ||
+    urlFromDeploy?.[0] ||
+    ""
+  ).replace(/\/+$/, "");
+
+  if (!targetUrl) {
+    console.error(
+      "❌ Could not determine deployed Worker URL (set DEPLOYED_URL or check wrangler deploy output).",
+    );
+    process.exit(1);
+  }
 
   let verified = false;
   let lastErr = "";
   for (let attempt = 1; attempt <= 6; attempt++) {
     try {
       const cacheBust = Date.now();
-      const rawHeaders = execSync(`curl -sI "${targetUrl}/?_cb=${cacheBust}"`, {
-        encoding: "utf8",
+      const rootRes = await fetch(`${targetUrl}/?_cb=${cacheBust}`, {
+        method: "HEAD",
       });
-      const healthHeaders = execSync(`curl -sI "${targetUrl}/api/health"`, {
-        encoding: "utf8",
-      });
-      const lower = rawHeaders.toLowerCase();
-      const healthLower = healthHeaders.toLowerCase();
+      await rootRes.body?.cancel().catch(() => {});
 
-      if (
-        !lower.includes("content-security-policy") &&
-        !healthLower.includes("content-security-policy")
-      ) {
+      const healthRes = await fetch(`${targetUrl}/api/health`, {
+        method: "GET",
+      });
+      await healthRes.body?.cancel().catch(() => {});
+
+      const hasCsp =
+        rootRes.headers.has("content-security-policy") &&
+        healthRes.headers.has("content-security-policy");
+      if (!hasCsp) {
         throw new Error(
-          "Content-Security-Policy header is missing on deployed endpoints",
+          "Content-Security-Policy header is missing on / or /api/health",
         );
       }
-      if (
-        !lower.includes("x-content-type-options") &&
-        !healthLower.includes("x-content-type-options")
-      ) {
-        throw new Error("X-Content-Type-Options header is missing");
+
+      const hasNoSniff =
+        rootRes.headers.has("x-content-type-options") &&
+        healthRes.headers.has("x-content-type-options");
+      if (!hasNoSniff) {
+        throw new Error(
+          "X-Content-Type-Options header is missing on / or /api/health",
+        );
       }
-      if (!healthHeaders.includes("200")) {
+
+      if (healthRes.status !== 200) {
         throw new Error("GET /api/health did not return HTTP 200");
       }
 
@@ -167,7 +194,7 @@ export async function runDeployCLI() {
         console.log(
           `Waiting for Cloudflare deployment propagation (attempt ${attempt}/6)...`,
         );
-        execSync("sleep 3");
+        await new Promise((r) => setTimeout(r, 3000));
       }
     }
   }
@@ -185,7 +212,7 @@ export async function runDeployCLI() {
   console.log("============================================\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectCliEntry(import.meta.url)) {
   runDeployCLI().catch((err) => {
     console.error("Deployment failed:", err);
     process.exit(1);

@@ -9,9 +9,19 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(Promise.all([self.clients.claim(), self.skipWaiting()]));
 });
 
-// Active stream sessions registered by the web application
-// id -> { id, mime, size, chunkSize, totalChunks, chunkCache: Map<number, Promise<Uint8Array>> }
-const streamSessions = new Map();
+const MAX_CACHE_CHUNKS = 6;
+
+function setChunkCache(session, chunkIndex, valuePromise) {
+  if (session.chunkCache.has(chunkIndex)) {
+    session.chunkCache.delete(chunkIndex);
+  }
+  session.chunkCache.set(chunkIndex, valuePromise);
+  while (session.chunkCache.size > MAX_CACHE_CHUNKS) {
+    const oldestKey = session.chunkCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    session.chunkCache.delete(oldestKey);
+  }
+}
 
 self.addEventListener("message", async (event) => {
   if (!event.data || !event.data.type) return;
@@ -66,7 +76,11 @@ self.addEventListener("message", async (event) => {
     const { id, chunkIndex, chunkData } = event.data;
     const session = streamSessions.get(id);
     if (session && chunkData) {
-      session.chunkCache.set(chunkIndex, Promise.resolve(new Uint8Array(chunkData)));
+      setChunkCache(
+        session,
+        chunkIndex,
+        Promise.resolve(new Uint8Array(chunkData)),
+      );
     }
     return;
   }
@@ -88,7 +102,9 @@ async function getChunk(session, chunkIndex) {
   }
 
   if (session.chunkCache.has(chunkIndex)) {
-    return session.chunkCache.get(chunkIndex);
+    const cached = session.chunkCache.get(chunkIndex);
+    setChunkCache(session, chunkIndex, cached);
+    return cached;
   }
 
   const promise = (async () => {
@@ -117,14 +133,7 @@ async function getChunk(session, chunkIndex) {
     throw err;
   });
 
-  session.chunkCache.set(chunkIndex, promise);
-
-  // Keep cache bounded to 6 chunks (~96MB)
-  if (session.chunkCache.size > 6) {
-    const oldestKey = session.chunkCache.keys().next().value;
-    session.chunkCache.delete(oldestKey);
-  }
-
+  setChunkCache(session, chunkIndex, promise);
   return promise;
 }
 
@@ -143,27 +152,78 @@ async function handleStreamRequest(request, session) {
     });
   }
 
-  const rangeHeader = request.headers.get("range");
-  let start = 0;
-  let end = totalSize - 1;
-
-  if (rangeHeader) {
-    const matches = rangeHeader.match(/bytes=(\d+)-(\d*)/);
-    if (matches) {
-      start = parseInt(matches[1], 10);
-      if (matches[2]) {
-        end = parseInt(matches[2], 10);
-      } else {
-        // Open-ended request: bound to 1 chunk (16 MiB)
-        end = Math.min(start + session.chunkSize - 1, totalSize - 1);
-      }
-    }
-  } else {
-    // Non-range request: serve first chunk with Range support header
-    end = Math.min(session.chunkSize - 1, totalSize - 1);
+  if (totalSize === 0) {
+    return new Response(new Uint8Array(0), {
+      status: 200,
+      headers: {
+        "Content-Type": session.mime,
+        "Content-Length": "0",
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache, no-store",
+      },
+    });
   }
 
-  if (start >= totalSize || start > end) {
+  const rangeHeader = request.headers.get("range");
+  if (!rangeHeader) {
+    // Non-Range request: return HTTP 200 streaming all chunks sequentially
+    let chunkIdx = 0;
+    const stream = new ReadableStream({
+      async pull(controller) {
+        if (chunkIdx >= session.totalChunks) {
+          controller.close();
+          return;
+        }
+        try {
+          const data = await getChunk(session, chunkIdx++);
+          controller.enqueue(data);
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": session.mime,
+        "Content-Length": String(totalSize),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache, no-store",
+      },
+    });
+  }
+
+  let start = 0;
+  let end = totalSize - 1;
+  const suffixMatch = rangeHeader.match(/^bytes=-(\d+)$/i);
+  const stdMatch = rangeHeader.match(/^bytes=(\d+)-(\d*)$/i);
+
+  if (suffixMatch) {
+    const suffixLen = parseInt(suffixMatch[1], 10);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+      return new Response(null, {
+        status: 416,
+        headers: { "Content-Range": `bytes */${totalSize}` },
+      });
+    }
+    start = Math.max(0, totalSize - suffixLen);
+    end = totalSize - 1;
+  } else if (stdMatch) {
+    start = parseInt(stdMatch[1], 10);
+    if (stdMatch[2]) {
+      end = parseInt(stdMatch[2], 10);
+    } else {
+      // Open-ended request: bound to 1 chunk (16 MiB)
+      end = Math.min(start + session.chunkSize - 1, totalSize - 1);
+    }
+  } else {
+    return new Response(null, {
+      status: 416,
+      headers: { "Content-Range": `bytes */${totalSize}` },
+    });
+  }
+
+  if (start < 0 || start >= totalSize || start > end) {
     return new Response(null, {
       status: 416,
       headers: {

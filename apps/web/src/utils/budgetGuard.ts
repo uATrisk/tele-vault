@@ -56,9 +56,19 @@ export function getNextResetDate(): Date {
   return tomorrow;
 }
 
+let inMemoryDateKey = getTodayUtcKey();
 let inMemoryRequests = 0;
 let inMemoryWrites = 0;
 let inMemoryPlan: CloudflarePlan = "free";
+
+function syncMemoryDate() {
+  const today = getTodayUtcKey();
+  if (today !== inMemoryDateKey) {
+    inMemoryDateKey = today;
+    inMemoryRequests = 0;
+    inMemoryWrites = 0;
+  }
+}
 
 export class BudgetGuard {
   private listeners: Set<(status: BudgetStatus) => void> = new Set();
@@ -86,11 +96,16 @@ export class BudgetGuard {
   }
 
   public getUsedRequests(): number {
+    syncMemoryDate();
     try {
       if (typeof localStorage !== "undefined") {
-        const key = getTodayUtcKey() + "_req";
+        const key = inMemoryDateKey + "_req";
         const val = localStorage.getItem(key);
-        if (val) return parseInt(val, 10);
+        if (val !== null) {
+          const parsed = parseInt(val, 10);
+          return Number.isFinite(parsed) ? parsed : 0;
+        }
+        return 0;
       }
       return inMemoryRequests;
     } catch {
@@ -99,11 +114,16 @@ export class BudgetGuard {
   }
 
   public getUsedWrites(): number {
+    syncMemoryDate();
     try {
       if (typeof localStorage !== "undefined") {
-        const key = getTodayUtcKey() + "_writes";
+        const key = inMemoryDateKey + "_writes";
         const val = localStorage.getItem(key);
-        if (val) return parseInt(val, 10);
+        if (val !== null) {
+          const parsed = parseInt(val, 10);
+          return Number.isFinite(parsed) ? parsed : 0;
+        }
+        return 0;
       }
       return inMemoryWrites;
     } catch {
@@ -117,13 +137,16 @@ export class BudgetGuard {
 
   public recordRequest(count = 1, writes = 0): BudgetStatus {
     try {
-      inMemoryRequests += count;
-      inMemoryWrites += writes;
+      const baseRequests = this.getUsedRequests();
+      const baseWrites = this.getUsedWrites();
+      inMemoryRequests = baseRequests + count;
+      inMemoryWrites = baseWrites + writes;
       if (typeof localStorage !== "undefined") {
-        const reqKey = getTodayUtcKey() + "_req";
-        const writeKey = getTodayUtcKey() + "_writes";
-        localStorage.setItem(reqKey, String(inMemoryRequests));
-        localStorage.setItem(writeKey, String(inMemoryWrites));
+        localStorage.setItem(inMemoryDateKey + "_req", String(inMemoryRequests));
+        localStorage.setItem(
+          inMemoryDateKey + "_writes",
+          String(inMemoryWrites),
+        );
       }
       const status = this.getStatus();
       this.notify(status);

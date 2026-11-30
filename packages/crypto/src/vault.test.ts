@@ -208,4 +208,14 @@ describe("Vault Management & Key Lifecycle", () => {
     );
     expect(unlockedWithRK).toBeDefined();
   });
+
+  it("rewrapVault rejects raw master keys whose length is not 32 bytes", async () => {
+    const { header } = await createVault("valid-passphrase-for-len", TEST_ITERS);
+    await expect(
+      rewrapVault(new Uint8Array(16), "new-valid-passphrase", header),
+    ).rejects.toThrow(/32 bytes/);
+    await expect(
+      rewrapVault(new Uint8Array(64), "new-valid-passphrase", header),
+    ).rejects.toThrow(/32 bytes/);
+  });
 });

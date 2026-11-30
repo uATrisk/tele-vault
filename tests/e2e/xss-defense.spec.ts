@@ -25,7 +25,7 @@ test.describe("SEC-05: Blob & XSS Defense Verification", () => {
     await expect(page.locator("h1")).toContainText("Unlock TeleVault", {
       timeout: 15000,
     });
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
 
     await expect(page.locator("header").getByText("TeleVault")).toBeVisible({
@@ -182,6 +182,18 @@ test.describe("SEC-05: Blob & XSS Defense Verification", () => {
       .first()
       .textContent();
     expect(textContent).toContain("test-alert-script.txt");
+
+    // Verify TextViewer renders plain-text content without CSP fetch errors
+    const txtCard = page
+      .locator(
+        '[data-testid="drive-file-card"][data-filename="test-alert-script.txt"]',
+      )
+      .first();
+    await txtCard.locator('[data-canvas="true"]').click();
+    const viewer = page.locator('[data-testid="text-viewer"]');
+    await expect(viewer).toBeVisible({ timeout: 10000 });
+    await expect(viewer).toContainText("safe content", { timeout: 10000 });
+    await page.locator('button[aria-label="Back to drive"]').first().click();
 
     try {
       fs.unlinkSync(scriptNamedFile);

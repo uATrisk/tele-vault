@@ -8,13 +8,39 @@ import { api } from "../api";
 import { uploadManager } from "./uploader";
 import { getFolderContents, getUniqueName } from "../utils/folderTree";
 
+export interface ScannedUploadFile {
+  file: File;
+  relativePath: string;
+}
+
+/**
+ * Synchronously captures DataTransfer entries/files and resolves all dropped files with relative paths.
+ */
+export function scanDropDataTransfer(
+  dataTransfer: DataTransfer | null,
+): Promise<ScannedUploadFile[]> | null {
+  if (!dataTransfer) return null;
+  if (dataTransfer.items && dataTransfer.items.length > 0) {
+    return scanDataTransferItems(dataTransfer.items);
+  }
+  if (dataTransfer.files && dataTransfer.files.length > 0) {
+    return Promise.resolve(
+      Array.from(dataTransfer.files).map((file) => ({
+        file,
+        relativePath: (file as any).webkitRelativePath || file.name,
+      })),
+    );
+  }
+  return null;
+}
+
 /**
  * Recursively scans DataTransferItemList for dropped files and folders.
  */
 export async function scanDataTransferItems(
   items: DataTransferItemList,
-): Promise<Array<{ file: File; relativePath: string }>> {
-  const result: Array<{ file: File; relativePath: string }> = [];
+): Promise<ScannedUploadFile[]> {
+  const result: ScannedUploadFile[] = [];
 
   async function traverseEntry(
     entry: any,
@@ -61,18 +87,22 @@ export async function scanDataTransferItems(
     }
   }
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (item.webkitGetAsEntry) {
-      const entry = item.webkitGetAsEntry();
-      if (entry) {
-        await traverseEntry(entry, "");
-      }
-    } else {
-      const file = item.getAsFile();
-      if (file) {
-        result.push({ file, relativePath: file.name });
-      }
+  const pendingFiles = Array.from(items).map((item) => {
+    const entry =
+      typeof (item as any).webkitGetAsEntry === "function"
+        ? (item as any).webkitGetAsEntry()
+        : null;
+    return {
+      entry,
+      file: !entry && item.kind === "file" ? item.getAsFile() : null,
+    };
+  });
+
+  for (const pending of pendingFiles) {
+    if (pending.entry) {
+      await traverseEntry(pending.entry, "");
+    } else if (pending.file) {
+      result.push({ file: pending.file, relativePath: pending.file.name });
     }
   }
 
@@ -190,10 +220,16 @@ export async function uploadFilesWithStructure({
     filesByParentId.set(currentParentId, list);
   }
 
-  // Enqueue files grouped by folder in complete batches with deduplication
+  // Enqueue files grouped by folder in complete batches with folder-scoped deduplication
   for (const [targetParentId, files] of filesByParentId.entries()) {
+    const normParent = targetParentId || null;
     const existingFiles = dynamicItems
-      .filter((i) => !i.trashed && i.kind !== "folder")
+      .filter(
+        (i) =>
+          !i.trashed &&
+          i.kind !== "folder" &&
+          (i.parentId || null) === normParent,
+      )
       .map((f) => ({
         name: f.name,
         size: f.size,

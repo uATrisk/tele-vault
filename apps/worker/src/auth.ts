@@ -8,18 +8,39 @@ export const SESSION_COOKIE_NAME = "tv_session";
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days in seconds
 
 /**
- * Constant-time comparison of two strings using bitwise XOR to prevent timing attacks.
+ * Constant-time comparison of two strings without leaking length or content via timing.
  */
 export async function constantTimeCompare(
   a: string,
   b: string,
 ): Promise<boolean> {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const enc = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const viewA = new Uint8Array(hashA);
+  const viewB = new Uint8Array(hashB);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < 32; i++) {
+    diff |= viewA[i] ^ viewB[i];
   }
   return diff === 0;
+}
+
+/**
+ * Extracts normalized client IP for rate-limiting (prefers Cloudflare edge header).
+ */
+export function extractClientIp(c: Context<{ Bindings: Env }>): string {
+  const cfIp = c.req.header("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const xff = c.req.header("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return "127.0.0.1";
 }
 
 let cachedSecret: string | null = null;
@@ -69,6 +90,7 @@ export async function verifySession(
   token: string,
   secret: string,
 ): Promise<boolean> {
+  if (!token || !secret) return false;
   const parts = token.split(".");
   if (parts.length !== 2) return false;
   const [payload] = parts;
@@ -131,25 +153,17 @@ export async function recordLoginFailure(
 ): Promise<void> {
   const now = Date.now();
   const key = `login:${ip}`;
-  const row = await db
-    .prepare("SELECT count, reset_at FROM rate_limits WHERE key = ?")
-    .bind(key)
-    .first<{ count: number; reset_at: number }>();
-
-  if (!row || now > row.reset_at) {
-    const resetAt = now + 15 * 60 * 1000;
-    await db
-      .prepare(
-        "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
-      )
-      .bind(key, resetAt)
-      .run();
-  } else {
-    await db
-      .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
-      .bind(key)
-      .run();
-  }
+  const resetAt = now + 15 * 60 * 1000;
+  await db
+    .prepare(
+      `INSERT INTO rate_limits (key, count, reset_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at < ? THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at < ? THEN excluded.reset_at ELSE rate_limits.reset_at END`,
+    )
+    .bind(key, resetAt, now, now)
+    .run();
 }
 
 export async function resetLoginFailure(
@@ -172,38 +186,24 @@ export async function checkGeneralRateLimit(
 ): Promise<{ allowed: boolean; retryAfter?: number }> {
   const now = Date.now();
   const key = `api:${ip}`;
+  const newResetAt = now + 60 * 1000;
   const row = await db
-    .prepare("SELECT count, reset_at FROM rate_limits WHERE key = ?")
-    .bind(key)
+    .prepare(
+      `INSERT INTO rate_limits (key, count, reset_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at < ? THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at < ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+       RETURNING count, reset_at`,
+    )
+    .bind(key, newResetAt, now, now)
     .first<{ count: number; reset_at: number }>();
 
-  if (row) {
-    if (now > row.reset_at) {
-      await db
-        .prepare(
-          "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
-        )
-        .bind(key, now + 60 * 1000)
-        .run();
-      return { allowed: true };
-    }
-    if (row.count >= maxRequests) {
-      const retryAfterSec = Math.ceil((row.reset_at - now) / 1000);
-      return { allowed: false, retryAfter: retryAfterSec };
-    }
-    await db
-      .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
-      .bind(key)
-      .run();
-    return { allowed: true };
+  if (row && row.count > maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((row.reset_at - now) / 1000));
+    return { allowed: false, retryAfter: retryAfterSec };
   }
 
-  await db
-    .prepare(
-      "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
-    )
-    .bind(key, now + 60 * 1000)
-    .run();
   return { allowed: true };
 }
 
@@ -254,24 +254,13 @@ export async function checkDailyBudgetLimit(
     };
   }
 
-  // Increment request counter
-  const existingReq = await db
-    .prepare("SELECT count FROM rate_limits WHERE key = ?")
-    .bind(reqKey)
-    .first<{ count: number }>();
-  if (existingReq) {
-    await db
-      .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
-      .bind(reqKey)
-      .run();
-  } else {
-    await db
-      .prepare(
-        "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
-      )
-      .bind(reqKey, nextReset.getTime())
-      .run();
-  }
+  // Increment request counter atomically in a single UPSERT
+  await db
+    .prepare(
+      "INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1",
+    )
+    .bind(reqKey, nextReset.getTime())
+    .run();
 
   // 2. Check global daily write limit for state-changing operations
   if (isWrite) {
@@ -288,23 +277,12 @@ export async function checkDailyBudgetLimit(
       };
     }
 
-    const existingWrite = await db
-      .prepare("SELECT count FROM rate_limits WHERE key = ?")
-      .bind(writeKey)
-      .first<{ count: number }>();
-    if (existingWrite) {
-      await db
-        .prepare("UPDATE rate_limits SET count = count + 1 WHERE key = ?")
-        .bind(writeKey)
-        .run();
-    } else {
-      await db
-        .prepare(
-          "INSERT OR REPLACE INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)",
-        )
-        .bind(writeKey, nextReset.getTime())
-        .run();
-    }
+    await db
+      .prepare(
+        "INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1",
+      )
+      .bind(writeKey, nextReset.getTime())
+      .run();
   }
 
   return { allowed: true };
@@ -350,10 +328,7 @@ export const authMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (
   }
 
   // 2. General API Rate Limiting per IP backed by D1
-  const ip =
-    c.req.header("cf-connecting-ip") ||
-    c.req.header("x-forwarded-for") ||
-    "127.0.0.1";
+  const ip = extractClientIp(c);
   const maxReq = c.env.ENVIRONMENT === "dev" ? 2000 : 300;
   const rateLimit = await checkGeneralRateLimit(c.env.DB, ip, maxReq);
   if (!rateLimit.allowed) {

@@ -17,6 +17,7 @@ export interface ApiItemsResponse {
   items: ApiItem[];
   tombstones: Array<{ seq: number; id: string }>;
   nextSeq: number;
+  hasMore?: boolean;
 }
 
 export interface ApiDoctorResponse {
@@ -78,6 +79,82 @@ export class UploadNetworkError extends Error {
   }
 }
 
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit & { timeoutMs?: number } = {},
+): Promise<Response> {
+  const { timeoutMs = 30_000, signal: outerSignal, ...rest } = init;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onOuterAbort = () => controller.abort(outerSignal?.reason);
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      controller.abort(outerSignal.reason);
+    } else {
+      outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+  }
+
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    return await fetch(input, { ...rest, signal: controller.signal });
+  } catch (err: any) {
+    if (timedOut) {
+      throw new UploadNetworkError("Request timed out", true, 0, undefined, {
+        isTrueNetworkError: true,
+      });
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (outerSignal) outerSignal.removeEventListener("abort", onOuterAbort);
+  }
+}
+
+async function buildHttpError(
+  res: Response,
+  prefix: string,
+): Promise<UploadNetworkError> {
+  const retryAfterHeader = res.headers.get("Retry-After");
+  let retryAfter = retryAfterHeader ? parseInt(retryAfterHeader, 10) : undefined;
+  const text = await res.text().catch(() => "");
+  const isTemporary =
+    res.status === 429 || res.status >= 500 || text.includes("<html");
+  let errorMsg =
+    res.status === 401
+      ? `${prefix}: Session expired — please sign in again`
+      : `${prefix}: HTTP ${res.status}`;
+  try {
+    const err = JSON.parse(text);
+    if (err.error) errorMsg = err.error;
+    if (err.retryAfter && !retryAfter) {
+      retryAfter = parseInt(err.retryAfter, 10);
+    }
+  } catch {
+    if (text.includes("1015") || text.includes("rate limit")) {
+      errorMsg = "Cloudflare rate limit reached";
+    }
+  }
+  if (!retryAfter && /retry after (\d+)/i.test(errorMsg)) {
+    const match = errorMsg.match(/retry after (\d+)/i);
+    if (match) retryAfter = parseInt(match[1], 10);
+  }
+  return new UploadNetworkError(errorMsg, isTemporary, res.status, retryAfter, {
+    isRateLimit:
+      res.status === 429 ||
+      /rate limit|429|busy|too many requests|retry after/i.test(errorMsg),
+    isServerBusy: res.status >= 500 && res.status <= 599,
+  });
+}
+
 export const api = {
   async getPendingUpload(uploadId: string): Promise<{
     ok: boolean;
@@ -87,11 +164,15 @@ export const api = {
       messageId: number;
       fileId: string;
       createdAt: number;
+      size?: number;
     }>;
   }> {
-    const res = await fetch(`/api/uploads/${encodeURIComponent(uploadId)}`);
+    const res = await fetchWithTimeout(
+      `/api/uploads/${encodeURIComponent(uploadId)}`,
+      { timeoutMs: 20_000 },
+    );
     if (!res.ok) {
-      throw new Error(`Failed to get upload status: HTTP ${res.status}`);
+      throw await buildHttpError(res, "Failed to get upload status");
     }
     return res.json();
   },
@@ -181,6 +262,7 @@ export const api = {
 
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/chunks");
+        xhr.timeout = 180_000;
         xhr.setRequestHeader("X-Upload-Id", uploadId);
         xhr.setRequestHeader("X-Chunk-Index", chunkIndex.toString());
         if (fileName) {
@@ -188,23 +270,46 @@ export const api = {
         }
         xhr.setRequestHeader("Content-Type", "application/octet-stream");
 
+        let settled = false;
+        let lastProgressAt = Date.now();
+        let stalled = false;
+
+        const onSignalAbort = () => {
+          try {
+            xhr.abort();
+          } catch {}
+        };
         if (signal) {
-          signal.addEventListener("abort", () => {
+          signal.addEventListener("abort", onSignalAbort, { once: true });
+        }
+
+        // Watchdog detects silent TCP stalls when no upload progress arrives for 45s
+        const stallInterval = setInterval(() => {
+          if (!settled && Date.now() - lastProgressAt > 45_000) {
+            stalled = true;
             try {
               xhr.abort();
             } catch {}
-          });
-        }
+          }
+        }, 10_000);
 
-        if (onProgress && xhr.upload) {
+        const cleanup = () => {
+          settled = true;
+          clearInterval(stallInterval);
+          if (signal) signal.removeEventListener("abort", onSignalAbort);
+        };
+
+        if (xhr.upload) {
           xhr.upload.onprogress = (e) => {
-            if (e.lengthComputable) {
+            lastProgressAt = Date.now();
+            if (onProgress && e.lengthComputable) {
               onProgress(e.loaded, e.total);
             }
           };
         }
 
         xhr.onload = () => {
+          cleanup();
           if (xhr.status >= 200 && xhr.status < 300) {
             try {
               resolve(JSON.parse(xhr.responseText));
@@ -222,7 +327,10 @@ export const api = {
               xhr.responseText.includes("<html") ||
               xhr.status === 0;
 
-            let errorMsg = `Chunk upload failed (HTTP ${xhr.status})`;
+            let errorMsg =
+              xhr.status === 401
+                ? "Session expired — please sign in again"
+                : `Chunk upload failed (HTTP ${xhr.status})`;
             try {
               const err = JSON.parse(xhr.responseText);
               if (err.error) errorMsg = err.error;
@@ -269,7 +377,17 @@ export const api = {
           }
         };
 
+        xhr.ontimeout = () => {
+          cleanup();
+          reject(
+            new UploadNetworkError("Chunk upload timed out", true, 0, undefined, {
+              isTrueNetworkError: true,
+            }),
+          );
+        };
+
         xhr.onerror = () => {
+          cleanup();
           const isTrueNetwork =
             typeof navigator !== "undefined" && !navigator.onLine;
           reject(
@@ -282,8 +400,22 @@ export const api = {
             ),
           );
         };
-        xhr.onabort = () =>
-          reject(new UploadNetworkError("Upload aborted", false, 0));
+        xhr.onabort = () => {
+          cleanup();
+          if (stalled) {
+            reject(
+              new UploadNetworkError(
+                "Chunk upload stalled — retrying",
+                true,
+                0,
+                undefined,
+                { isTrueNetworkError: true },
+              ),
+            );
+          } else {
+            reject(new UploadNetworkError("Upload aborted", false, 0));
+          }
+        };
 
         xhr.send(chunkBlob as any);
       });
@@ -298,58 +430,36 @@ export const api = {
       headers["X-File-Name"] = encodeURIComponent(fileName);
     }
 
-    const res = await fetch("/api/chunks", {
+    const res = await fetchWithTimeout("/api/chunks", {
       method: "POST",
       headers,
       body: chunkBlob as unknown as BodyInit,
       signal,
+      timeoutMs: 180_000,
     });
     if (!res.ok) {
-      const retryAfterHeader = res.headers.get("Retry-After");
-      let retryAfter = retryAfterHeader
-        ? parseInt(retryAfterHeader, 10)
-        : undefined;
-      const text = await res.text().catch(() => "");
-      const isTemporary =
-        res.status === 429 || res.status >= 500 || text.includes("<html");
-      let errorMsg = `Chunk upload failed (${res.status})`;
-      try {
-        const err = JSON.parse(text);
-        if (err.error) errorMsg = err.error;
-        if (err.retryAfter && !retryAfter) {
-          retryAfter = parseInt(err.retryAfter, 10);
-        }
-      } catch {
-        if (text.includes("1015") || text.includes("rate limit")) {
-          errorMsg = "Cloudflare rate limit reached";
-        }
-      }
-      if (!retryAfter && /retry after (\d+)/i.test(errorMsg)) {
-        const match = errorMsg.match(/retry after (\d+)/i);
-        if (match) retryAfter = parseInt(match[1], 10);
-      }
-      throw new UploadNetworkError(
-        errorMsg,
-        isTemporary,
-        res.status,
-        retryAfter,
-      );
+      throw await buildHttpError(res, "Chunk upload failed");
     }
     return res.json();
   },
 
   async downloadChunk(fileId: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const res = await fetch(`/api/chunks/${encodeURIComponent(fileId)}`, { signal });
+    const res = await fetchWithTimeout(
+      `/api/chunks/${encodeURIComponent(fileId)}`,
+      { signal, timeoutMs: 90_000 },
+    );
     if (!res.ok) {
-      throw new Error(`Failed to download chunk: HTTP ${res.status}`);
+      throw await buildHttpError(res, "Failed to download chunk");
     }
     const buf = await res.arrayBuffer();
     return new Uint8Array(buf);
   },
 
   async getItems(since = 0, limit = 500): Promise<ApiItemsResponse> {
-    const res = await fetch(`/api/items?since=${since}&limit=${limit}`);
-    if (!res.ok) throw new Error(`Failed to fetch items: HTTP ${res.status}`);
+    const res = await fetchWithTimeout(`/api/items?since=${since}&limit=${limit}`, {
+      timeoutMs: 30_000,
+    });
+    if (!res.ok) throw await buildHttpError(res, "Failed to fetch items");
     return res.json();
   },
 
@@ -367,12 +477,13 @@ export const api = {
     chunkCount: number;
     uploadId?: string;
   }): Promise<{ ok: boolean; seq: number }> {
-    const res = await fetch("/api/items", {
+    const res = await fetchWithTimeout("/api/items", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      timeoutMs: 30_000,
     });
-    if (!res.ok) throw new Error(`Failed to commit item: HTTP ${res.status}`);
+    if (!res.ok) throw await buildHttpError(res, "Failed to commit item");
     return res.json();
   },
 
@@ -387,10 +498,11 @@ export const api = {
       size: number;
     }>,
   ): Promise<{ ok: boolean; rev: number; seq: number }> {
-    const res = await fetch(`/api/items/${encodeURIComponent(id)}`, {
+    const res = await fetchWithTimeout(`/api/items/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manifest: manifestHex, expectedRev, chunks }),
+      timeoutMs: 30_000,
     });
     if (res.status === 409) {
       const data = await res.json().catch(() => ({}));
@@ -402,7 +514,7 @@ export const api = {
         typeof data.currentRev === "number" ? data.currentRev : undefined;
       throw err;
     }
-    if (!res.ok) throw new Error(`Failed to update item: HTTP ${res.status}`);
+    if (!res.ok) throw await buildHttpError(res, "Failed to update item");
     return res.json();
   },
 

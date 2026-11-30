@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatDetailedTechnicalError } from "./uploader";
+import { UploadManager, formatDetailedTechnicalError } from "./uploader";
 import { getFileTypeMeta } from "../utils/fileType";
 
 describe("Web Safety & Accuracy Fixes", () => {
@@ -138,6 +138,64 @@ describe("Web Safety & Accuracy Fixes", () => {
       expect(totalSpeed).toBe(5 * 1024 * 1024);
       expect(totalRemainingBytes).toBe(150 * 1024 * 1024);
       expect(compositeEta).toBe(30);
+    });
+  });
+
+  describe("UploadManager folder dedupe, pause, and lock key clearing", () => {
+    it("scopes duplicate copy-suffix matching to target parentId + size and clears state on pause/clearMasterKey", async () => {
+      const mgr = new UploadManager();
+
+      const folderAExisting = [
+        { name: "photo.jpg", size: 5000, parentId: "folderA" },
+      ];
+      // Different size copy-suffix file MUST NOT be skipped as duplicate
+      const diffSizeCopy = new File([new Uint8Array(200)], "photo (1).jpg", {
+        type: "image/jpeg",
+      });
+      // Exact same-size copy-suffix file SHOULD be skipped in folderA
+      const sameSizeCopy = new File([new Uint8Array(5000)], "photo (2).jpg", {
+        type: "image/jpeg",
+      });
+      // Exact duplicate name inside a different folder ("folderB") MUST NOT be skipped
+      const sameNameOtherFolder = new File([new Uint8Array(5000)], "photo.jpg", {
+        type: "image/jpeg",
+      });
+
+      const canonOnly = new File([new Uint8Array(128)], "fresh (1).jpg", {
+        type: "image/jpeg",
+      });
+
+      mgr.enqueueFiles([diffSizeCopy, sameSizeCopy, canonOnly], "folderA", folderAExisting);
+      mgr.enqueueFiles([sameNameOtherFolder], "folderB", folderAExisting);
+
+      const q = mgr.getQueue();
+      expect(q).toHaveLength(4);
+      expect(q[0].status).toBe("queued");
+      expect(q[0].name).toBe("photo (1).jpg"); // kept distinct name since photo.jpg exists with different size
+      expect(q[1].status).toBe("skipped"); // same-size photo (2).jpg skipped as duplicate
+      expect(q[2].status).toBe("queued");
+      expect(q[2].name).toBe("fresh.jpg"); // canonicalized when no base photo existed
+      expect(q[3].status).toBe("queued");
+      expect(q[3].parentId).toBe("folderB");
+
+      // Pause clears subStatus/cooldownEndsAt and aborts controller
+      const ac = new AbortController();
+      q[0].status = "uploading";
+      q[0].subStatus = "rate_limited";
+      q[0].cooldownEndsAt = Date.now() + 30000;
+      q[0].abortController = ac;
+      mgr.pause(q[0].id);
+      const afterPause = mgr.getQueue().find((item) => item.id === q[0].id)!;
+      expect(afterPause.status).toBe("paused");
+      expect(afterPause.subStatus).toBeUndefined();
+      expect(afterPause.cooldownEndsAt).toBeUndefined();
+      expect(ac.signal.aborted).toBe(true);
+
+      // clearMasterKey aborts in-flight controllers on remaining items
+      const ac2 = new AbortController();
+      q[3].abortController = ac2;
+      mgr.clearMasterKey();
+      expect(ac2.signal.aborted).toBe(true);
     });
   });
 });

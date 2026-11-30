@@ -1,27 +1,19 @@
 // TeleVault Doctor CLI: Runs diagnostics on Telegram bot & channel
 import { TelegramClient } from "../apps/worker/src/telegram";
 import { runDoctor } from "../apps/worker/src/doctor";
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { isDirectCliEntry, readDevVarsFile } from "./cli-utils";
 
 export async function runDoctorCLI() {
   console.log("============================================");
   console.log("   TeleVault Telegram Diagnostics Doctor    ");
   console.log("============================================\n");
 
-  let botToken = process.env.TELEGRAM_BOT_TOKEN;
-  let chatId = process.env.TELEGRAM_CHAT_ID;
+  const devVars = readDevVarsFile();
+  const botToken =
+    process.env.TELEGRAM_BOT_TOKEN || devVars.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID || devVars.TELEGRAM_CHAT_ID;
   const envMode = process.env.ENVIRONMENT || "dev";
-  const apiBase = process.env.TELEGRAM_API_BASE;
-
-  const devVarsPath = path.join(process.cwd(), ".dev.vars");
-  if (fs.existsSync(devVarsPath)) {
-    const devVars = fs.readFileSync(devVarsPath, "utf8");
-    const tokenMatch = devVars.match(/TELEGRAM_BOT_TOKEN=(.+)/);
-    const chatMatch = devVars.match(/TELEGRAM_CHAT_ID=(.+)/);
-    if (tokenMatch) botToken = tokenMatch[1].trim();
-    if (chatMatch) chatId = chatMatch[1].trim();
-  }
+  const apiBase = process.env.TELEGRAM_API_BASE || devVars.TELEGRAM_API_BASE;
 
   if (!botToken || !chatId) {
     console.error(
@@ -62,6 +54,6 @@ export async function runDoctorCLI() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isDirectCliEntry(import.meta.url)) {
   runDoctorCLI();
 }

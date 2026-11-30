@@ -30,11 +30,13 @@ export class AdaptiveTelegramRateLimiter {
 
   public async acquireSlot(): Promise<number> {
     const now = Date.now();
-    const waitMs = Math.max(0, this.lastDispatchTime + this.intervalMs - now);
+    // Reserve the next slot synchronously so concurrent callers serialize cleanly
+    const scheduledAt = Math.max(now, this.lastDispatchTime + this.intervalMs);
+    this.lastDispatchTime = scheduledAt;
+    const waitMs = Math.max(0, scheduledAt - now);
     if (waitMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
-    this.lastDispatchTime = Date.now();
     return waitMs;
   }
 
@@ -125,11 +127,25 @@ export class TelegramClient {
   ): Promise<Response> {
     let attempts = 0;
     let delay = 1000;
+    const timeoutMs = isIdempotent ? 30_000 : 90_000;
 
     while (attempts < maxRetries) {
       attempts++;
+      const controller = new AbortController();
+      const callerSignal = init.signal;
+      let timedOut = false;
+      const onCallerAbort = () => controller.abort();
+      if (callerSignal) {
+        if (callerSignal.aborted) controller.abort();
+        else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+
       try {
-        const res = await fetch(url, init);
+        const res = await fetch(url, { ...init, signal: controller.signal });
 
         if (res.status === 429) {
           const body = (await res.json().catch(() => ({}))) as {
@@ -167,23 +183,38 @@ export class TelegramClient {
         if (err instanceof TelegramRateLimitError) {
           throw err;
         }
+        const errMsg = timedOut
+          ? `Request timed out after ${Math.round(timeoutMs / 1000)}s`
+          : this.sanitize(err?.message || String(err));
         if (!isIdempotent || attempts >= maxRetries) {
-          throw new Error(
-            `Telegram network request failed: ${this.sanitize(err.message || String(err))}`,
-          );
+          throw new Error(`Telegram network request failed: ${errMsg}`);
         }
         await new Promise((r) => setTimeout(r, delay + Math.random() * 200));
         delay = Math.min(delay * 2, 8000);
+      } finally {
+        clearTimeout(timer);
+        if (callerSignal) callerSignal.removeEventListener("abort", onCallerAbort);
       }
     }
 
     throw new Error("Telegram request exceeded maximum retries");
   }
 
+  private async parseTelegramJson(res: Response, action: string): Promise<any> {
+    const text = await res.text().catch(() => "");
+    try {
+      return text ? JSON.parse(text) : { ok: false, description: `HTTP ${res.status}` };
+    } catch {
+      throw new Error(
+        `${action} returned non-JSON HTTP ${res.status}: ${this.sanitize(text.slice(0, 200))}`,
+      );
+    }
+  }
+
   public async getMe(): Promise<any> {
     const url = this.getApiUrl("getMe");
     const res = await this.fetchWithRetry(url, { method: "GET" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "getMe");
     if (!data.ok) {
       throw new Error(
         `getMe failed: ${this.sanitize(data.description || "Unknown error")}`,
@@ -195,7 +226,7 @@ export class TelegramClient {
   public async getChat(chatId = this.defaultChatId): Promise<any> {
     const url = this.getApiUrl(`getChat?chat_id=${encodeURIComponent(chatId)}`);
     const res = await this.fetchWithRetry(url, { method: "GET" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "getChat");
     if (!data.ok) {
       throw new Error(
         `getChat failed: ${this.sanitize(data.description || "Unknown error")}`,
@@ -211,7 +242,7 @@ export class TelegramClient {
       `getChatMemberCount?chat_id=${encodeURIComponent(chatId)}`,
     );
     const res = await this.fetchWithRetry(url, { method: "GET" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "getChatMemberCount");
     if (!data.ok) {
       throw new Error(
         `getChatMemberCount failed: ${this.sanitize(data.description || "Unknown error")}`,
@@ -228,7 +259,7 @@ export class TelegramClient {
       `getChatMember?chat_id=${encodeURIComponent(chatId)}&user_id=${encodeURIComponent(userId)}`,
     );
     const res = await this.fetchWithRetry(url, { method: "GET" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "getChatMember");
     if (!data.ok) {
       throw new Error(
         `getChatMember failed: ${this.sanitize(data.description || "Unknown error")}`,
@@ -262,7 +293,7 @@ export class TelegramClient {
       { method: "POST", body: formData },
       false,
     );
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "sendDocument");
 
     if (!data.ok || !data.result?.document?.file_id) {
       throw new Error(
@@ -280,7 +311,7 @@ export class TelegramClient {
   public async getFile(fileId: string): Promise<string> {
     const url = this.getApiUrl(`getFile?file_id=${encodeURIComponent(fileId)}`);
     const res = await this.fetchWithRetry(url, { method: "GET" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "getFile");
 
     if (!data.ok || !data.result?.file_path) {
       throw new Error(
@@ -295,10 +326,35 @@ export class TelegramClient {
    * Fetches the file download stream directly from Telegram servers without buffering into memory.
    */
   public async getDownloadStream(filePath: string): Promise<Response> {
-    const downloadUrl = `${this.baseUrl}/file/bot${this.botToken}/${filePath}`;
-    const res = await fetch(downloadUrl);
+    const cleanPath = filePath.replace(/^\/+/, "");
+    const downloadUrl = `${this.baseUrl}/file/bot${this.botToken}/${cleanPath}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    let res: Response;
+    try {
+      res = await fetch(downloadUrl, { signal: controller.signal });
+    } catch (err: any) {
+      clearTimeout(timer);
+      throw new Error(
+        `Telegram download connect failed: ${this.sanitize(err?.message || String(err))}`,
+      );
+    }
+    clearTimeout(timer);
+    if (res.status === 429) {
+      const retryHdr = res.headers.get("retry-after");
+      const retryAfter = retryHdr ? parseInt(retryHdr, 10) || 5 : 5;
+      this.rateLimiter.recordRateLimit(retryAfter);
+      throw new TelegramRateLimitError(
+        retryAfter,
+        `Telegram download rate limited: retry after ${retryAfter}s`,
+      );
+    }
     if (!res.ok) {
-      throw new Error(`Telegram download stream failed: HTTP ${res.status}`);
+      const err = new Error(
+        `Telegram download stream failed: HTTP ${res.status}`,
+      ) as any;
+      err.status = res.status;
+      throw err;
     }
     return res;
   }
@@ -311,7 +367,7 @@ export class TelegramClient {
       `deleteMessage?chat_id=${encodeURIComponent(chatId)}&message_id=${encodeURIComponent(messageId)}`,
     );
     const res = await this.fetchWithRetry(url, { method: "POST" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "deleteMessage");
     if (!data.ok) {
       throw new Error(
         `deleteMessage failed: ${this.sanitize(data.description || "Telegram API rejected delete")}`,
@@ -338,7 +394,7 @@ export class TelegramClient {
       },
       true,
     );
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "deleteMessages");
     if (!data.ok) {
       throw new Error(
         `deleteMessages failed: ${this.sanitize(data.description || "Telegram API rejected deleteMessages")}`,
@@ -356,7 +412,7 @@ export class TelegramClient {
       `pinChatMessage?chat_id=${encodeURIComponent(chatId)}&message_id=${encodeURIComponent(messageId)}`,
     );
     const res = await this.fetchWithRetry(url, { method: "POST" }, true);
-    const data = (await res.json()) as any;
+    const data = await this.parseTelegramJson(res, "pinChatMessage");
     return !!data.ok;
   }
 }

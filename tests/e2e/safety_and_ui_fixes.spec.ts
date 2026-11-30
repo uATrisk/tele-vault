@@ -78,7 +78,7 @@ async function ensureUnlocked(page: Page) {
     await page.fill('input[placeholder*="Last 8 chars"]', last8);
     await page.click('button:has-text("Initialize Vault")');
   } else if (screenAfterLogin === "unlock") {
-    await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
     await page.click('button[type="submit"]');
   }
 
@@ -578,9 +578,13 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     );
     await expect(settingsModal).toBeVisible();
 
-    // Verify Storage section
+    // Switch to Storage & Media tab and verify Storage section
+    await settingsModal.getByRole("tab", { name: "Storage & Media" }).click();
     await expect(
-      settingsModal.getByRole("heading", { name: "Storage" }),
+      settingsModal.getByRole("heading", { name: "Storage Usage" }),
+    ).toBeVisible();
+    await expect(
+      settingsModal.getByRole("heading", { name: "Unfinished Uploads" }),
     ).toBeVisible();
 
     // Close Settings
@@ -622,17 +626,14 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     );
     await expect(settingsModal).toBeVisible();
 
-    // Check warning message for pieces older than 2 days (48 hours)
+    await settingsModal.getByRole("tab", { name: "Storage & Media" }).click();
+
+    // Check warning message for pieces older than 48 hours
     await expect(
       settingsModal.locator(
-        "text=cannot be removed by Telegram bot (older than 2 days)",
+        "text=Telegram prevents bots from deleting messages older than 48 hours",
       ),
     ).toBeVisible({ timeout: 5000 });
-
-    // Check Telegram Message IDs are shown
-    await expect(
-      settingsModal.locator("text=Telegram Message IDs: 8801, 8802, 8803"),
-    ).toBeVisible();
 
     // Check "Copy Message IDs" button exists
     const copyBtn = settingsModal.locator(
@@ -640,23 +641,23 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     );
     await expect(copyBtn).toBeVisible();
 
-    // Check "Remove records from database" button exists
+    // Check "Prune database records" button exists
     const removeRecordsBtn = settingsModal.locator(
-      'button:has-text("Remove records from database")',
+      'button:has-text("Prune database records")',
     );
     await expect(removeRecordsBtn).toBeVisible();
 
-    // Click "Remove records from database" to open confirmation dialog
+    // Click "Prune database records" to open confirmation dialog
     await removeRecordsBtn.click();
 
-    // Confirmation dialog should appear asking for confirmation before deleting D1 records
+    // Confirmation dialog should appear asking for confirmation before pruning D1 records
     const confirmDialog = page.locator(
-      'div[role="dialog"]:has-text("Remove stale database records?")',
+      'div[role="dialog"]:has-text("Prune stale records?")',
     );
     await expect(confirmDialog).toBeVisible();
     await expect(
       confirmDialog.locator(
-        "text=Telegram Bot API cannot delete messages older than 48 hours",
+        "text=Telegram bot cannot delete messages after 48 hours",
       ),
     ).toBeVisible();
 

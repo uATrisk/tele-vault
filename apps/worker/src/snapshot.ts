@@ -139,19 +139,38 @@ export async function buildAndPinSnapshot(
       "snapshot_head.json",
     );
 
-    // 8. Pin head document message
-    await tg.pinChatMessage(headUpload.messageId);
+    // 8. Pin head document message (MUST succeed before rotating old snapshot messages)
+    const pinnedOk = await tg.pinChatMessage(headUpload.messageId);
+    if (!pinnedOk) {
+      throw new Error("pinChatMessage failed to pin new snapshot head");
+    }
 
-    // 9. Delete previous snapshot messages if tracked
-    const prevHeadMsgId = await db
-      .prepare("SELECT value FROM meta WHERE key = 'last_snapshot_msg_id'")
-      .first<{ value: string }>();
+    // 9. Delete previous snapshot head & part messages if tracked
+    const prevMetaRows = await db
+      .prepare(
+        "SELECT key, value FROM meta WHERE key IN ('last_snapshot_msg_id', 'last_snapshot_part_msg_id')",
+      )
+      .all<{ key: string; value: string }>();
+    const prevMap = Object.fromEntries(
+      (prevMetaRows.results || []).map((r) => [r.key, r.value]),
+    );
 
-    if (prevHeadMsgId?.value) {
-      const prevId = parseInt(prevHeadMsgId.value, 10);
-      if (prevId && prevId !== headUpload.messageId) {
-        await tg.deleteMessage(prevId).catch(() => {});
-      }
+    const prevIdsToDelete = [
+      prevMap["last_snapshot_msg_id"],
+      prevMap["last_snapshot_part_msg_id"],
+    ]
+      .map((v) => (v ? parseInt(v, 10) : NaN))
+      .filter(
+        (id) =>
+          Number.isInteger(id) &&
+          id > 0 &&
+          id !== 255 &&
+          id !== headUpload.messageId &&
+          id !== partUpload.messageId,
+      );
+
+    for (const prevId of new Set(prevIdsToDelete)) {
+      await tg.deleteMessage(prevId).catch(() => {});
     }
 
     await db.batch([
@@ -167,10 +186,26 @@ export async function buildAndPinSnapshot(
         .bind(headUpload.messageId.toString()),
       db
         .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_part_msg_id', ?)",
+        )
+        .bind(partUpload.messageId.toString()),
+      db
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_part_file_id', ?)",
+        )
+        .bind(partUpload.fileId),
+      db
+        .prepare(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_head_file_id', ?)",
+        )
+        .bind(headUpload.fileId),
+      db
+        .prepare(
           "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_snapshot_at', ?)",
         )
         .bind(nowIso),
       db.prepare("DELETE FROM meta WHERE key = 'last_snapshot_error'"),
+      db.prepare("DELETE FROM meta WHERE key = 'snapshot_dirty'"),
     ]);
 
     return {

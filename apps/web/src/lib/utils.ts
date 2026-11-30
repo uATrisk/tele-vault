@@ -64,3 +64,19 @@ export function formatBytesTabular(bytes: number): {
   const val = parseFloat((bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1));
   return { value: val.toString(), unit: sizes[i] };
 }
+
+/**
+ * Safely copies text to the clipboard without throwing unhandled rejections when unavailable.
+ */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}

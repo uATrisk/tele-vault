@@ -49,7 +49,7 @@ describe("fileType utility", () => {
     expect(metaTxt.previewable).toBe(true);
   });
 
-  it("keeps binary office documents non-previewable without crashing", () => {
+  it("keeps binary office documents and untrusted HTML non-previewable", () => {
     expect(
       isTextFile(
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -57,9 +57,15 @@ describe("fileType utility", () => {
       ),
     ).toBe(false);
     expect(isTextFile("application/vnd.ms-excel", "sheet.xlsx")).toBe(false);
+    expect(isTextFile("text/html", "malicious.html")).toBe(false);
+    expect(isTextFile("", "page.htm")).toBe(false);
+    expect(isTextFile("application/xhtml+xml", "app.xhtml")).toBe(false);
 
     const metaDocx = getFileTypeMeta("", "file", "document.docx");
     expect(metaDocx.category).toBe("doc");
     expect(metaDocx.previewable).toBe(false);
+
+    const metaHtml = getFileTypeMeta("text/html", "file", "malicious.html");
+    expect(metaHtml.previewable).toBe(false);
   });
 });

@@ -2,11 +2,13 @@
 import * as child_process from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as readline from "node:readline";
 import {
   unlockVaultWithPassphrase,
   encryptManifest,
+  decryptChunk,
   deriveSubkey,
   hexToBytes,
   ItemManifest,
@@ -25,50 +27,72 @@ import { PreviewGenerator } from "./previews";
 import { CaffeinateGuard } from "./caffeinate";
 import { CloudflarePlan, UploadReportRow, FileEntry } from "./types";
 
-function promptHidden(question: string): Promise<string> {
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({
-      input: process.stdin,
-      output: process.stdout,
-    });
+let nonTtyLinesPromise: Promise<string[]> | null = null;
+let nonTtyLineCursor = 0;
 
-    // Handle terminal mute for password masking
-    const isTTY = process.stdin.isTTY;
-    if (isTTY) {
-      process.stdout.write(question);
-      let input = "";
-      process.stdin.setRawMode(true);
+function readNextPipedLine(): Promise<string> {
+  if (!nonTtyLinesPromise) {
+    nonTtyLinesPromise = new Promise((resolve) => {
+      let buf = "";
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (chunk) => {
+        buf += chunk;
+      });
+      process.stdin.on("end", () => {
+        resolve(buf.split(/\r?\n/));
+      });
       process.stdin.resume();
+    });
+  }
+  return nonTtyLinesPromise.then((lines) => lines[nonTtyLineCursor++]?.trim() || "");
+}
 
-      const onData = (char: Buffer) => {
-        const str = char.toString("utf8");
-        if (str === "\n" || str === "\r" || str === "\u0004") {
-          process.stdin.setRawMode(false);
-          process.stdin.pause();
-          process.stdin.removeListener("data", onData);
+function promptHidden(question: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    process.stdout.write(question);
+    return readNextPipedLine();
+  }
+
+  return new Promise((resolve) => {
+    process.stdout.write(question);
+    let input = "";
+    const wasRaw = Boolean((process.stdin as any).isRaw);
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+
+    const cleanup = () => {
+      try {
+        process.stdin.setRawMode(wasRaw);
+      } catch {}
+      process.stdin.pause();
+      process.stdin.removeListener("data", onData);
+    };
+
+    const onData = (chunk: Buffer) => {
+      const str = chunk.toString("utf8");
+      for (const ch of str) {
+        if (ch === "\n" || ch === "\r" || ch === "\u0004") {
+          cleanup();
           process.stdout.write("\n");
-          rl.close();
           resolve(input);
-        } else if (str === "\u0003") {
+          return;
+        } else if (ch === "\u0003") {
+          cleanup();
+          process.stdout.write("\n");
           process.exit(1);
-        } else if (str === "\b" || str === "\x7f") {
+        } else if (ch === "\b" || ch === "\x7f") {
           if (input.length > 0) {
             input = input.slice(0, -1);
             process.stdout.write("\b \b");
           }
         } else {
-          input += str;
+          input += ch;
           process.stdout.write("*");
         }
-      };
+      }
+    };
 
-      process.stdin.on("data", onData);
-    } else {
-      rl.question(question, (answer) => {
-        rl.close();
-        resolve(answer.trim());
-      });
-    }
+    process.stdin.on("data", onData);
   });
 }
 
@@ -90,8 +114,11 @@ function promptConfirm(question: string): Promise<boolean> {
 function sendMacNotification(title: string, message: string) {
   if (process.platform === "darwin") {
     try {
-      const script = `display notification "${message.replace(/"/g, '\\"')}" with title "${title.replace(/"/g, '\\"')}"`;
-      child_process.execSync(`osascript -e '${script}'`, { stdio: "ignore" });
+      const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      const script = `display notification "${esc(message)}" with title "${esc(title)}"`;
+      child_process.execFileSync("osascript", ["-e", script], {
+        stdio: "ignore",
+      });
     } catch {}
   }
 }
@@ -227,7 +254,7 @@ export async function runUpload(folderArg: string, argv: string[]) {
     await engine.ensureFolder(
       folder.relativePath,
       folder.fileName,
-      folder.parentId,
+      folder.parentId ?? null,
     );
   }
 
@@ -296,26 +323,31 @@ export async function runUpload(folderArg: string, argv: string[]) {
       totalUploadedBytes += file.size;
     } catch (err: any) {
       const errMsg = err?.message || String(err);
-      if (
+      const isQuotaLimit =
+        err?.status === 429 ||
+        (err?.retryAfter ?? 0) > 120 ||
         errMsg.toLowerCase().includes("daily limit") ||
         errMsg.toLowerCase().includes("quota exceeded") ||
         errMsg.toLowerCase().includes("exceeded daily") ||
-        errMsg.toLowerCase().includes("limit exceeded")
-      ) {
+        errMsg.toLowerCase().includes("limit exceeded") ||
+        errMsg.toLowerCase().includes("write budget");
+      if (isQuotaLimit) {
         console.warn(
-          `\n⚠️ Cloudflare D1 daily write limit reached: "${errMsg}". Treating as temporary pause.`,
+          `\n⚠️ Cloudflare D1 daily write limit / quota reached: "${errMsg}". Treating as temporary pause.`,
         );
         const remainingMs = getMsUntilReset();
         console.log(
           `⏳ Waiting automatically until 00:00 UTC (05:30 IST) for quota reset (${formatCountdown(remainingMs)} remaining)...`,
         );
+        const writeBudgetExhausted =
+          err?.status === 429 && /write budget|daily/i.test(errMsg);
         let lastKeepalive = 0;
         await waitForDailyReset({
           onTick: (_ms, countdown) => {
             process.stdout.write(
               `\r⏳ Daily limit paused. Auto-resuming in: ${countdown} (00:00 UTC / 05:30 IST)...   `,
             );
-            if (Date.now() - lastKeepalive > 5 * 60 * 1000) {
+            if (!writeBudgetExhausted && Date.now() - lastKeepalive > 5 * 60 * 1000) {
               lastKeepalive = Date.now();
               const activeIds = Object.values(stateManager.getAllJobs()).map(
                 (j) => j.uploadId,
@@ -388,10 +420,11 @@ export async function runUpload(folderArg: string, argv: string[]) {
   );
   const csvHeaders =
     "Name,RelativePath,SizeBytes,Status,SHA256,PreviewStatus,Reason,VerifiedAt\n";
+  const csvCell = (val: string) => `"${String(val ?? "").replace(/"/g, '""')}"`;
   const csvBody = reportRows
     .map(
       (r) =>
-        `"${r.name}","${r.relativePath}",${r.sizeBytes},"${r.status}","${r.sha256}","${r.previewStatus}","${r.reason}","${r.verifiedAt}"`,
+        `${csvCell(r.name)},${csvCell(r.relativePath)},${r.sizeBytes},${csvCell(r.status)},${csvCell(r.sha256)},${csvCell(r.previewStatus)},${csvCell(r.reason)},${csvCell(r.verifiedAt)}`,
     )
     .join("\n");
   fs.writeFileSync(csvPath, csvHeaders + csvBody, "utf8");
@@ -538,15 +571,18 @@ export async function runPreviews(argv: string[]) {
     // Download original chunks to temporary file to transcode
     const tmpDir = path.join(os.tmpdir(), "televault-preview-gen");
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-    const tmpSrc = path.join(tmpDir, `orig_${item.id}_${item.name}`);
+    const safeFileName = path.basename(item.name || "file");
+    const tmpSrc = path.join(tmpDir, `orig_${item.id}_${safeFileName}`);
 
+    let fd: number | null = null;
+    let uploadedPreviewId: string | null = null;
     try {
       console.log(
         `   Downloading original from vault (${formatBytes(item.size)})...`,
       );
       const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
       const fileIdBytes = hexToBytes(item.id);
-      const fd = fs.openSync(tmpSrc, "w");
+      fd = fs.openSync(tmpSrc, "w");
       const hasher = crypto.createHash("sha256");
 
       for (let cIdx = 0; cIdx < item.chunks.length; cIdx++) {
@@ -570,6 +606,7 @@ export async function runPreviews(argv: string[]) {
         );
       }
       fs.closeSync(fd);
+      fd = null;
 
       // Verify original file integrity matches manifest before generating preview
       const originalSha = hasher.digest("hex");
@@ -580,10 +617,12 @@ export async function runPreviews(argv: string[]) {
       }
 
       // Generate & upload preview (under 14 MB hard cap, verified with read-back)
+      const previewUploadId = `prev_gen_${item.id}`;
+      uploadedPreviewId = previewUploadId;
       const previewRes = await previewGen.processPreview(
         tmpSrc,
         item.id,
-        `prev_gen_${item.id}`,
+        previewUploadId,
         (msg) => process.stdout.write(`   ${msg}\r`),
       );
 
@@ -592,29 +631,41 @@ export async function runPreviews(argv: string[]) {
       }
 
       // Update manifest with new preview object (additive manifest change)
+      const currentRev = item.rev || 1;
+      const nextRev = currentRev + 1;
       item.preview = previewRes.previewInfo;
+      item.rev = nextRev;
       const manifestKey = await deriveSubkey(masterKey, "manifest");
       const encManifest = await encryptManifest(
         manifestKey,
         hexToBytes(item.id),
-        (item.rev || 1) + 1,
+        nextRev,
         item,
       );
 
       await apiClient.updateItem(item.id, {
         manifest: Buffer.from(encManifest).toString("hex"),
-        expectedRev: item.rev || 1,
+        expectedRev: currentRev,
         chunks: previewRes.uploadedChunks,
       });
+      uploadedPreviewId = null;
 
       generatedCount++;
       console.log(
         `\n   ✅ Preview generated & attached (${previewRes.previewInfo.kind} · ${formatBytes(previewRes.previewInfo.size)} · idx 1000 verified).`,
       );
     } catch (err: any) {
+      if (uploadedPreviewId) {
+        await apiClient.cancelUpload(uploadedPreviewId).catch(() => {});
+      }
       failedCount++;
       console.error(`\n   ❌ Failed: ${err.message}`);
     } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
       if (fs.existsSync(tmpSrc)) {
         try {
           fs.unlinkSync(tmpSrc);
@@ -834,16 +885,19 @@ export async function runDuplicates(argv: string[]) {
     let trashedCount = 0;
     const manifestKey = await deriveSubkey(masterKey, "manifest");
     for (const dup of duplicatesToTrash) {
+      const currentRev = dup.rev || 1;
+      const nextRev = currentRev + 1;
       dup.trashed = true;
+      dup.rev = nextRev;
       const encManifest = await encryptManifest(
         manifestKey,
         hexToBytes(dup.id),
-        (dup.rev || 1) + 1,
+        nextRev,
         dup,
       );
       await apiClient.updateItem(dup.id, {
         manifest: Buffer.from(encManifest).toString("hex"),
-        expectedRev: dup.rev || 1,
+        expectedRev: currentRev,
       });
       trashedCount++;
       console.log(`  🗑️ Trashed: ${dup.name} (${dup.id})`);

@@ -17,7 +17,7 @@ async function loginAndUnlock(page: any) {
   await page.click('button[type="submit"]');
 
   await expect(page.locator("h1")).toContainText("Unlock TeleVault");
-  await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+  await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
   await page.click('button[type="submit"]');
 
   await expect(page.locator("header").getByText("TeleVault")).toBeVisible({

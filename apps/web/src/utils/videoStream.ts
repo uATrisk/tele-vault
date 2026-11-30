@@ -146,8 +146,10 @@ export async function createVideoStreamSession(
     const fileKey = await deriveSubkey(masterKey, subkeyLabel);
     const fileIdBytes = hexToBytes(item.id);
 
+    const sessionId = `${item.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
     const streamState: ActiveStreamState = {
-      id: item.id,
+      id: sessionId,
       fileKey,
       fileIdBytes,
       chunks,
@@ -155,7 +157,7 @@ export async function createVideoStreamSession(
       aborted: false,
       downloadMap: new Map(),
     };
-    activeStreams.set(item.id, streamState);
+    activeStreams.set(sessionId, streamState);
 
     // 1. Download and decrypt Part 1 (Chunk 0) immediately!
     const chunk0Cipher = await api.downloadChunk(chunks[0].fileId);
@@ -189,7 +191,7 @@ export async function createVideoStreamSession(
       targetWorker.postMessage(
         {
           type: "REGISTER_STREAM",
-          id: item.id,
+          id: sessionId,
           mime: mime || "video/mp4",
           size,
           chunkSize: item.chunkSize || 16 * 1024 * 1024,
@@ -201,38 +203,21 @@ export async function createVideoStreamSession(
     });
 
     if (!regResult.ok) {
-      activeStreams.delete(item.id);
+      activeStreams.delete(sessionId);
       return null;
     }
 
-    // 3. Start background download & decryption loop for Parts 2, 3, 4...
+    // 3. Prefetch up to 2 chunks ahead cleanly without flooding/evicting the SW cache
     (async () => {
-      const windowSize = 2; // Keep 2 chunks in flight concurrently
-      for (let w = 1; w <= Math.min(windowSize, totalChunks - 1); w++) {
-        if (!streamState.downloadMap.has(w)) {
-          streamState.downloadMap.set(w, api.downloadChunk(chunks[w].fileId));
-        }
-      }
-
-      for (let i = 1; i < totalChunks; i++) {
+      const lookahead = Math.min(2, totalChunks - 1);
+      for (let i = 1; i <= lookahead; i++) {
         if (streamState.aborted) break;
-
-        // Pipeline next chunk ahead
-        const nextIdx = i + windowSize;
-        if (nextIdx < totalChunks && !streamState.downloadMap.has(nextIdx)) {
-          streamState.downloadMap.set(
-            nextIdx,
-            api.downloadChunk(chunks[nextIdx].fileId),
-          );
-        }
-
         try {
           const plainBytes = await fetchAndDecryptSingleChunk(streamState, i);
           if (streamState.aborted || !plainBytes) break;
 
           onProgress?.(i + 1, totalChunks);
 
-          // Push decrypted chunk directly into Service Worker cache
           const buf = plainBytes.buffer.slice(
             plainBytes.byteOffset,
             plainBytes.byteOffset + plainBytes.byteLength,
@@ -240,7 +225,7 @@ export async function createVideoStreamSession(
           targetWorker.postMessage(
             {
               type: "PUSH_CHUNK",
-              id: item.id,
+              id: sessionId,
               chunkIndex: i,
               chunkData: buf,
             },
@@ -253,19 +238,19 @@ export async function createVideoStreamSession(
     })();
 
     return {
-      streamUrl: `/stream/${item.id}?t=${Date.now()}`,
+      streamUrl: `/stream/${sessionId}`,
       cleanup: () => {
         streamState.aborted = true;
-        activeStreams.delete(item.id);
+        streamState.downloadMap.clear();
+        activeStreams.delete(sessionId);
         targetWorker.postMessage({
           type: "UNREGISTER_STREAM",
-          id: item.id,
+          id: sessionId,
         });
       },
     };
   } catch (err) {
     console.warn("Failed to create video stream session:", err);
-    activeStreams.delete(item.id);
     return null;
   }
 }

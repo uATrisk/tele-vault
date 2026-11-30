@@ -59,7 +59,7 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
       await page.fill('input[placeholder*="Last 8 chars"]', last8);
       await page.click('button:has-text("Initialize Vault")');
     } else {
-      await page.fill('input[placeholder="Enter your passphrase"]', PASSPHRASE);
+      await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
       await page.click('button[type="submit"]');
     }
 

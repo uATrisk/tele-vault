@@ -11,6 +11,7 @@ export interface FolderContents {
 export function getBreadcrumbs(
   items: ItemManifest[],
   currentFolderId: string | null,
+  includeTrashed = false,
 ): ItemManifest[] {
   if (!currentFolderId) return [];
 
@@ -21,7 +22,10 @@ export function getBreadcrumbs(
   while (currId && !visited.has(currId)) {
     visited.add(currId);
     const folder = items.find(
-      (i) => i.id === currId && i.kind === "folder" && !i.trashed,
+      (i) =>
+        i.id === currId &&
+        i.kind === "folder" &&
+        (includeTrashed || !i.trashed),
     );
     if (!folder) break;
     trail.unshift(folder);

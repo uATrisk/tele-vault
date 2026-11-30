@@ -6,8 +6,15 @@ import * as child_process from "node:child_process";
 import * as nodeCrypto from "node:crypto";
 import { crawlDirectory, isJunkFile } from "./crawler";
 import { StateManager } from "./state";
+import { WorkerApiClient } from "./api-client";
 import { CliBudgetGuard, waitForDailyReset } from "./budget";
-import { deriveSubkey, createVault, encryptChunk } from "@televault/crypto";
+import {
+  deriveSubkey,
+  createVault,
+  encryptChunk,
+  encryptManifest,
+  hexToBytes,
+} from "@televault/crypto";
 
 describe("Uploader CLI Unit Tests", () => {
   let tempDir: string;
@@ -73,13 +80,14 @@ describe("Uploader CLI Unit Tests", () => {
       sm.setJob("photo1.jpg", {
         fileIdHex: "abc123def456",
         uploadId: "upl-1",
+        itemId: "abc123def456",
+        relativePath: "photo1.jpg",
         size: 1000,
         mtimeMs: 123456789,
-        confirmedChunks: [
-          { idx: 0, messageId: 101, fileId: "fid-1", size: 1000 },
-        ],
-        sha256Hex: "abcd",
+        uploadedChunks: [0],
+        sha256: "abcd",
         totalChunks: 1,
+        status: "uploading",
       });
 
       expect(fs.existsSync(stateFile)).toBe(true);
@@ -94,8 +102,8 @@ describe("Uploader CLI Unit Tests", () => {
       const sm2 = new StateManager(tempDir, "free", stateFile);
       const job = sm2.getJob("photo1.jpg");
       expect(job).toBeDefined();
-      expect(job?.confirmedChunks.length).toBe(1);
-      expect(job?.confirmedChunks[0].messageId).toBe(101);
+      expect(job?.uploadedChunks.length).toBe(1);
+      expect(job?.uploadedChunks[0]).toBe(0);
 
       // Complete/remove job
       sm2.removeJob("photo1.jpg");
@@ -359,6 +367,265 @@ describe("Uploader CLI Unit Tests", () => {
       expect(matchedCount).toBe(1);
       expect(missingCount).toBe(1);
       expect(missingFiles).toContain("sample2.txt");
+    });
+  });
+
+  describe("BulkUploadEngine: nested folders, fileName headers, and absolutePath thumbs", () => {
+    it("resolves nested active folder paths in initVaultIndex and passes valid file paths during uploadFile", async () => {
+      const { BulkUploadEngine } = await import("./uploader");
+      const { decryptChunk } = await import("@televault/crypto");
+      const { masterKey } = await createVault("engine-test-passphrase");
+
+      const nestedDir = path.join(tempDir, "Photos", "2026");
+      fs.mkdirSync(nestedDir, { recursive: true });
+      const filePath = path.join(nestedDir, "sample.txt");
+      fs.writeFileSync(filePath, "hello bulk engine");
+
+      const mockItems = [
+        {
+          v: 2,
+          id: "folder_photos",
+          kind: "folder",
+          parentId: null,
+          name: "Photos",
+          mime: "application/x-directory",
+          size: 0,
+          sha256: "",
+          chunkSize: 0,
+          chunks: [],
+          takenAt: null,
+          uploadedAt: new Date().toISOString(),
+          trashed: false,
+          albumIds: [],
+        },
+        {
+          v: 2,
+          id: "folder_2026",
+          kind: "folder",
+          parentId: "folder_photos",
+          name: "2026",
+          mime: "application/x-directory",
+          size: 0,
+          sha256: "",
+          chunkSize: 0,
+          chunks: [],
+          takenAt: null,
+          uploadedAt: new Date().toISOString(),
+          trashed: false,
+          albumIds: [],
+        },
+        {
+          v: 2,
+          id: "folder_trashed",
+          kind: "folder",
+          parentId: "folder_photos",
+          name: "2026",
+          mime: "application/x-directory",
+          size: 0,
+          sha256: "",
+          chunkSize: 0,
+          chunks: [],
+          takenAt: null,
+          uploadedAt: new Date().toISOString(),
+          trashed: true,
+          albumIds: [],
+        },
+      ];
+
+      const storedChunks = new Map<string, Uint8Array>();
+      const uploadedNames: string[] = [];
+      let committedPayload: any = null;
+
+      const stubApi: any = {
+        listAllItems: async () => mockItems,
+        getPendingUpload: async () => ({ chunks: [] }),
+        uploadChunk: async (
+          _uplId: string,
+          _idx: number,
+          bytes: Uint8Array,
+          fileName?: string,
+        ) => {
+          if (fileName) uploadedNames.push(fileName);
+          const fid = `tg_${storedChunks.size}`;
+          storedChunks.set(fid, new Uint8Array(bytes));
+          return { messageId: 100 + storedChunks.size, fileId: fid, size: bytes.byteLength };
+        },
+        downloadChunk: async (fid: string) => storedChunks.get(fid)!,
+        commitItem: async (payload: any) => {
+          committedPayload = payload;
+          return { ok: true, seq: 1 };
+        },
+        cancelUpload: async () => ({ ok: true }),
+      };
+
+      const sm = new StateManager(tempDir, "free", path.join(tempDir, ".state.json"));
+      const budget = new CliBudgetGuard("free");
+      const engine = new BulkUploadEngine(stubApi, sm, budget, masterKey);
+      await engine.initVaultIndex();
+
+      // Nested active folder should resolve directly without creating a duplicate
+      const resolvedId = await engine.ensureFolder("Photos/2026", "2026", "Photos");
+      expect(resolvedId).toBe("folder_2026");
+
+      const crawl = crawlDirectory(tempDir);
+      const entry = crawl.files.find((f) => f.fileName === "sample.txt")!;
+      const res = await engine.uploadFile(entry);
+
+      expect(res.status).toBe("Verified");
+      expect(uploadedNames).toEqual(["sample.txt"]);
+      expect(committedPayload).toBeTruthy();
+      expect(committedPayload.chunkCount).toBe(1);
+
+      const fileKey = await deriveSubkey(
+        masterKey,
+        `file/${committedPayload.id}`,
+      );
+      const plain = await decryptChunk(
+        fileKey,
+        Buffer.from(committedPayload.id, "hex"),
+        0,
+        1,
+        storedChunks.get(committedPayload.chunks[0].fileId)!,
+      );
+      expect(Buffer.from(plain).toString("utf8")).toBe("hello bulk engine");
+    });
+
+    it("syncs manifest.rev from server item.rev in ApiClient.listAllItems and persists unique atomic state temps", async () => {
+      const { masterKey } = await createVault("sync-rev-passphrase");
+      const mKey = await deriveSubkey(masterKey, "manifest");
+      const itemId = "0123456789abcdef0123456789abcdef";
+      const manifestPayload: any = {
+        v: 2,
+        id: itemId,
+        kind: "file",
+        parentId: null,
+        name: "photo.jpg",
+        mime: "image/jpeg",
+        size: 123,
+        sha256: "00".repeat(32),
+        chunkSize: 16 * 1024 * 1024,
+        chunks: [],
+        takenAt: null,
+        uploadedAt: new Date().toISOString(),
+        trashed: false,
+        albumIds: [],
+        rev: 1, // stale rev stored inside encrypted JSON body from rev=3 update
+      };
+      const encRev3 = await encryptManifest(mKey, hexToBytes(itemId), 3, manifestPayload);
+
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            items: [
+              {
+                id: itemId,
+                seq: 10,
+                rev: 3,
+                manifest: Buffer.from(encRev3).toString("hex"),
+                sizeBytes: 123,
+                chunkCount: 0,
+                createdAt: Date.now(),
+              },
+            ],
+            tombstones: [],
+            nextSeq: 10,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )) as typeof fetch;
+
+      try {
+        const client = new WorkerApiClient("http://localhost:8787", "tok");
+        const items = await client.listAllItems(masterKey);
+        expect(items).toHaveLength(1);
+        expect(items[0].rev).toBe(3);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+
+      // Rapid back-to-back StateManager.persist() calls must leave no orphaned .tmp files
+      const stateFile = path.join(tempDir, ".rapid-state.json");
+      const sm = new StateManager(tempDir, "free", stateFile);
+      for (let k = 0; k < 5; k++) {
+        sm.setPlan(k % 2 === 0 ? "free" : "paid");
+      }
+      const leftoverTmps = fs
+        .readdirSync(tempDir)
+        .filter((f) => f.includes(".tmp."));
+      expect(leftoverTmps).toEqual([]);
+    });
+
+    it("crawler ignores televault-upload-report-*.csv and breaks symlink cycles", () => {
+      expect(isJunkFile("televault-upload-report-2026-11-29.csv")).toBe(true);
+      const subDir = path.join(tempDir, "nested");
+      fs.mkdirSync(subDir);
+      fs.writeFileSync(path.join(subDir, "keep.jpg"), "hello");
+      const loopLink = path.join(subDir, "loop");
+      try {
+        fs.symlinkSync(tempDir, loopLink);
+      } catch {
+        // Symlink creation may be restricted in some environments; skip symlink check cleanly
+        return;
+      }
+      const crawl = crawlDirectory(tempDir);
+      expect(crawl.files.map((f) => f.fileName)).toContain("keep.jpg");
+    });
+
+    it("WorkerApiClient bubbles daily 429 limits, clones 502 error bodies, and drains cancelUpload loops", async () => {
+      const origFetch = globalThis.fetch;
+      let cancelCalls = 0;
+
+      try {
+        // 1. Daily 429 limit must bubble immediately without retrying
+        let rateCalls = 0;
+        globalThis.fetch = (async () => {
+          rateCalls++;
+          return new Response(
+            JSON.stringify({ error: "Daily budget exceeded", retryAfter: 600 }),
+            { status: 429, headers: { "Content-Type": "application/json" } },
+          );
+        }) as typeof fetch;
+
+        const client = new WorkerApiClient("http://localhost:8787", "tok");
+        await expect(client.getVaultHeader()).rejects.toThrow(/429|Daily budget/i);
+        expect(rateCalls).toBe(1);
+
+        // 2. Non-HTML 502 JSON error response must be readable via clone without Body already used
+        globalThis.fetch = (async () =>
+          new Response(JSON.stringify({ error: "Upstream bad gateway" }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" },
+          })) as typeof fetch;
+
+        const badRes = (await (client as any).rawFetch("/api/vault", {}, 1)) as Response;
+        expect(badRes.status).toBe(502);
+        const badJson = (await badRes.json()) as any;
+        expect(badJson.error).toBe("Upstream bad gateway");
+
+        // 3. cancelUpload loops while remainingCount > 0
+        globalThis.fetch = (async () => {
+          cancelCalls++;
+          const remainingCount = cancelCalls === 1 ? 2 : 0;
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              deletedCount: 1,
+              remainingCount,
+              deletedBytes: 100,
+              failedCount: 0,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }) as typeof fetch;
+
+        const cancelRes = await client.cancelUpload("up_loop_1");
+        expect(cancelCalls).toBe(2);
+        expect(cancelRes.deletedCount).toBe(2);
+        expect(cancelRes.remainingCount).toBe(0);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
     });
   });
 });

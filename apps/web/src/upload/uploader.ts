@@ -275,6 +275,19 @@ export class UploadManager {
     this.processQueue();
   }
 
+  public clearMasterKey() {
+    this.masterKey = null;
+    this.pauseAll();
+    for (const item of this.queue) {
+      if (item.abortController) {
+        try {
+          item.abortController.abort();
+        } catch {}
+        item.abortController = undefined;
+      }
+    }
+  }
+
   public setExistingHashes(hashes: Set<string>) {
     this.existingHashes = hashes;
   }
@@ -326,13 +339,20 @@ export class UploadManager {
 
   public hasActiveUploads(): boolean {
     return (
+      this.activeUploads > 0 ||
       this.activeVerifications.size > 0 ||
       this.queue.some(
         (q) =>
+          (Boolean(q.file) && q.status === "queued") ||
           q.status === "uploading" ||
           q.status === "hashing" ||
+          q.status === "processing" ||
           q.status === "committing" ||
-          q.status === "verifying",
+          q.status === "verifying" ||
+          (q.status === "paused" &&
+            (q.subStatus === "rate_limited" ||
+              q.subStatus === "server_busy" ||
+              q.subStatus === "waiting_connection")),
       )
     );
   }
@@ -512,6 +532,11 @@ export class UploadManager {
    */
   public async matchAndResumeFiles(
     files: FileList | File[],
+    parentId: string | null = null,
+    existingFiles: (
+      | string
+      | { name: string; size: number; parentId?: string | null }
+    )[] = [],
   ): Promise<{ matched: number; newEnqueued: number }> {
     const fileArray = Array.from(files);
     let matchedCount = 0;
@@ -539,7 +564,7 @@ export class UploadManager {
     }
 
     if (unmatched.length > 0) {
-      this.enqueueFiles(unmatched);
+      this.enqueueFiles(unmatched, parentId, existingFiles);
     }
 
     this.notify();
@@ -572,16 +597,18 @@ export class UploadManager {
       return 0;
     });
 
-    const passedExisting = existingFiles.map((e) =>
-      typeof e === "string"
-        ? { name: e, size: -1, parentId: normParentId }
-        : {
-            name: e.name,
-            size: e.size,
-            parentId:
-              e.parentId !== undefined ? e.parentId || null : normParentId,
-          },
-    );
+    const passedExisting = existingFiles
+      .map((e) =>
+        typeof e === "string"
+          ? { name: e, size: -1, parentId: normParentId }
+          : {
+              name: e.name,
+              size: e.size,
+              parentId:
+                e.parentId !== undefined ? e.parentId || null : normParentId,
+            },
+      )
+      .filter((e) => (e.parentId || null) === normParentId);
 
     // Merge passed existing files with vault items matching target parent
     const combinedExisting = [
@@ -591,7 +618,10 @@ export class UploadManager {
       ),
     ];
 
-    const currentNames = combinedExisting.map((e) => e.name);
+    const currentEntries = combinedExisting.map((e) => ({
+      name: e.name,
+      size: e.size,
+    }));
 
     for (let idx = 0; idx < fileArray.length; idx++) {
       const file = fileArray[idx];
@@ -632,19 +662,24 @@ export class UploadManager {
         /\s*\(\d+\)$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name) ||
         /\s*-\s*copy$/i.test(dot > 0 ? file.name.slice(0, dot) : file.name);
 
-      const matchingExisting = combinedExisting.find((ex) => {
-        const exName = ex.name.trim().toLowerCase();
-        if (exName === cleanFileName) return true;
-        const exDot = ex.name.lastIndexOf(".");
-        const exExt = exDot > 0 ? ex.name.slice(exDot).toLowerCase() : "";
-        if (exExt !== ext) return false;
-        const exBase = (exDot > 0 ? ex.name.slice(0, exDot) : ex.name)
+      const matchesDuplicateEntry = (entryName: string, entrySize: number) => {
+        const nLow = entryName.trim().toLowerCase();
+        if (nLow === cleanFileName) return true;
+        if (entrySize >= 0 && entrySize !== file.size) return false;
+        const nDot = entryName.lastIndexOf(".");
+        const nExt = nDot > 0 ? entryName.slice(nDot).toLowerCase() : "";
+        if (nExt !== ext) return false;
+        const nBase = (nDot > 0 ? entryName.slice(0, nDot) : entryName)
           .replace(/\s*\(\d+\)$/, "")
           .replace(/\s*-\s*copy$/i, "")
           .trim()
           .toLowerCase();
-        return exBase === base;
-      });
+        return nBase === base;
+      };
+
+      const matchingExisting = combinedExisting.find((ex) =>
+        matchesDuplicateEntry(ex.name, ex.size),
+      );
 
       const matchingInQueue = this.queue.find((q) => {
         const qParent = q.parentId || null;
@@ -657,32 +692,12 @@ export class UploadManager {
         ) {
           return false;
         }
-        const qName = q.name.trim().toLowerCase();
-        if (qName === cleanFileName) return true;
-        const qDot = q.name.lastIndexOf(".");
-        const qExt = qDot > 0 ? q.name.slice(qDot).toLowerCase() : "";
-        if (qExt !== ext) return false;
-        const qBase = (qDot > 0 ? q.name.slice(0, qDot) : q.name)
-          .replace(/\s*\(\d+\)$/, "")
-          .replace(/\s*-\s*copy$/i, "")
-          .trim()
-          .toLowerCase();
-        return qBase === base;
+        return matchesDuplicateEntry(q.name, q.size);
       });
 
-      const isAlreadyInCurrentNames = currentNames.some((n) => {
-        const nLow = n.trim().toLowerCase();
-        if (nLow === cleanFileName) return true;
-        const nDot = n.lastIndexOf(".");
-        const nExt = nDot > 0 ? n.slice(nDot).toLowerCase() : "";
-        if (nExt !== ext) return false;
-        const nBase = (nDot > 0 ? n.slice(0, nDot) : n)
-          .replace(/\s*\(\d+\)$/, "")
-          .replace(/\s*-\s*copy$/i, "")
-          .trim()
-          .toLowerCase();
-        return nBase === base;
-      });
+      const isAlreadyInCurrentNames = currentEntries.some((entry) =>
+        matchesDuplicateEntry(entry.name, entry.size),
+      );
 
       if (matchingExisting || matchingInQueue || isAlreadyInCurrentNames) {
         // If queue item had a duplicate suffix like (1) and this incoming file has the clean canonical name, promote the queue item's name
@@ -719,8 +734,8 @@ export class UploadManager {
         continue;
       }
 
-      // If the incoming file had a copy suffix like (1) but no base file existed, normalize to clean canonical name
-      const targetName = hasCopySuffix
+      // Only normalize copy suffix (1)/-copy to clean canonical name when that canonical name doesn't collide
+      const canonicalCandidate = hasCopySuffix
         ? `${
             dot > 0
               ? file.name
@@ -732,9 +747,19 @@ export class UploadManager {
           }${ext}`
         : file.name;
 
+      const hasCanonicalCollision =
+        canonicalCandidate.trim().toLowerCase() !== cleanFileName &&
+        currentEntries.some(
+          (n) =>
+            n.name.trim().toLowerCase() ===
+            canonicalCandidate.trim().toLowerCase(),
+        );
+
+      const targetName = hasCanonicalCollision ? file.name : canonicalCandidate;
+
       if (
-        currentNames.some(
-          (n) => n.trim().toLowerCase() === targetName.trim().toLowerCase(),
+        currentEntries.some(
+          (n) => n.name.trim().toLowerCase() === targetName.trim().toLowerCase(),
         )
       ) {
         this.queue.push({
@@ -754,7 +779,7 @@ export class UploadManager {
         continue;
       }
 
-      currentNames.push(targetName);
+      currentEntries.push({ name: targetName, size: file.size });
       combinedExisting.push({
         name: targetName,
         size: file.size,
@@ -795,9 +820,17 @@ export class UploadManager {
       item &&
       (item.status === "uploading" ||
         item.status === "queued" ||
-        item.status === "hashing")
+        item.status === "hashing" ||
+        item.status === "processing")
     ) {
       item.status = "paused";
+      item.subStatus = undefined;
+      item.cooldownEndsAt = undefined;
+      if (item.abortController) {
+        try {
+          item.abortController.abort();
+        } catch {}
+      }
       this.notify();
       this.sendKeepalive();
     }
@@ -808,9 +841,17 @@ export class UploadManager {
       if (
         item.status === "uploading" ||
         item.status === "queued" ||
-        item.status === "hashing"
+        item.status === "hashing" ||
+        item.status === "processing"
       ) {
         item.status = "paused";
+        item.subStatus = undefined;
+        item.cooldownEndsAt = undefined;
+        if (item.abortController) {
+          try {
+            item.abortController.abort();
+          } catch {}
+        }
       }
     }
     this.notify();
@@ -821,6 +862,8 @@ export class UploadManager {
     const item = this.queue.find((q) => q.id === id);
     if (item && (item.status === "paused" || item.status === "failed")) {
       item.status = "queued";
+      item.subStatus = undefined;
+      item.cooldownEndsAt = undefined;
       item.error = undefined;
       this.notify();
       this.processQueue();
@@ -831,6 +874,8 @@ export class UploadManager {
     for (const item of this.queue) {
       if (item.status === "paused" || item.status === "failed") {
         item.status = "queued";
+        item.subStatus = undefined;
+        item.cooldownEndsAt = undefined;
         item.error = undefined;
       }
     }
@@ -842,6 +887,8 @@ export class UploadManager {
     for (const item of this.queue) {
       if (item.status === "failed") {
         item.status = "queued";
+        item.subStatus = undefined;
+        item.cooldownEndsAt = undefined;
         item.error = undefined;
       }
     }
@@ -1108,8 +1155,10 @@ export class UploadManager {
     const a = document.createElement("a");
     a.href = url;
     a.download = `televault-upload-session-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     return csv;
   }
 
@@ -1148,7 +1197,7 @@ export class UploadManager {
 
     const nextItem = this.queue.find((q) => q.status === "queued" && q.file);
     if (!nextItem) {
-      if (this.activeUploads === 0) {
+      if (this.activeUploads === 0 && this.activeVerifications.size === 0) {
         releaseWakeLock().catch(() => {});
       }
       return;
@@ -1164,6 +1213,7 @@ export class UploadManager {
       this.recordSuccess();
     } catch (err: any) {
       if (
+        (nextItem.status as UploadStatus) === "paused" ||
         (nextItem.status as UploadStatus) === "cancelled" ||
         nextItem.abortController?.signal.aborted ||
         err?.name === "AbortError" ||
@@ -1353,7 +1403,7 @@ export class UploadManager {
                 idx: sc.idx,
                 messageId: sc.messageId,
                 fileId: sc.fileId,
-                size: chunkSize,
+                size: sc.size || chunkSize,
               });
             }
           }
@@ -1361,7 +1411,7 @@ export class UploadManager {
       } catch {}
     }
 
-    // Upfront duplicate content check: calculate SHA-256 before uploading any chunks
+    // Upfront duplicate content check: stream SHA-256 in 4 MiB slices to avoid full-file RAM buffer
     let upfrontSha256: string | null = null;
     if (
       file.size <= 150 * 1024 * 1024 &&
@@ -1369,11 +1419,22 @@ export class UploadManager {
       jobRecord.confirmedChunks.length === 0
     ) {
       try {
-        const buf = await file.arrayBuffer();
-        const hashBuf = await crypto.subtle.digest("SHA-256", buf);
-        upfrontSha256 = Array.from(new Uint8Array(hashBuf))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
+        const preHasher = createIncrementalSha256();
+        const HASH_SLICE = 4 * 1024 * 1024;
+        for (let offset = 0; offset < file.size; offset += HASH_SLICE) {
+          if (
+            (item.status as UploadStatus) === "paused" ||
+            (item.status as UploadStatus) === "cancelled" ||
+            item.abortController?.signal.aborted
+          ) {
+            return;
+          }
+          const sliceBuf = await file
+            .slice(offset, Math.min(offset + HASH_SLICE, file.size))
+            .arrayBuffer();
+          preHasher.update(new Uint8Array(sliceBuf));
+        }
+        upfrontSha256 = preHasher.digestHex();
       } catch (e) {
         // Fall back to single-pass stream check
       }
@@ -1381,12 +1442,19 @@ export class UploadManager {
 
     if (upfrontSha256) {
       const isDuplicate =
-        this.existingHashes.has(upfrontSha256) ||
-        this.existingVaultItems.some((ex) => ex.sha256 === upfrontSha256);
+        (this.existingVaultItems.length === 0 &&
+          this.existingHashes.has(upfrontSha256)) ||
+        this.existingVaultItems.some(
+          (ex) =>
+            ex.sha256 === upfrontSha256 &&
+            (ex.parentId || null) === (item.parentId || null),
+        );
       if (isDuplicate) {
         console.log(
           `[uploader] Skipping duplicate upload by upfront SHA-256 match: ${item.name} (${upfrontSha256})`,
         );
+        await idb.deleteUploadJob(jobRecord.id).catch(() => {});
+        await idb.deleteFileHandle(jobRecord.id).catch(() => {});
         item.status = "skipped";
         item.subStatus = "done";
         item.progress = 100;
@@ -1681,9 +1749,32 @@ export class UploadManager {
             item.subStatus = "rate_limited";
             item.cooldownEndsAt = Date.now() + waitMs;
             this.throttledNotify(true);
-            await new Promise((r) => setTimeout(r, waitMs));
-            item.subStatus = "uploading";
+            await new Promise<void>((resolve) => {
+              const sig = item.abortController?.signal;
+              if (sig?.aborted) return resolve();
+              const onAbort = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(() => {
+                sig?.removeEventListener("abort", onAbort);
+                resolve();
+              }, waitMs);
+              sig?.addEventListener("abort", onAbort, { once: true });
+            });
             item.cooldownEndsAt = undefined;
+            if (
+              (item.status as UploadStatus) === "paused" ||
+              (item.status as UploadStatus) === "cancelled" ||
+              item.abortController?.signal.aborted
+            ) {
+              if ((item.status as UploadStatus) === "paused") {
+                jobRecord.status = "paused";
+                await idb.saveUploadJob(jobRecord);
+              }
+              return;
+            }
+            item.subStatus = "uploading";
             this.throttledNotify(true);
           } else if (err instanceof UploadNetworkError && err.isTemporary) {
             networkRetries++;
@@ -1698,7 +1789,30 @@ export class UploadManager {
               item.subStatus = "waiting_connection";
             }
             this.throttledNotify(true);
-            await new Promise((r) => setTimeout(r, waitMs));
+            await new Promise<void>((resolve) => {
+              const sig = item.abortController?.signal;
+              if (sig?.aborted) return resolve();
+              const onAbort = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(() => {
+                sig?.removeEventListener("abort", onAbort);
+                resolve();
+              }, waitMs);
+              sig?.addEventListener("abort", onAbort, { once: true });
+            });
+            if (
+              (item.status as UploadStatus) === "paused" ||
+              (item.status as UploadStatus) === "cancelled" ||
+              item.abortController?.signal.aborted
+            ) {
+              if ((item.status as UploadStatus) === "paused") {
+                jobRecord.status = "paused";
+                await idb.saveUploadJob(jobRecord);
+              }
+              return;
+            }
             item.subStatus = "uploading";
             this.throttledNotify(true);
           } else {
@@ -1745,9 +1859,10 @@ export class UploadManager {
       ? "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       : incrementalHasher.digestHex();
 
-    // Duplicate Content Check: if this exact content already exists in the same folder or vault
+    // Duplicate Content Check: if this exact content already exists in the target folder
     const isDuplicateContent =
-      this.existingHashes.has(finalSha256) ||
+      (this.existingVaultItems.length === 0 &&
+        this.existingHashes.has(finalSha256)) ||
       this.existingVaultItems.some(
         (ex) =>
           ex.sha256 === finalSha256 &&
@@ -1757,6 +1872,9 @@ export class UploadManager {
       console.log(
         `[uploader] Skipping duplicate upload by SHA-256 match: ${item.name} (${finalSha256})`,
       );
+      api.cancelUpload(jobRecord.id).catch(() => {});
+      await idb.deleteUploadJob(jobRecord.id).catch(() => {});
+      await idb.deleteFileHandle(jobRecord.id).catch(() => {});
       item.status = "skipped";
       item.subStatus = "done";
       item.progress = 100;
@@ -1799,24 +1917,15 @@ export class UploadManager {
       size: number;
     }> = [];
 
-    // Video preview: generate 144p lightweight preview at upload time!
+    // Video preview: await the single upload-time 144p preview attempt
     if (isVideo) {
       try {
         item.subStatus = "making_preview";
         this.throttledNotify(true);
-        let prevRes = await Promise.race([
+        const prevRes = await Promise.race([
           previewPromise,
           new Promise<null>((r) => setTimeout(() => r(null), 45000)),
         ]);
-        if (!prevRes || !prevRes.blob) {
-          try {
-            const { generate144pPreview } = await import("./webcodecsPreview");
-            prevRes = await Promise.race([
-              generate144pPreview(file, file.name),
-              new Promise<null>((r) => setTimeout(() => r(null), 45000)),
-            ]);
-          } catch {}
-        }
 
         if (prevRes && prevRes.blob) {
           const previewKey = await deriveSubkey(
@@ -1833,13 +1942,14 @@ export class UploadManager {
             pBytes,
           );
 
+          const previewExt = prevRes.blob.type?.includes("webm") ? "webm" : "mp4";
           // Upload preview chunk to ${uploadId}_prev with idx 1000
           const pUpRes = await api.uploadChunk(
             `${jobRecord.id}_prev`,
             1000,
             pEnc,
             undefined,
-            `prev_${file.name}.mp4`,
+            `prev_${file.name}.${previewExt}`,
             item.abortController?.signal,
           );
 
@@ -1886,6 +1996,9 @@ export class UploadManager {
         item.previewReason = `Preview not possible: ${prevErr?.message || "Encoder failure"}`;
       }
     }
+
+    confirmedChunks.sort((a, b) => a.idx - b.idx);
+    jobRecord.confirmedChunks = confirmedChunks;
 
     const manifest: ItemManifest = {
       v: 2,
@@ -1971,6 +2084,9 @@ export class UploadManager {
     ).catch((err) => {
       // Invariant I1: Any verification failure must be shown and retried, never hidden
       this.activeVerifications.delete(item.id);
+      if (this.activeUploads === 0 && this.activeVerifications.size === 0) {
+        releaseWakeLock().catch(() => {});
+      }
       item.status = "failed";
       item.subStatus = undefined;
       item.failedAt = Date.now();
@@ -1996,8 +2112,15 @@ export class UploadManager {
     item.progress = 99;
     this.throttledNotify(true);
 
+    const orderedChunks = [...jobRecord.confirmedChunks].sort(
+      (a, b) => a.idx - b.idx,
+    );
+
     if (totalChunks > 0) {
       let verifyAttempts = 0;
+      let rateLimitWaits = 0;
+      let conflictRetries = 0;
+      let expectedRev = manifest.rev || 1;
       const maxVerifyAttempts = 3;
       let lastErr: any = null;
 
@@ -2006,8 +2129,8 @@ export class UploadManager {
         try {
           const readbackHasher = createIncrementalSha256();
 
-          for (let cIdx = 0; cIdx < jobRecord.confirmedChunks.length; cIdx++) {
-            const c = jobRecord.confirmedChunks[cIdx];
+          for (let cIdx = 0; cIdx < orderedChunks.length; cIdx++) {
+            const c = orderedChunks[cIdx];
             const downloadedBytes = await api.downloadChunk(c.fileId);
             budgetGuard.recordRequest(1);
 
@@ -2036,24 +2159,42 @@ export class UploadManager {
             );
           }
 
-          // Update manifest with verifiedAt (rev bump 1 -> 2)
-          manifest.verifiedAt = new Date().toISOString();
-          manifest.verifyMethod = "readback";
-          manifest.rev = 2;
+          // Update manifest with verifiedAt (bumping expectedRev -> nextRev)
+          const verifiedAt = new Date().toISOString();
+          while (true) {
+            const nextRev = expectedRev + 1;
+            manifest.verifiedAt = verifiedAt;
+            manifest.verifyMethod = "readback";
+            manifest.rev = nextRev;
 
-          const updatedEncryptedManifest = await encryptManifest(
-            manifestKey,
-            hexToBytes(jobRecord.itemId),
-            2,
-            manifest,
-          );
+            const updatedEncryptedManifest = await encryptManifest(
+              manifestKey,
+              hexToBytes(jobRecord.itemId),
+              nextRev,
+              manifest,
+            );
 
-          await api.updateItem(
-            jobRecord.itemId,
-            bytesToHex(updatedEncryptedManifest),
-            1,
-          );
-          budgetGuard.record(1, 2);
+            try {
+              await api.updateItem(
+                jobRecord.itemId,
+                bytesToHex(updatedEncryptedManifest),
+                expectedRev,
+              );
+              budgetGuard.record(1, 2);
+              break;
+            } catch (putErr: any) {
+              if (
+                putErr?.status === 409 &&
+                typeof putErr?.currentRev === "number" &&
+                conflictRetries < 2
+              ) {
+                conflictRetries++;
+                expectedRev = putErr.currentRev;
+                continue;
+              }
+              throw putErr;
+            }
+          }
           lastErr = null;
           break;
         } catch (err: any) {
@@ -2064,6 +2205,22 @@ export class UploadManager {
             String(err?.message || "").includes("Read-back mismatch")
           ) {
             break;
+          }
+          const isRateLimit =
+            err?.status === 429 ||
+            Boolean(err?.isRateLimit) ||
+            /429|rate limit|retry after|too many requests/i.test(
+              err?.message || "",
+            );
+          if (isRateLimit && rateLimitWaits < 12) {
+            rateLimitWaits++;
+            verifyAttempts--;
+            const waitSec =
+              typeof err?.retryAfter === "number" && err.retryAfter > 0
+                ? err.retryAfter
+                : 5;
+            await new Promise((r) => setTimeout(r, (waitSec + 1) * 1000));
+            continue;
           }
           if (verifyAttempts < maxVerifyAttempts) {
             await new Promise((r) => setTimeout(r, 2000 * verifyAttempts));
@@ -2078,6 +2235,7 @@ export class UploadManager {
       // 0-byte file: verified without chunks
       manifest.verifiedAt = new Date().toISOString();
       manifest.verifyMethod = "readback";
+      manifest.rev = 2;
       const updatedEncryptedManifest = await encryptManifest(
         manifestKey,
         hexToBytes(jobRecord.itemId),
@@ -2104,8 +2262,26 @@ export class UploadManager {
     item.progress = 100;
     item.bytesUploaded = item.size;
     item.verifiedAt = manifest.verifiedAt || undefined;
+    item.committedManifest = manifest;
     this.existingHashes.add(finalSha256);
+    if (
+      !this.existingVaultItems.some(
+        (ex) =>
+          ex.sha256 === finalSha256 &&
+          (ex.parentId || null) === (item.parentId || null),
+      )
+    ) {
+      this.existingVaultItems.push({
+        name: item.name,
+        size: item.size,
+        parentId: item.parentId || null,
+        sha256: finalSha256,
+      });
+    }
     this.activeVerifications.delete(item.id);
+    if (this.activeUploads === 0 && this.activeVerifications.size === 0) {
+      releaseWakeLock().catch(() => {});
+    }
     this.throttledNotify(true);
 
     if (this.onItemCommittedCallback) {
@@ -2143,6 +2319,7 @@ export class UploadManager {
     this.throttledNotify(true);
 
     let currentStep = "file_read";
+    let uploadedPreviewId: string | null = null;
 
     try {
       const { generateVideoPreviewWithFallback } =
@@ -2175,13 +2352,16 @@ export class UploadManager {
         previewBytes,
       );
 
+      const previewMime = prevResult.blob.type || "video/mp4";
+      const previewExt = previewMime.includes("webm") ? "webm" : "mp4";
       const uploadId = `prev_${manifest.id}_${Date.now()}`;
+      uploadedPreviewId = uploadId;
       const uploadRes = await api.uploadChunk(
         uploadId,
         1000,
         encChunk,
         undefined,
-        `prev_${file.name}.mp4`,
+        `prev_${file.name}.${previewExt}`,
       );
 
       // Read-back verification of preview chunk
@@ -2196,22 +2376,20 @@ export class UploadManager {
       );
       const actualPreviewSha = sha256Sync(decryptedPreview);
       if (actualPreviewSha !== prevResult.sha256) {
-        try {
-          await api.cancelUpload(uploadId);
-        } catch {}
         throw new Error(
           "Preview read-back verification failed: SHA-256 mismatch",
         );
       }
 
       currentStep = "manifest_revision";
-      const newRev = (manifest.rev || 2) + 1;
+      const baseRev = manifest.rev || 2;
+      const newRev = baseRev + 1;
       const updatedManifest: ItemManifest = {
         ...manifest,
         rev: newRev,
         preview: {
           kind: "video",
-          mime: "video/mp4",
+          mime: previewMime,
           width: prevResult.width,
           height: prevResult.height,
           durationMs: prevResult.durationMs,
@@ -2241,20 +2419,17 @@ export class UploadManager {
         updatedManifest,
       );
 
-      await api.updateItem(
-        updatedManifest.id,
-        bytesToHex(encManifest),
-        manifest.rev || 2,
-        [
-          {
-            idx: 1000,
-            messageId: uploadRes.messageId,
-            fileId: uploadRes.fileId,
-            size: encChunk.byteLength,
-          },
-        ],
-      );
+      await api.updateItem(updatedManifest.id, bytesToHex(encManifest), baseRev, [
+        {
+          idx: 1000,
+          messageId: uploadRes.messageId,
+          fileId: uploadRes.fileId,
+          size: encChunk.byteLength,
+        },
+      ]);
+      uploadedPreviewId = null;
 
+      item.committedManifest = updatedManifest;
       item.previewStatus = "ready";
       item.previewReason = undefined;
       item.previewDiagnostic = undefined;
@@ -2265,6 +2440,9 @@ export class UploadManager {
         this.onItemCommittedCallback(updatedManifest, newRev);
       }
     } catch (err: any) {
+      if (uploadedPreviewId) {
+        api.cancelUpload(uploadedPreviewId).catch(() => {});
+      }
       console.warn(
         `Preview creation failed for ${file.name} at step ${currentStep}:`,
         err,
@@ -2284,7 +2462,8 @@ export class UploadManager {
 
       // Persist truthful status in D1 manifest
       try {
-        const newRev = (manifest.rev || 2) + 1;
+        const baseRev = manifest.rev || 2;
+        const newRev = baseRev + 1;
         const failedManifest: ItemManifest = {
           ...manifest,
           rev: newRev,
@@ -2301,8 +2480,9 @@ export class UploadManager {
         await api.updateItem(
           failedManifest.id,
           bytesToHex(encManifest),
-          manifest.rev || 2,
+          baseRev,
         );
+        item.committedManifest = failedManifest;
         if (this.onItemCommittedCallback) {
           this.onItemCommittedCallback(failedManifest, newRev);
         }

@@ -359,44 +359,53 @@ async function extractFrameWithWebCodecs(
   }
 
   let decodedFrame: VideoFrame | null = null;
-  await new Promise<void>((resolve, reject) => {
-    const decTimer = setTimeout(() => {
-      reject(new Error("VideoDecoder timeout"));
-    }, 4000);
+  let decoder: VideoDecoder | null = null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const decTimer = setTimeout(() => {
+        reject(new Error("VideoDecoder timeout"));
+      }, 4000);
 
-    const decoder = new VideoDecoder({
-      output: (frame) => {
+      decoder = new VideoDecoder({
+        output: (frame) => {
+          clearTimeout(decTimer);
+          if (!decodedFrame) {
+            decodedFrame = frame;
+          } else {
+            frame.close();
+          }
+          resolve();
+        },
+        error: (e) => {
+          clearTimeout(decTimer);
+          reject(e);
+        },
+      });
+
+      try {
+        decoder.configure(effectiveConfig);
+        const sample = allSamples[0];
+        decoder.decode(
+          new EncodedVideoChunk({
+            type: sample.is_sync ? "key" : "delta",
+            timestamp: sample.cts || 0,
+            duration: sample.duration || 0,
+            data: sample.data,
+          }),
+        );
+        decoder.flush().catch(() => {});
+      } catch (err) {
         clearTimeout(decTimer);
-        if (!decodedFrame) {
-          decodedFrame = frame;
-        } else {
-          frame.close();
-        }
-        resolve();
-      },
-      error: (e) => {
-        clearTimeout(decTimer);
-        reject(e);
-      },
+        reject(err);
+      }
     });
-
+  } finally {
     try {
-      decoder.configure(effectiveConfig);
-      const sample = allSamples[0];
-      decoder.decode(
-        new EncodedVideoChunk({
-          type: sample.is_sync ? "key" : "delta",
-          timestamp: sample.cts || 0,
-          duration: sample.duration || 0,
-          data: sample.data,
-        }),
-      );
-      decoder.flush().catch(() => {});
-    } catch (err) {
-      clearTimeout(decTimer);
-      reject(err);
-    }
-  });
+      if (decoder && (decoder as VideoDecoder).state !== "closed") {
+        (decoder as VideoDecoder).close();
+      }
+    } catch {}
+  }
 
   if (!decodedFrame) {
     throw new Error("No video frame decoded");
@@ -491,6 +500,8 @@ async function extractFrameWithHtmlVideo(
     };
 
     const timeout = setTimeout(() => {
+      if (isDone) return;
+      isDone = true;
       cleanup();
       reject(new Error("Video frame processing timeout"));
     }, 6000);
@@ -507,8 +518,8 @@ async function extractFrameWithHtmlVideo(
       canvas.height = height;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
-        cleanup();
         isDone = true;
+        cleanup();
         return reject(new Error("Failed to get 2D canvas context"));
       }
       ctx.drawImage(video, 0, 0, width, height);
@@ -537,6 +548,10 @@ async function extractFrameWithHtmlVideo(
             Math.max(0.6, (video.duration || 2) * 0.25),
           );
           try {
+            if (seekTimer) clearTimeout(seekTimer);
+            seekTimer = setTimeout(() => {
+              if (!isDone) capture();
+            }, 1000);
             video.currentTime = secondSeek;
             return; // Wait for onseeked to capture real content
           } catch {}
@@ -551,6 +566,7 @@ async function extractFrameWithHtmlVideo(
     // Note: Do NOT capture on onloadeddata immediately to avoid capturing uninitialized t=0 blank frame.
     // Wait for seeked to reach seekTime.
     video.onloadedmetadata = () => {
+      if (isDone) return;
       const duration = video.duration || 1;
       const seekTime = Math.min(2.0, Math.max(0.1, duration * 0.05));
       video.onseeked = () => capture();
@@ -569,6 +585,8 @@ async function extractFrameWithHtmlVideo(
     };
 
     video.onerror = () => {
+      if (isDone) return;
+      isDone = true;
       cleanup();
       if (isMov && effectiveBlob !== blob) {
         // Fallback to original blob for Safari / WebKit native MOV support
@@ -648,7 +666,7 @@ export async function extractVideoFrame(
   input: File | Blob | Uint8Array | ArrayBuffer,
   fileName: string = "video.mp4",
 ): Promise<VideoFrameResult> {
-  let buf: ArrayBuffer;
+  let buf: ArrayBuffer | null = null;
   let blob: Blob;
 
   if (input instanceof ArrayBuffer) {
@@ -662,7 +680,10 @@ export async function extractVideoFrame(
     blob = new Blob([buf]);
   } else {
     blob = input;
-    buf = await blob.arrayBuffer();
+    // Avoid reading large videos wholly into memory before falling back to HTMLVideoElement streaming
+    if (blob.size <= 64 * 1024 * 1024) {
+      buf = await blob.arrayBuffer();
+    }
   }
 
   let canvasResult: {
@@ -673,10 +694,12 @@ export async function extractVideoFrame(
   } | null = null;
 
   // 1. Primary: WebCodecs + MP4Box (hardware accelerated, handles iPhone HEVC and H.264 MOV/MP4)
-  try {
-    canvasResult = await extractFrameWithWebCodecs(buf);
-  } catch {
-    // Expected fallback path on non-MP4 containers or browsers without WebCodecs
+  if (buf) {
+    try {
+      canvasResult = await extractFrameWithWebCodecs(buf);
+    } catch {
+      // Expected fallback path on non-MP4 containers or browsers without WebCodecs
+    }
   }
 
   // 2. Secondary fallback: HTMLVideoElement with container coercion

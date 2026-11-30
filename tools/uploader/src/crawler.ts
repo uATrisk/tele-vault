@@ -31,6 +31,10 @@ const JUNK_FILE_PATTERNS = [
     test: (name: string) => name.startsWith(".televault"),
     reason: "TeleVault state / internal metadata",
   },
+  {
+    test: (name: string) => /^televault-upload-report-.*\.csv$/i.test(name),
+    reason: "TeleVault generated upload report CSV",
+  },
 ];
 
 export function isJunkFile(name: string): boolean {
@@ -59,13 +63,14 @@ export function crawlDirectory(rootFolder: string): CrawlResult {
   const files: FileEntry[] = [];
   const ignored: FileEntry[] = [];
   let totalSizeBytes = 0;
+  const visitedRealDirs = new Set<string>([fs.realpathSync(rootResolved)]);
 
   // Map to store directory path relative to root -> folder item ID
   // Root directory has parentId = null
   function scan(
     currentDir: string,
     currentRelative: string,
-    parentRelative: string | null,
+    _parentRelative: string | null,
   ) {
     const entries = fs.readdirSync(currentDir, { withFileTypes: true });
 
@@ -96,7 +101,10 @@ export function crawlDirectory(rootFolder: string): CrawlResult {
       try {
         const fileStat = fs.statSync(fullPath);
 
-        if (entry.isDirectory()) {
+        if (fileStat.isDirectory()) {
+          const realDir = fs.realpathSync(fullPath);
+          if (visitedRealDirs.has(realDir)) continue;
+          visitedRealDirs.add(realDir);
           const folderEntry: FileEntry = {
             absolutePath: fullPath,
             relativePath: entryRelative,
@@ -111,7 +119,7 @@ export function crawlDirectory(rootFolder: string): CrawlResult {
 
           // Recursively scan subfolder
           scan(fullPath, entryRelative, currentRelative || null);
-        } else if (entry.isFile()) {
+        } else if (fileStat.isFile()) {
           const fileEntry: FileEntry = {
             absolutePath: fullPath,
             relativePath: entryRelative,

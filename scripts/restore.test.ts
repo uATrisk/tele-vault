@@ -5,7 +5,7 @@ import { Env } from "../apps/worker/src/types";
 import { buildAndPinSnapshot } from "../apps/worker/src/snapshot";
 import { signSession, SESSION_COOKIE_NAME } from "../apps/worker/src/auth";
 import { MockTelegramServer } from "@televault/mock-telegram";
-import { parseRestoreArgs } from "./restore";
+import { parseRestoreArgs, isLocalHostname } from "./restore";
 
 describe("BUG-04: Disaster Recovery Restore CLI & Endpoint (POST /api/restore)", () => {
   let mockTelegram: MockTelegramServer;
@@ -144,5 +144,14 @@ describe("BUG-04: Disaster Recovery Restore CLI & Endpoint (POST /api/restore)",
     expect(parseRestoreArgs([...base, "--yes"]).yes).toBe(true);
     expect(parseRestoreArgs([...base, "--remote", "--yes"]).remote).toBe(true);
     expect(parseRestoreArgs([...base, "--remote", "--yes"]).yes).toBe(true);
+  });
+
+  it("isLocalHostname strictly matches loopback hosts and rejects remote spoofs", () => {
+    expect(isLocalHostname("http://127.0.0.1:8787")).toBe(true);
+    expect(isLocalHostname("http://localhost:8787")).toBe(true);
+    expect(isLocalHostname("http://[::1]:8787")).toBe(true);
+    expect(isLocalHostname("https://localhost.evil.example")).toBe(false);
+    expect(isLocalHostname("https://127.0.0.1.nip.io")).toBe(false);
+    expect(isLocalHostname("not-a-url")).toBe(false);
   });
 });

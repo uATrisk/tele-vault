@@ -76,7 +76,8 @@ export class StateManager {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      const tmpPath = `${this.filePath}.tmp.${Date.now()}`;
+      const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+      const tmpPath = `${this.filePath}.tmp.${uniqueSuffix}`;
       fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), {
         encoding: "utf8",
         mode: 0o600, // Enforce 0600 on creation

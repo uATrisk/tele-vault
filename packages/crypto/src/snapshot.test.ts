@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { packSnapshotPart, unpackSnapshotPart } from "./snapshot";
 import { VaultHeader, SnapshotItemRecord } from "./types";
-import { randomBytes } from "./utils";
+import { hexToBytes, randomBytes } from "./utils";
 
 describe("Disaster Recovery Snapshot Container", () => {
   const dummyHeader: VaultHeader = {
@@ -68,6 +68,23 @@ describe("Disaster Recovery Snapshot Container", () => {
 
     expect(() => unpackSnapshotPart(packed)).toThrow(
       /Invalid snapshot magic header/,
+    );
+  });
+
+  it("rejects non-hex strings in hexToBytes and truncated snapshot parts", () => {
+    expect(() => hexToBytes("1z")).toThrow(/Invalid hex/i);
+    expect(() => hexToBytes("abc")).toThrow(/Invalid hex/i);
+
+    const item: SnapshotItemRecord = {
+      id: "item-trunc",
+      seq: 1,
+      rev: 1,
+      manifestBlob: randomBytes(64),
+    };
+    const packed = packSnapshotPart(dummyHeader, [item]);
+    // Truncate in the middle of item id / manifestBlob
+    expect(() => unpackSnapshotPart(packed.subarray(0, packed.length - 10))).toThrow(
+      /Corrupted snapshot|Buffer too small/i,
     );
   });
 });
