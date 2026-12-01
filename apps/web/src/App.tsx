@@ -2679,7 +2679,7 @@ export const App: React.FC = () => {
       {/* Window-wide Drag and Drop Scrim */}
       {isWindowDragging && (
         <div className="fixed inset-0 z-[9999] pointer-events-none flex items-center justify-center p-6 bg-black/60 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="max-w-md w-full p-8 rounded-3xl border-2 border-dashed border-accent bg-surface/95 dark:bg-[#1E1F20]/95 shadow-2xl flex flex-col items-center text-center">
+          <div className="max-w-md w-full p-8 rounded-3xl border-2 border-dashed border-accent bg-surface dark:bg-[#1E1F20] shadow-2xl flex flex-col items-center text-center">
             <div className="w-16 h-16 rounded-2xl bg-accent/15 text-accent flex items-center justify-center mb-4 transition-transform duration-200 scale-105 shadow-inner">
               <Icon name="upload" size={32} />
             </div>

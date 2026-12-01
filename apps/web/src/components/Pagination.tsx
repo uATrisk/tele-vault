@@ -55,7 +55,7 @@ export const Pagination: React.FC<PaginationProps> = ({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-surface/80 dark:bg-[#1E1F20]/80 backdrop-blur-md rounded-2xl border border-divider/40 text-xs shadow-sm select-none ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-surface dark:bg-[#1E1F20] rounded-2xl border border-divider/40 text-xs shadow-sm select-none ${className}`}
       role="navigation"
       aria-label="Pagination"
     >

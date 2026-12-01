@@ -7,6 +7,7 @@ export default {
       colors: {
         page: "var(--bg-page)",
         surface: "var(--bg-surface)",
+        "surface-secondary": "var(--bg-card)",
         search: "var(--bg-search)",
         card: "var(--bg-card)",
         selected: "var(--bg-selected)",

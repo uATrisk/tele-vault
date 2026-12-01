@@ -29,7 +29,7 @@ export const Checkbox: React.FC<CheckboxProps> = ({
       className={`w-5 h-5 rounded flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
         checked
           ? "bg-accent text-white"
-          : "border-2 border-text-secondary/60 hover:border-text-primary bg-surface/80"
+          : "border-2 border-text-secondary/60 hover:border-text-primary bg-surface"
       } ${className}`}
     >
       {checked && <Icon name="check" size={16} />}

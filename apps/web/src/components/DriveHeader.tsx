@@ -414,7 +414,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                   className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                     searchQuery.includes(item.token)
                       ? "bg-accent/15 text-accent border-accent/30 font-semibold"
-                      : "bg-surface-secondary/70 hover:bg-hover text-text-primary border-divider/30"
+                      : "bg-card hover:bg-hover text-text-primary border-divider/40"
                   }`}
                 >
                   <Icon name={item.icon} size={13} className={item.color} />
@@ -575,7 +575,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                       }
                       setIsSearchOptionsOpen(false);
                     }}
-                    className="px-2.5 py-1 rounded-md text-xs font-mono bg-surface-secondary/70 hover:bg-hover text-text-primary border border-divider/40 transition-colors cursor-pointer"
+                    className="px-2.5 py-1 rounded-md text-xs font-mono bg-card hover:bg-hover text-text-primary border border-divider/40 transition-colors cursor-pointer"
                   >
                     {s.label} ({s.token})
                   </button>

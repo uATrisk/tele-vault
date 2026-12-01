@@ -476,7 +476,7 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
             </div>
           </div>
         ) : hasVisualThumb ? (
-          <div className="flex flex-col items-center justify-center p-3 w-full h-full bg-surface/50 animate-pulse">
+          <div className="flex flex-col items-center justify-center p-3 w-full h-full bg-card animate-pulse">
             <Icon
               name={meta.icon}
               size={28}

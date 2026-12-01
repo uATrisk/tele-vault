@@ -1088,479 +1088,400 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/40 backdrop-blur-[2px] animate-in fade-in duration-150 select-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/45 animate-in fade-in duration-150 select-none"
     >
-      <div className="w-full max-w-2xl bg-surface border border-divider/40 rounded-3xl shadow-[0_24px_48px_rgba(0,0,0,0.18)] flex flex-col h-[650px] max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150 text-text-primary">
+      <div className="w-full max-w-[780px] bg-surface border border-divider rounded-2xl shadow-dialog flex flex-col h-[min(640px,90vh)] overflow-hidden animate-in zoom-in-95 duration-150 text-text-primary">
         {/* Modal Header */}
-        <div className="flex items-center justify-between h-16 px-6 sm:px-8 border-b border-divider/30 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Icon name="settings" size={20} className="text-accent" />
-            <h2
-              id="settings-dialog-title"
-              className="text-[19px] font-semibold tracking-tight text-text-primary"
-            >
-              Settings
-            </h2>
-          </div>
+        <div className="flex items-center justify-between h-14 px-5 sm:px-6 border-b border-divider shrink-0 bg-surface">
+          <h2
+            id="settings-dialog-title"
+            className="text-[17px] font-medium tracking-tight text-text-primary"
+          >
+            Settings
+          </h2>
           <IconButton size="sm" aria-label="Close settings" onClick={onClose}>
             <Icon name="close" size={18} />
           </IconButton>
         </div>
 
-        {/* Tab Navigation */}
-        <div
-          role="tablist"
-          aria-label="Settings categories"
-          className="flex items-center px-6 sm:px-8 border-b border-divider/30 bg-surface gap-1 shrink-0 overflow-x-auto no-scrollbar"
-        >
-          {TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                id={`settings-tab-${tab.id}`}
-                aria-selected={isActive}
-                aria-controls={`settings-panel-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 py-3 px-3.5 text-xs font-medium transition-all border-b-2 -mb-px shrink-0 cursor-pointer ${
-                  isActive
-                    ? "border-accent text-accent font-semibold"
-                    : "border-transparent text-text-secondary hover:text-text-primary hover:border-divider/60"
-                }`}
-              >
-                <Icon name={tab.icon} size={15} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Two-pane Body (Sidebar on desktop, top pill bar on mobile) */}
+        <div className="flex flex-col sm:flex-row flex-1 min-h-0">
+          {/* Navigation Rail */}
+          <div
+            role="tablist"
+            aria-label="Settings categories"
+            className="flex sm:flex-col gap-1 px-4 py-2.5 sm:p-3 border-b sm:border-b-0 sm:border-r border-divider bg-page sm:w-52 shrink-0 overflow-x-auto no-scrollbar"
+          >
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  id={`settings-tab-${tab.id}`}
+                  aria-selected={isActive}
+                  aria-controls={`settings-panel-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2.5 h-9 sm:h-10 px-3 sm:px-3.5 rounded-xl text-[13px] transition-colors shrink-0 cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    isActive
+                      ? "bg-selected text-text-on-selected font-semibold"
+                      : "text-text-secondary font-medium hover:bg-hover hover:text-text-primary"
+                  }`}
+                >
+                  <Icon name={tab.icon} size={17} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Tab Panel Body */}
-        <div
-          role="tabpanel"
-          id={`settings-panel-${activeTab}`}
-          aria-labelledby={`settings-tab-${activeTab}`}
-          className="flex-1 overflow-y-auto px-6 py-6 sm:px-8 space-y-6 text-sm"
-        >
-          {/* ========================================================= */}
-          {/* TAB 1: GENERAL                                            */}
-          {/* ========================================================= */}
-          {activeTab === "general" && (
-            <div className="space-y-6 animate-in fade-in duration-150">
-              {/* Appearance */}
-              {onSetTheme && (
-                <div className="space-y-3">
+          {/* Content Panel */}
+          <div
+            role="tabpanel"
+            id={`settings-panel-${activeTab}`}
+            aria-labelledby={`settings-tab-${activeTab}`}
+            className="flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 bg-surface text-[13px]"
+          >
+            {/* ========================================================= */}
+            {/* TAB 1: GENERAL                                            */}
+            {/* ========================================================= */}
+            {activeTab === "general" && (
+              <div className="divide-y divide-divider/60">
+                {/* Appearance */}
+                {onSetTheme && (
+                  <section className="pb-6 space-y-3.5">
+                    <div>
+                      <h3 className="text-[15px] font-medium text-text-primary">
+                        Appearance
+                      </h3>
+                      <p className="text-[13px] text-text-secondary mt-0.5 leading-relaxed">
+                        Choose a color theme or follow your device setting.
+                      </p>
+                    </div>
+                    <div className="inline-flex p-1 bg-page rounded-xl border border-divider gap-1">
+                      {[
+                        {
+                          id: "light" as const,
+                          label: "Light",
+                          icon: "light_mode" as const,
+                        },
+                        {
+                          id: "dark" as const,
+                          label: "Dark",
+                          icon: "dark_mode" as const,
+                        },
+                        {
+                          id: "system" as const,
+                          label: "Device default",
+                          icon: "settings" as const,
+                        },
+                      ].map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => onSetTheme(t.id)}
+                          className={`flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[13px] transition-colors cursor-pointer ${
+                            theme === t.id
+                              ? "bg-surface text-text-primary font-semibold shadow-card"
+                              : "text-text-secondary font-medium hover:text-text-primary"
+                          }`}
+                        >
+                          <Icon name={t.icon} size={15} />
+                          <span>{t.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Auto-Lock & Session */}
+                <section className="py-6 space-y-4">
                   <div>
-                    <h3 className="text-sm font-semibold text-text-primary">
-                      Appearance
+                    <h3 className="text-[15px] font-medium text-text-primary">
+                      Auto-Lock & Session
                     </h3>
-                    <p className="text-xs text-text-secondary mt-0.5">
-                      Choose your preferred theme or match your device system
-                      settings.
+                    <p className="text-[13px] text-text-secondary mt-0.5 leading-relaxed max-w-[52ch]">
+                      Lock the vault automatically after inactivity to clear
+                      encryption keys from browser memory.
                     </p>
                   </div>
-                  <div className="inline-flex p-1 bg-card rounded-full border border-divider/40 gap-1">
-                    {[
-                      {
-                        id: "light" as const,
-                        label: "Light",
-                        icon: "light_mode" as const,
-                      },
-                      {
-                        id: "dark" as const,
-                        label: "Dark",
-                        icon: "dark_mode" as const,
-                      },
-                      {
-                        id: "system" as const,
-                        label: "Device default",
-                        icon: "settings" as const,
-                      },
-                    ].map((t) => (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[5, 15, 30, 60].map((mins) => (
                       <button
-                        key={t.id}
+                        key={mins}
                         type="button"
-                        onClick={() => onSetTheme(t.id)}
-                        className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                          theme === t.id
-                            ? "bg-surface text-text-primary font-semibold shadow-card"
-                            : "text-text-secondary hover:text-text-primary"
+                        onClick={() => onSetAutoLockMinutes(mins)}
+                        className={`h-9 px-3.5 rounded-lg border text-[13px] transition-colors cursor-pointer ${
+                          autoLockMinutes === mins
+                            ? "border-accent bg-selected text-text-on-selected font-semibold"
+                            : "border-divider bg-surface text-text-secondary font-medium hover:bg-hover hover:text-text-primary"
                         }`}
                       >
-                        <Icon name={t.icon} size={15} />
-                        <span>{t.label}</span>
+                        {mins === 60 ? "1 hour" : `${mins} minutes`}
                       </button>
                     ))}
                   </div>
-                </div>
-              )}
-
-              {/* Auto-Lock & Session */}
-              <div className="border-t border-divider/30 pt-6 space-y-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    Auto-Lock & Session
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Automatically lock the vault after inactivity to clear
-                    encryption keys from memory.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {[5, 15, 30, 60].map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => onSetAutoLockMinutes(mins)}
-                      className={`h-9 px-4 rounded-full border text-xs font-medium transition-all cursor-pointer ${
-                        autoLockMinutes === mins
-                          ? "border-accent bg-selected text-text-on-selected font-semibold shadow-card"
-                          : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
-                      }`}
+                  <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={onLock}
+                      icon={<Icon name="lock" size={15} />}
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer"
                     >
-                      {mins === 60 ? "1 hour" : `${mins} minutes`}
-                    </button>
-                  ))}
-                </div>
-                <div className="pt-2 flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={onLock}
-                    icon={<Icon name="lock" size={15} />}
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    Lock Vault Now
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClearRememberedKey}
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    Clear Remembered Device
-                  </Button>
-                </div>
-                {clearedDeviceFeedback && (
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 animate-in fade-in">
-                    <Icon name="check_circle" size={14} />
-                    Remembered device key cleared. Passphrase will be required
-                    next time.
-                  </p>
-                )}
-              </div>
+                      Lock Vault Now
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleClearRememberedKey}
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+                    >
+                      Clear Remembered Device
+                    </Button>
+                  </div>
+                  {clearedDeviceFeedback && (
+                    <p className="text-[13px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <Icon name="check_circle" size={15} />
+                      Remembered device key cleared. Passphrase will be required
+                      next time.
+                    </p>
+                  )}
+                </section>
 
-              {/* About & Support */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <BrandLogo size={36} />
+                {/* Session & Help */}
+                <section className="pt-6 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <BrandLogo size={32} />
+                      <div className="min-w-0">
+                        <h3 className="text-[15px] font-medium text-text-primary">
+                          TeleVault Session
+                        </h3>
+                        <p className="text-[13px] text-text-secondary mt-0.5">
+                          Client-side encrypted storage on your private Telegram
+                          channel.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={onLogout}
+                      icon={<Icon name="logout" size={15} />}
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer shrink-0 self-start sm:self-auto"
+                    >
+                      Log Out
+                    </Button>
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setIsHelpOpen(!isHelpOpen)}
+                      className="w-full flex items-center justify-between py-2 text-[13px] font-medium text-text-primary hover:text-accent transition-colors cursor-pointer"
+                    >
+                      <span>Frequently asked questions</span>
+                      <Icon
+                        name="chevron_down"
+                        size={18}
+                        className={`text-text-secondary transition-transform duration-150 ${
+                          isHelpOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {isHelpOpen && (
+                      <div className="mt-2 space-y-3.5 text-[13px] text-text-secondary bg-page p-4 rounded-xl border border-divider">
+                        <div>
+                          <h4 className="font-medium text-text-primary">
+                            How does encryption work?
+                          </h4>
+                          <p className="mt-1 leading-relaxed">
+                            Files are split into chunks and encrypted on your
+                            device with AES-256-GCM before uploading. Telegram
+                            only sees encrypted ciphertext chunks.
+                          </p>
+                        </div>
+                        <div>
+                          <h4 className="font-medium text-text-primary">
+                            What happens if I forget my passphrase?
+                          </h4>
+                          <p className="mt-1 leading-relaxed">
+                            TeleVault has zero knowledge of your passphrase and
+                            cannot recover it. Save your passphrase and recovery
+                            key in a secure password manager.
+                          </p>
+                        </div>
+                        <div>
+                          <h4 className="font-medium text-text-primary">
+                            What is the Telegram 48-hour limit?
+                          </h4>
+                          <p className="mt-1 leading-relaxed">
+                            Telegram only allows bot deletion of messages sent
+                            within the last 48 hours. Clean up cancelled uploads
+                            within 2 days to reclaim channel space.
+                          </p>
+                        </div>
+                        <div>
+                          <h4 className="font-medium text-text-primary">
+                            Lock Vault vs Log Out
+                          </h4>
+                          <p className="mt-1 leading-relaxed">
+                            Locking clears encryption keys from memory while
+                            keeping your device authenticated. Logging out
+                            removes this device&apos;s session completely.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* ========================================================= */}
+            {/* TAB 2: STORAGE & MEDIA                                    */}
+            {/* ========================================================= */}
+            {activeTab === "storage" && (
+              <div className="divide-y divide-divider/60">
+                {/* Storage Overview */}
+                <section className="pb-6 space-y-3.5">
+                  <div className="flex items-baseline justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-semibold text-text-primary">
-                        About TeleVault
+                      <h3 className="text-[15px] font-medium text-text-primary">
+                        Storage Usage
                       </h3>
-                      <p className="text-xs text-text-secondary mt-0.5">
-                        Private, zero-knowledge cloud storage powered by Telegram
-                        channel storage.
+                      <p className="text-[13px] text-text-secondary mt-0.5">
+                        Encrypted storage distributed across your Telegram
+                        channel.
                       </p>
                     </div>
-                  </div>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={onLogout}
-                    icon={<Icon name="logout" size={15} />}
-                    className="h-9 px-3.5 text-xs font-medium cursor-pointer shrink-0"
-                  >
-                    Log Out
-                  </Button>
-                </div>
-
-                <div className="flex flex-wrap gap-2 text-[11px] text-text-secondary">
-                  <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
-                    Version 1.0
-                  </span>
-                  <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
-                    AES-256-GCM Zero-Knowledge
-                  </span>
-                  <span className="px-3 py-1 rounded-full bg-card border border-divider/30 font-medium">
-                    Telegram Storage
-                  </span>
-                </div>
-
-                {/* FAQ Accordion */}
-                <div className="pt-2 border-t border-divider/20">
-                  <button
-                    type="button"
-                    onClick={() => setIsHelpOpen(!isHelpOpen)}
-                    className="w-full flex items-center justify-between py-1.5 text-xs font-semibold text-accent hover:underline cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Icon name="info" size={15} />
-                      In-App Help & Frequently Asked Questions
+                    <span className="text-[15px] font-semibold text-text-primary tabular-nums shrink-0">
+                      {formatBytes(storageBreakdown.totalUsed)}
                     </span>
-                    <Icon
-                      name="chevron_down"
-                      size={18}
-                      className={`transition-transform duration-200 ${
-                        isHelpOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-                  {isHelpOpen && (
-                    <div className="mt-3 space-y-3 text-xs text-text-secondary bg-card/60 p-4 rounded-xl border border-divider/30 animate-in fade-in duration-150">
-                      <div>
-                        <h4 className="font-semibold text-text-primary">
-                          How does encryption work?
-                        </h4>
-                        <p className="mt-0.5 leading-relaxed">
-                          Files are split into chunks and encrypted on your
-                          device with AES-256-GCM before uploading. Telegram
-                          only sees encrypted ciphertext chunks.
-                        </p>
-                      </div>
-                      <div>
-                        <h4 className="font-semibold text-text-primary">
-                          What happens if I forget my passphrase?
-                        </h4>
-                        <p className="mt-0.5 leading-relaxed">
-                          TeleVault has zero knowledge of your passphrase and
-                          cannot recover it. We strongly recommend saving your
-                          passphrase in a secure password manager.
-                        </p>
-                      </div>
-                      <div>
-                        <h4 className="font-semibold text-text-primary">
-                          What is the Telegram 48-hour limit?
-                        </h4>
-                        <p className="mt-0.5 leading-relaxed">
-                          Telegram only allows bot deletion of messages sent
-                          within the last 48 hours. When you cancel uploads,
-                          clean them up within 2 days to reclaim channel space.
-                        </p>
-                      </div>
-                      <div>
-                        <h4 className="font-semibold text-text-primary">
-                          Lock Vault vs Log Out
-                        </h4>
-                        <p className="mt-0.5 leading-relaxed">
-                          Locking clears encryption keys from memory while
-                          keeping your device authenticated. Logging out
-                          destroys this device's session completely.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ========================================================= */}
-          {/* TAB 2: STORAGE & MEDIA                                    */}
-          {/* ========================================================= */}
-          {activeTab === "storage" && (
-            <div className="space-y-6 animate-in fade-in duration-150">
-              {/* Storage Overview */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-text-primary">
-                      Storage Usage
-                    </h3>
-                    <p className="text-xs text-text-secondary mt-0.5">
-                      Encrypted storage distributed across Telegram channel
-                      messages.
-                    </p>
                   </div>
-                  <span className="text-sm font-semibold text-text-primary font-mono">
-                    {formatBytes(storageBreakdown.totalUsed)}
-                  </span>
-                </div>
 
-                {/* Storage Proportion Bar */}
-                <div className="w-full h-3 bg-card rounded-full overflow-hidden border border-divider/30 flex">
-                  {storageBreakdown.totalUsed === 0 ? (
-                    <div className="h-full w-full bg-divider/40" />
-                  ) : (
-                    <>
-                      {storageBreakdown.photoPct > 0 && (
-                        <div
-                          style={{ width: `${storageBreakdown.photoPct}%` }}
-                          className="h-full bg-blue-500 transition-all duration-300"
-                          title={`Photos: ${formatBytes(storageBreakdown.photosBytes)}`}
-                        />
-                      )}
-                      {storageBreakdown.videoPct > 0 && (
-                        <div
-                          style={{ width: `${storageBreakdown.videoPct}%` }}
-                          className="h-full bg-purple-500 transition-all duration-300"
-                          title={`Videos: ${formatBytes(storageBreakdown.videosBytes)}`}
-                        />
-                      )}
-                      {storageBreakdown.otherPct > 0 && (
-                        <div
-                          style={{ width: `${storageBreakdown.otherPct}%` }}
-                          className="h-full bg-amber-500 transition-all duration-300"
-                          title={`Other: ${formatBytes(storageBreakdown.otherBytes)}`}
-                        />
-                      )}
-                      {storageBreakdown.trashPct > 0 && (
-                        <div
-                          style={{ width: `${storageBreakdown.trashPct}%` }}
-                          className="h-full bg-red-500 transition-all duration-300"
-                          title={`Trash: ${formatBytes(storageBreakdown.trashBytes)}`}
-                        />
-                      )}
-                    </>
-                  )}
-                </div>
+                  {/* Storage Proportion Bar */}
+                  <div className="w-full h-2.5 bg-page rounded-full overflow-hidden border border-divider flex">
+                    {storageBreakdown.totalUsed === 0 ? (
+                      <div className="h-full w-full bg-divider/40" />
+                    ) : (
+                      <>
+                        {storageBreakdown.photoPct > 0 && (
+                          <div
+                            style={{ width: `${storageBreakdown.photoPct}%` }}
+                            className="h-full bg-blue-500 transition-all duration-300"
+                            title={`Photos: ${formatBytes(storageBreakdown.photosBytes)}`}
+                          />
+                        )}
+                        {storageBreakdown.videoPct > 0 && (
+                          <div
+                            style={{ width: `${storageBreakdown.videoPct}%` }}
+                            className="h-full bg-purple-500 transition-all duration-300"
+                            title={`Videos: ${formatBytes(storageBreakdown.videosBytes)}`}
+                          />
+                        )}
+                        {storageBreakdown.otherPct > 0 && (
+                          <div
+                            style={{ width: `${storageBreakdown.otherPct}%` }}
+                            className="h-full bg-amber-500 transition-all duration-300"
+                            title={`Other: ${formatBytes(storageBreakdown.otherBytes)}`}
+                          />
+                        )}
+                        {storageBreakdown.trashPct > 0 && (
+                          <div
+                            style={{ width: `${storageBreakdown.trashPct}%` }}
+                            className="h-full bg-red-500 transition-all duration-300"
+                            title={`Trash: ${formatBytes(storageBreakdown.trashBytes)}`}
+                          />
+                        )}
+                      </>
+                    )}
+                  </div>
 
-                {/* Category Chips */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
-                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">
-                        Photos
-                      </div>
-                      <div className="font-semibold text-text-primary truncate font-mono">
+                  {/* Clean inline legend (no boxed mini-cards) */}
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12.5px] text-text-secondary pt-0.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
+                      Photos{" "}
+                      <strong className="font-medium text-text-primary tabular-nums">
                         {formatBytes(storageBreakdown.photosBytes)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
-                    <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">
-                        Videos
-                      </div>
-                      <div className="font-semibold text-text-primary truncate font-mono">
+                      </strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
+                      Videos{" "}
+                      <strong className="font-medium text-text-primary tabular-nums">
                         {formatBytes(storageBreakdown.videosBytes)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">
-                        Other
-                      </div>
-                      <div className="font-semibold text-text-primary truncate font-mono">
+                      </strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+                      Other{" "}
+                      <strong className="font-medium text-text-primary tabular-nums">
                         {formatBytes(storageBreakdown.otherBytes)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-card border border-divider/30">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-[11px] text-text-secondary">
-                        Trash
-                      </div>
-                      <div className="font-semibold text-text-primary truncate font-mono">
+                      </strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
+                      Trash{" "}
+                      <strong className="font-medium text-text-primary tabular-nums">
                         {formatBytes(storageBreakdown.trashBytes)}
-                      </div>
-                    </div>
+                      </strong>
+                    </span>
                   </div>
-                </div>
-              </div>
+                </section>
 
-              {/* Video Previews Catch-Up */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-text-primary">
+                {/* Video Previews Catch-Up */}
+                <section className="py-6 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-[15px] font-medium text-text-primary">
                         Video Previews
                       </h3>
-                      {eligibleVideos.length > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] font-medium border border-blue-500/20">
-                          {eligibleVideos.length} need preview
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
-                          <Icon name="check_circle" size={11} /> All ready
-                        </span>
-                      )}
+                      <p className="text-[13px] text-text-secondary leading-relaxed max-w-[48ch]">
+                        Generate lightweight previews in browser to play videos
+                        without downloading full originals.
+                      </p>
                     </div>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      Generate 360p previews in browser to play videos instantly
-                      without downloading originals.
-                    </p>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-[13px] font-medium text-text-primary">
+                        Background catch-up
+                      </span>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={bgPreviewsStatus.isEnabled}
+                          onChange={(e) =>
+                            handleToggleBackgroundPreviews(e.target.checked)
+                          }
+                          data-testid="bg-previews-switch"
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-divider peer-focus-visible:ring-2 peer-focus-visible:ring-accent rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent" />
+                      </label>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-xs font-medium text-text-primary max-w-[180px] text-right">
-                      Background catch-up
+                  {/* Calm single-line summary */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-page border border-divider text-[12.5px] text-text-secondary">
+                    <span>
+                      {eligibleVideos.length > 0
+                        ? `${eligibleVideos.length} video${eligibleVideos.length === 1 ? "" : "s"} awaiting preview · ~${formatBytes(previewBatchCost.totalDownloadBytes)} download · ~${previewBatchCost.estimatedMinutes || 1} min`
+                        : "All eligible videos already have previews ready."}
                     </span>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={bgPreviewsStatus.isEnabled}
-                        onChange={(e) =>
-                          handleToggleBackgroundPreviews(e.target.checked)
-                        }
-                        data-testid="bg-previews-switch"
-                        className="sr-only peer"
-                      />
-                      <div className="w-11 h-6 bg-divider/40 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent"></div>
-                    </label>
-                  </div>
-                </div>
-
-                {/* Estimate Box */}
-                <div className="p-4 rounded-xl bg-card border border-divider/30 space-y-3">
-                  <div className="font-semibold text-xs text-text-primary flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-accent">
-                      <Icon name="info" size={14} />
-                      <span>Preview catch-up cost & details</span>
-                    </div>
-                    <span className="font-normal text-[11px] text-text-secondary">
-                      Est. time: ~{previewBatchCost.estimatedMinutes || 1} min
+                    <span className="tabular-nums text-text-secondary">
+                      +{previewBatchCost.telegramMessages} msgs · +
+                      {previewBatchCost.d1Writes} D1 writes
                     </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">Videos</span>
-                      <span className="font-semibold text-text-primary font-mono">
-                        {previewBatchCost.videoCount}
-                      </span>
-                    </div>
-                    <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">
-                        Download
-                      </span>
-                      <span className="font-semibold text-text-primary font-mono">
-                        {formatBytes(previewBatchCost.totalDownloadBytes)}
-                      </span>
-                    </div>
-                    <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">
-                        Telegram msgs
-                      </span>
-                      <span className="font-semibold text-text-primary font-mono">
-                        +{previewBatchCost.telegramMessages}
-                      </span>
-                    </div>
-                    <div className="p-2 rounded-lg bg-surface border border-divider/20">
-                      <span className="text-text-secondary block">
-                        D1 writes
-                      </span>
-                      <span className="font-semibold text-text-primary font-mono">
-                        +{previewBatchCost.d1Writes}
-                      </span>
-                    </div>
                   </div>
 
                   {bgPreviewsStatus.isEnabled && (
-                    <div className="flex items-center justify-between pt-2 border-t border-divider/20 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-accent"></span>
-                        </span>
-                        <span className="text-text-secondary text-[11px]">
+                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-page border border-divider text-[13px]">
+                      <div className="flex items-center gap-2 text-text-primary">
+                        <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                        <span>
                           {bgPreviewsStatus.isPausedByUpload
                             ? "Paused (upload in progress)"
                             : bgPreviewsStatus.isPaused
@@ -1570,8 +1491,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 : "Waiting for idle..."}
                         </span>
                       </div>
-
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         <Button
                           size="sm"
                           variant="outline"
@@ -1585,7 +1505,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               backgroundPreviewManager.pause();
                             }
                           }}
-                          className="text-[11px] h-7 px-2.5"
+                          className="text-xs h-8 px-3"
                         >
                           {bgPreviewsStatus.isPaused ? "Resume" : "Pause"}
                         </Button>
@@ -1600,626 +1520,566 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               masterKey,
                             );
                           }}
-                          className="text-[11px] h-7 px-2.5 text-danger border-danger/30 hover:bg-danger/10"
+                          className="text-xs h-8 px-3 text-danger border-danger/30 hover:bg-danger/10"
                         >
                           Cancel
                         </Button>
                       </div>
                     </div>
                   )}
-                </div>
 
-                {/* Batch Preview Progress */}
-                {isBatchPreviewing && batchPreviewProgress && (
-                  <div className="space-y-2 p-3.5 rounded-xl bg-card border border-divider/30 text-xs">
-                    <div className="flex items-center justify-between text-[11px] font-medium text-text-primary">
-                      <span className="truncate max-w-[260px] sm:max-w-[340px]">
-                        [{batchPreviewProgress.current}/
-                        {batchPreviewProgress.total}]{" "}
-                        {batchPreviewProgress.currentName} —{" "}
-                        {batchPreviewProgress.stage}
-                      </span>
-                      <span className="font-mono">
-                        {batchPreviewProgress.percent}%
-                      </span>
+                  {isBatchPreviewing && batchPreviewProgress && (
+                    <div className="space-y-2 p-3.5 rounded-xl bg-page border border-divider text-[13px]">
+                      <div className="flex items-center justify-between font-medium text-text-primary">
+                        <span className="truncate max-w-[320px]">
+                          [{batchPreviewProgress.current}/
+                          {batchPreviewProgress.total}]{" "}
+                          {batchPreviewProgress.currentName} —{" "}
+                          {batchPreviewProgress.stage}
+                        </span>
+                        <span className="tabular-nums">
+                          {batchPreviewProgress.percent}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-divider/40 rounded-full h-1.5 overflow-hidden">
+                        <div
+                          className="bg-accent h-1.5 transition-all duration-200"
+                          style={{
+                            width: `${Math.min(100, Math.max(0, batchPreviewProgress.percent))}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={handlePauseBatchPreviews}
+                          className="text-xs h-8 px-3"
+                        >
+                          {isBatchPreviewPaused ? "Resume" : "Pause"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={handleCancelBatchPreviews}
+                          className="text-xs h-8 px-3 text-danger border-danger/30 hover:bg-danger/10"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
                     </div>
-                    <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="bg-accent h-1.5 transition-all duration-200"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, batchPreviewProgress.percent))}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handlePauseBatchPreviews}
-                        className="text-[11px] h-7 px-2.5"
-                      >
-                        {isBatchPreviewPaused ? "Resume" : "Pause"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handleCancelBatchPreviews}
-                        className="text-[11px] h-7 px-2.5 text-danger border-danger/30 hover:bg-danger/10"
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                  )}
 
-                {batchPreviewResult && (
-                  <div className="p-3.5 rounded-xl bg-card border border-divider/30 text-xs space-y-2 animate-in fade-in">
-                    <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                  {batchPreviewResult && (
+                    <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
                       <span>
                         Finished: {batchPreviewResult.processed} created,{" "}
                         {batchPreviewResult.failed} failed.
                       </span>
-                    </div>
-                  </div>
-                )}
-              </div>
+                    </p>
+                  )}
+                </section>
 
-              {/* File Verification & Read-back Integrity */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-text-primary">
+                {/* File Verification */}
+                <section className="py-6 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-[15px] font-medium text-text-primary">
                         File Verification
                       </h3>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
-                        <Icon name="verified" size={11} /> Read-back SHA-256
-                      </span>
+                      <p className="text-[13px] text-text-secondary leading-relaxed">
+                        {unverifiedItems.length === 0
+                          ? "All vault files are confirmed with read-back verification."
+                          : `${unverifiedItems.length} file${unverifiedItems.length === 1 ? "" : "s"} awaiting read-back SHA-256 confirmation.`}
+                      </p>
                     </div>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      Verifies files byte-by-byte from Telegram against SHA-256
-                      hashes.
-                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={rechecking || unverifiedItems.length === 0}
+                      onClick={handleRecheckUnverified}
+                      className="text-[13px] shrink-0 cursor-pointer h-9 px-3.5 font-medium"
+                    >
+                      {rechecking
+                        ? "Re-checking..."
+                        : unverifiedItems.length > 0
+                          ? `Re-check unverified (${unverifiedItems.length})`
+                          : "All verified"}
+                    </Button>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={rechecking || unverifiedItems.length === 0}
-                    onClick={handleRecheckUnverified}
-                    className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium"
-                  >
-                    {rechecking
-                      ? "Re-checking..."
-                      : unverifiedItems.length > 0
-                        ? `Re-check unverified (${unverifiedItems.length})`
-                        : "All verified"}
-                  </Button>
-                </div>
 
-                <div className="text-xs">
-                  {unverifiedItems.length === 0 && !recheckResult ? (
-                    <div className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
-                      <Icon name="check_circle" size={15} />
-                      <span>
-                        All vault files are confirmed with read-back
-                        verification.
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="text-text-secondary text-xs">
-                      {unverifiedItems.length > 0
-                        ? `${unverifiedItems.length} file${unverifiedItems.length === 1 ? "" : "s"} awaiting read-back confirmation.`
-                        : "No unverified files found."}
+                  {rechecking && recheckProgress && (
+                    <div className="space-y-1.5 p-3 rounded-xl bg-page border border-divider text-[13px]">
+                      <div className="flex justify-between font-medium text-text-primary">
+                        <span className="truncate max-w-[300px]">
+                          Re-checking {recheckProgress.current} of{" "}
+                          {recheckProgress.total}: {recheckProgress.currentName}
+                        </span>
+                        <span className="tabular-nums">
+                          {Math.round(
+                            (recheckProgress.current /
+                              Math.max(1, recheckProgress.total)) *
+                              100,
+                          )}
+                          %
+                        </span>
+                      </div>
+                      <div className="w-full bg-divider/40 rounded-full h-1.5 overflow-hidden">
+                        <div
+                          className="bg-accent h-1.5 transition-all duration-200"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (recheckProgress.current /
+                                  Math.max(1, recheckProgress.total)) *
+                                  100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
                     </div>
                   )}
-                </div>
 
-                {rechecking && recheckProgress && (
-                  <div className="space-y-1.5 p-3 rounded-xl bg-card border border-divider/30 text-xs">
-                    <div className="flex justify-between text-[11px] font-medium text-text-primary">
-                      <span className="truncate max-w-[280px]">
-                        Re-checking {recheckProgress.current} of{" "}
-                        {recheckProgress.total}: {recheckProgress.currentName}
-                      </span>
-                      <span className="font-mono">
-                        {Math.round(
-                          (recheckProgress.current /
-                            Math.max(1, recheckProgress.total)) *
-                            100,
-                        )}
-                        %
-                      </span>
-                    </div>
-                    <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="bg-accent h-1.5 transition-all duration-200"
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.round(
-                              (recheckProgress.current /
-                                Math.max(1, recheckProgress.total)) *
-                                100,
-                            ),
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {recheckResult && (
-                  <div className="p-3.5 rounded-xl bg-card border border-divider/30 text-xs space-y-2 animate-in fade-in">
-                    <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                  {recheckResult && (
+                    <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
                       <span>
                         Complete: {recheckResult.verified} verified,{" "}
                         {recheckResult.failed} failed.
                       </span>
-                    </div>
-                  </div>
-                )}
-              </div>
+                    </p>
+                  )}
+                </section>
 
-              {/* Duplicate Files */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-text-primary">
+                {/* Duplicate Files */}
+                <section className="py-6 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-[15px] font-medium text-text-primary">
                         Duplicate Files
                       </h3>
-                      {totalDuplicatesCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-medium border border-amber-500/20">
-                          {totalDuplicatesCount} duplicate
-                          {totalDuplicatesCount === 1 ? "" : "s"}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium border border-emerald-500/20">
-                          <Icon name="check_circle" size={11} /> All unique
-                        </span>
-                      )}
+                      <p className="text-[13px] text-text-secondary leading-relaxed">
+                        {totalDuplicatesCount > 0
+                          ? `${totalDuplicatesCount} redundant duplicate${totalDuplicatesCount === 1 ? "" : "s"} found by SHA-256 checksum.`
+                          : "No duplicate files detected in your vault."}
+                      </p>
                     </div>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      Matches SHA-256 checksums to safely move redundant copies
-                      to Trash.
-                    </p>
-                  </div>
-                  {totalDuplicatesCount > 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={trashingDuplicates}
-                      onClick={handleTrashDuplicates}
-                      className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
-                    >
-                      {trashingDuplicates
-                        ? "Moving to Trash..."
-                        : `Move ${totalDuplicatesCount} duplicates to Trash`}
-                    </Button>
-                  )}
-                </div>
-
-                {totalDuplicatesCount > 0 && (
-                  <div className="space-y-3 p-3.5 rounded-2xl bg-card border border-divider/30 text-xs max-h-72 overflow-y-auto">
-                    {duplicateGroups.map((g) => (
-                      <div
-                        key={g.sha256}
-                        className="p-3 rounded-xl bg-surface-secondary/50 border border-divider/25 space-y-2.5 transition-all hover:border-divider/50"
+                    {totalDuplicatesCount > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={trashingDuplicates}
+                        onClick={handleTrashDuplicates}
+                        className="text-[13px] shrink-0 cursor-pointer h-9 px-3.5 font-medium border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
                       >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
-                            <span className="font-semibold text-text-primary text-xs truncate">
-                              {g.original.name}
-                            </span>
-                            <span className="text-[11px] font-mono text-text-secondary bg-surface px-1.5 py-0.5 rounded border border-divider/20 shrink-0">
-                              {formatBytes(g.original.size)}
-                            </span>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={trashingGroupKey === g.sha256}
-                            onClick={() => handleTrashSingleDuplicateGroup(g)}
-                            className="text-[11px] h-7 px-2.5 font-medium border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0 cursor-pointer"
-                          >
-                            <Icon name="trash" size={13} className="mr-1" />
-                            {trashingGroupKey === g.sha256
-                              ? "Moving..."
-                              : "Keep Canonical, Trash Copy"}
-                          </Button>
-                        </div>
+                        {trashingDuplicates
+                          ? "Moving to Trash..."
+                          : `Move ${totalDuplicatesCount} duplicates to Trash`}
+                      </Button>
+                    )}
+                  </div>
 
-                        {/* Side-by-side / comparison rows */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                          {/* Canonical */}
-                          <div className="p-2 rounded-lg bg-surface border border-emerald-500/30 flex items-center justify-between">
-                            <div className="min-w-0 pr-2">
-                              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                                <Icon name="check" size={13} />
-                                <span>Canonical Original</span>
-                              </div>
-                              <div className="truncate text-text-primary mt-0.5 font-mono text-[10.5px]">
+                  {totalDuplicatesCount > 0 && (
+                    <div className="rounded-xl border border-divider bg-page divide-y divide-divider/60 max-h-64 overflow-y-auto">
+                      {duplicateGroups.map((g) => (
+                        <div key={g.sha256} className="p-3.5 space-y-2 text-[13px]">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-medium text-text-primary truncate">
                                 {g.original.name}
-                              </div>
+                              </span>
+                              <span className="text-xs text-text-secondary tabular-nums shrink-0">
+                                {formatBytes(g.original.size)}
+                              </span>
                             </div>
-                            <span className="text-[10px] text-text-secondary whitespace-nowrap">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={trashingGroupKey === g.sha256}
+                              onClick={() => handleTrashSingleDuplicateGroup(g)}
+                              className="text-xs h-7 px-2.5 font-medium border-danger/30 text-danger hover:bg-danger/10 shrink-0 cursor-pointer"
+                            >
+                              {trashingGroupKey === g.sha256
+                                ? "Moving..."
+                                : "Keep original, trash copy"}
+                            </Button>
+                          </div>
+                          <div className="text-xs text-text-secondary space-y-0.5 pl-2 border-l-2 border-divider">
+                            <div>
+                              Original:{" "}
+                              <span className="text-text-primary">
+                                {g.original.name}
+                              </span>{" "}
+                              (
                               {new Date(
                                 g.original.uploadedAt,
                               ).toLocaleDateString()}
-                            </span>
-                          </div>
-
-                          {/* Redundant Copy */}
-                          {g.duplicates.map((dup) => (
-                            <div
-                              key={dup.id}
-                              className="p-2 rounded-lg bg-surface border border-amber-500/30 flex items-center justify-between"
-                            >
-                              <div className="min-w-0 pr-2">
-                                <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
-                                  <Icon name="copy" size={13} />
-                                  <span>Duplicate Copy</span>
-                                </div>
-                                <div className="truncate text-text-primary mt-0.5 font-mono text-[10.5px]">
-                                  {dup.name}
-                                </div>
-                              </div>
-                              <span className="text-[10px] text-text-secondary whitespace-nowrap">
-                                {new Date(dup.uploadedAt).toLocaleDateString()}
-                              </span>
+                              )
                             </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Unfinished Uploads */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-text-primary">
-                      Unfinished Uploads
-                    </h3>
-                    <p className="text-xs text-text-secondary leading-relaxed">
-                      Interrupted pieces are automatically cleaned from Telegram
-                      within 48 hours.
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      orphanLoading ||
-                      cleaningOrphans ||
-                      (removableCount === 0 && over48HoursCount === 0)
-                    }
-                    onClick={() => setCleanConfirmOpen(true)}
-                    className="text-xs shrink-0 cursor-pointer h-9 px-3.5 font-medium"
-                  >
-                    {cleaningOrphans ? "Removing..." : "Remove now"}
-                  </Button>
-                </div>
-
-                <div className="text-xs text-text-secondary pt-0.5 space-y-2">
-                  {orphanLoading && !orphanScanned ? (
-                    <span className="text-text-secondary/60">
-                      Scanning unfinished uploads...
-                    </span>
-                  ) : removableCount === 0 && over48HoursCount === 0 ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
-                      <Icon name="check_circle" size={15} />
-                      No unfinished uploads found.
-                    </span>
-                  ) : (
-                    <div className="space-y-2">
-                      {removableCount > 0 && (
-                        <div className="text-text-primary font-medium">
-                          {formatBytes(removableBytes)} of unfinished uploads (
-                          {removableCount} piece
-                          {removableCount === 1 ? "" : "s"})
-                        </div>
-                      )}
-
-                      {cleaningOrphans && cleanupProgress && (
-                        <div className="space-y-1.5 p-3 rounded-xl bg-card border border-divider/30">
-                          <div className="flex justify-between text-[11px] font-medium text-text-primary">
-                            <span>Deleting pieces from Telegram...</span>
-                            <span className="font-mono">
-                              {cleanupProgress.deleted} /{" "}
-                              {cleanupProgress.total}
-                            </span>
-                          </div>
-                          <div className="w-full bg-divider/30 rounded-full h-1.5 overflow-hidden">
-                            <div
-                              className="bg-accent h-1.5 transition-all duration-200"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  Math.round(
-                                    (cleanupProgress.deleted /
-                                      Math.max(1, cleanupProgress.total)) *
-                                      100,
-                                  ),
-                                )}%`,
-                              }}
-                            />
+                            {g.duplicates.map((dup) => (
+                              <div key={dup.id}>
+                                Copy:{" "}
+                                <span className="text-text-primary">
+                                  {dup.name}
+                                </span>{" "}
+                                ({new Date(dup.uploadedAt).toLocaleDateString()})
+                              </div>
+                            ))}
                           </div>
                         </div>
-                      )}
-
-                      {over48HoursCount > 0 && (
-                        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-2">
-                          <div className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
-                            <Icon name="warning" size={15} />
-                            <span>
-                              {over48HoursCount} piece
-                              {over48HoursCount === 1 ? "" : "s"} (
-                              {formatBytes(over48HoursBytes)}) older than 48
-                              hours.
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-text-secondary leading-relaxed">
-                            Telegram prevents bots from deleting messages older
-                            than 48 hours. You can copy the message IDs below to
-                            delete manually, or prune records from the database.
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            {over48HoursMessageIds.length > 0 && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={async () => {
-                                  const ok = await copyToClipboard(
-                                    over48HoursMessageIds.join(", "),
-                                  );
-                                  if (ok) {
-                                    toast.success("Copied Telegram message IDs");
-                                  } else {
-                                    toast.error(
-                                      "Failed to copy Telegram message IDs",
-                                    );
-                                  }
-                                }}
-                                className="text-[11px] h-7 px-2.5 font-medium cursor-pointer"
-                              >
-                                Copy Message IDs
-                              </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              onClick={() => setConfirmPruneStaleOpen(true)}
-                              className="text-[11px] h-7 px-2.5 font-medium cursor-pointer"
-                            >
-                              Prune database records
-                            </Button>
-                          </div>
-                        </div>
-                      )}
+                      ))}
                     </div>
                   )}
-                </div>
+                </section>
 
-                {cleanResult && (
-                  <div className="p-3 rounded-xl bg-card border border-divider/30 text-xs space-y-1.5 animate-in fade-in">
-                    <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                {/* Unfinished Uploads */}
+                <section className="pt-6 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-[15px] font-medium text-text-primary">
+                        Unfinished Uploads
+                      </h3>
+                      <p className="text-[13px] text-text-secondary leading-relaxed">
+                        Interrupted pieces are automatically cleaned from
+                        Telegram within 48 hours.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        orphanLoading ||
+                        cleaningOrphans ||
+                        (removableCount === 0 && over48HoursCount === 0)
+                      }
+                      onClick={() => setCleanConfirmOpen(true)}
+                      className="text-[13px] shrink-0 cursor-pointer h-9 px-3.5 font-medium"
+                    >
+                      {cleaningOrphans ? "Removing..." : "Remove now"}
+                    </Button>
+                  </div>
+
+                  <div className="text-[13px] text-text-secondary space-y-2.5">
+                    {orphanLoading && !orphanScanned ? (
+                      <span>Scanning unfinished uploads...</span>
+                    ) : removableCount === 0 && over48HoursCount === 0 ? (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1.5">
+                        <Icon name="check_circle" size={15} />
+                        No unfinished uploads found.
+                      </span>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {removableCount > 0 && (
+                          <div className="text-text-primary font-medium">
+                            {formatBytes(removableBytes)} of unfinished uploads (
+                            {removableCount} piece
+                            {removableCount === 1 ? "" : "s"})
+                          </div>
+                        )}
+
+                        {cleaningOrphans && cleanupProgress && (
+                          <div className="space-y-1.5 p-3 rounded-xl bg-page border border-divider">
+                            <div className="flex justify-between text-xs font-medium text-text-primary">
+                              <span>Deleting pieces from Telegram...</span>
+                              <span className="tabular-nums">
+                                {cleanupProgress.deleted} /{" "}
+                                {cleanupProgress.total}
+                              </span>
+                            </div>
+                            <div className="w-full bg-divider/40 rounded-full h-1.5 overflow-hidden">
+                              <div
+                                className="bg-accent h-1.5 transition-all duration-200"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    Math.round(
+                                      (cleanupProgress.deleted /
+                                        Math.max(1, cleanupProgress.total)) *
+                                        100,
+                                    ),
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {over48HoursCount > 0 && (
+                          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[13px] space-y-2">
+                            <div className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
+                              <Icon name="warning" size={15} />
+                              <span>
+                                {over48HoursCount} piece
+                                {over48HoursCount === 1 ? "" : "s"} (
+                                {formatBytes(over48HoursBytes)}) older than 48
+                                hours.
+                              </span>
+                            </div>
+                            <p className="text-xs text-text-secondary leading-relaxed">
+                              Telegram prevents bots from deleting messages
+                              older than 48 hours. You can copy the message IDs
+                              below to delete manually, or prune records from
+                              the database.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              {over48HoursMessageIds.length > 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={async () => {
+                                    const ok = await copyToClipboard(
+                                      over48HoursMessageIds.join(", "),
+                                    );
+                                    if (ok) {
+                                      toast.success(
+                                        "Copied Telegram message IDs",
+                                      );
+                                    } else {
+                                      toast.error(
+                                        "Failed to copy Telegram message IDs",
+                                      );
+                                    }
+                                  }}
+                                  className="text-xs h-8 px-3 font-medium cursor-pointer"
+                                >
+                                  Copy Message IDs
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                onClick={() => setConfirmPruneStaleOpen(true)}
+                                className="text-xs h-8 px-3 font-medium cursor-pointer"
+                              >
+                                Prune database records
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {cleanResult && (
+                    <p className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                       <Icon name="check_circle" size={15} />
                       <span>
                         Removed {cleanResult.deletedCount} piece(s) (
                         {formatBytes(cleanResult.deletedBytes)}) from Telegram.
                       </span>
+                    </p>
+                  )}
+                </section>
+
+                {/* Confirm Dialogs */}
+                <Dialog
+                  isOpen={cleanConfirmOpen}
+                  onClose={() => setCleanConfirmOpen(false)}
+                  title="Delete unfinished uploads?"
+                  actions={
+                    <>
+                      <Button
+                        variant="text"
+                        disabled={cleaningOrphans}
+                        onClick={() => setCleanConfirmOpen(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="danger"
+                        disabled={cleaningOrphans}
+                        onClick={handleExecuteCleanup}
+                      >
+                        {cleaningOrphans ? "Deleting..." : "Delete now"}
+                      </Button>
+                    </>
+                  }
+                >
+                  <div className="space-y-2 text-sm">
+                    <p className="text-text-primary leading-relaxed">
+                      {removableCount} unfinished pieces (
+                      {formatBytes(removableBytes)}) will be deleted from your
+                      Telegram storage.
+                    </p>
+                  </div>
+                </Dialog>
+
+                <Dialog
+                  isOpen={confirmPruneStaleOpen}
+                  onClose={() => setConfirmPruneStaleOpen(false)}
+                  title="Prune stale records?"
+                  actions={
+                    <>
+                      <Button
+                        variant="text"
+                        disabled={pruningStale}
+                        onClick={() => setConfirmPruneStaleOpen(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="danger"
+                        disabled={pruningStale}
+                        onClick={handlePruneStaleRecords}
+                      >
+                        {pruningStale ? "Pruning..." : "Prune records"}
+                      </Button>
+                    </>
+                  }
+                >
+                  <div className="space-y-2 text-sm">
+                    <p className="text-text-primary leading-relaxed">
+                      Remove {over48HoursCount} stale record
+                      {over48HoursCount === 1 ? "" : "s"} from the database?
+                      Telegram bot cannot delete messages after 48 hours.
+                    </p>
+                  </div>
+                </Dialog>
+              </div>
+            )}
+
+            {/* ========================================================= */}
+            {/* TAB 3: PASSPHRASE & SECURITY                              */}
+            {/* ========================================================= */}
+            {activeTab === "passphrase" && (
+              <div className="divide-y divide-divider/60">
+                <section className="pb-6 space-y-4">
+                  <div>
+                    <h3 className="text-[15px] font-medium text-text-primary">
+                      Change Master Passphrase
+                    </h3>
+                    <p className="text-[13px] text-text-secondary mt-0.5 leading-relaxed">
+                      Update the passphrase used to unlock your encrypted vault
+                      header.
+                    </p>
+                  </div>
+
+                  {passphraseError && (
+                    <div className="p-3 rounded-xl bg-danger/10 border border-danger/25 text-danger text-[13px] flex items-center gap-2">
+                      <Icon name="error" size={16} className="shrink-0" />
+                      <span>{passphraseError}</span>
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                  {passphraseSuccess && (
+                    <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[13px] flex items-center gap-2">
+                      <Icon name="check_circle" size={16} className="shrink-0" />
+                      <span>Passphrase updated successfully!</span>
+                    </div>
+                  )}
 
-              {/* Confirm Dialogs */}
-              <Dialog
-                isOpen={cleanConfirmOpen}
-                onClose={() => setCleanConfirmOpen(false)}
-                title="Delete unfinished uploads?"
-                actions={
-                  <>
-                    <Button
-                      variant="text"
-                      disabled={cleaningOrphans}
-                      onClick={() => setCleanConfirmOpen(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="danger"
-                      disabled={cleaningOrphans}
-                      onClick={handleExecuteCleanup}
-                    >
-                      {cleaningOrphans ? "Deleting..." : "Delete now"}
-                    </Button>
-                  </>
-                }
-              >
-                <div className="space-y-2 text-sm">
-                  <p className="text-text-primary leading-relaxed">
-                    {removableCount} unfinished pieces (
-                    {formatBytes(removableBytes)}) will be deleted from your
-                    Telegram storage.
-                  </p>
-                </div>
-              </Dialog>
-
-              <Dialog
-                isOpen={confirmPruneStaleOpen}
-                onClose={() => setConfirmPruneStaleOpen(false)}
-                title="Prune stale records?"
-                actions={
-                  <>
-                    <Button
-                      variant="text"
-                      disabled={pruningStale}
-                      onClick={() => setConfirmPruneStaleOpen(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="danger"
-                      disabled={pruningStale}
-                      onClick={handlePruneStaleRecords}
-                    >
-                      {pruningStale ? "Pruning..." : "Prune records"}
-                    </Button>
-                  </>
-                }
-              >
-                <div className="space-y-2 text-sm">
-                  <p className="text-text-primary leading-relaxed">
-                    Remove {over48HoursCount} stale record
-                    {over48HoursCount === 1 ? "" : "s"} from the database?
-                    Telegram bot cannot delete messages after 48 hours.
-                  </p>
-                </div>
-              </Dialog>
-            </div>
-          )}
-
-          {/* ========================================================= */}
-          {/* TAB 3: PASSPHRASE & SECURITY                              */}
-          {/* ========================================================= */}
-          {activeTab === "passphrase" && (
-            <div className="space-y-6 animate-in fade-in duration-150">
-              <div>
-                <h3 className="text-sm font-semibold text-text-primary">
-                  Change Master Passphrase
-                </h3>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Update the passphrase used to unlock and decrypt your vault
-                  header.
-                </p>
-              </div>
-
-              {passphraseError && (
-                <div className="p-3 rounded-xl bg-danger/10 border border-danger/20 text-danger text-xs flex items-center gap-2">
-                  <Icon name="error" size={16} className="shrink-0" />
-                  <span>{passphraseError}</span>
-                </div>
-              )}
-              {passphraseSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2">
-                  <Icon name="check_circle" size={16} className="shrink-0" />
-                  <span>Passphrase updated successfully!</span>
-                </div>
-              )}
-
-              <form
-                onSubmit={handleChangePassphrase}
-                className="space-y-4 max-w-md"
-              >
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-text-secondary">
-                    Current Passphrase
-                  </label>
-                  <input
-                    type={showPassphrase ? "text" : "password"}
-                    value={currentPassphrase}
-                    onChange={(e) => setCurrentPassphrase(e.target.value)}
-                    placeholder="Enter current passphrase"
-                    className="w-full bg-surface border border-divider/60 rounded-xl px-3.5 py-2.5 text-xs text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-text-secondary">
-                    New Passphrase
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPassphrase ? "text" : "password"}
-                      value={newPassphrase}
-                      onChange={(e) => setNewPassphrase(e.target.value)}
-                      placeholder="Minimum 14 characters or 5 words"
-                      className="w-full bg-surface border border-divider/60 rounded-xl px-3.5 py-2.5 text-xs text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassphrase(!showPassphrase)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-text-secondary hover:text-text-primary focus:outline-none cursor-pointer"
-                      aria-label={
-                        showPassphrase ? "Hide passphrase" : "Show passphrase"
-                      }
-                    >
-                      <Icon
-                        name={showPassphrase ? "visibility_off" : "visibility"}
-                        size={16}
-                      />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-text-secondary">
-                    Confirm New Passphrase
-                  </label>
-                  <input
-                    type={showPassphrase ? "text" : "password"}
-                    value={confirmPassphrase}
-                    onChange={(e) => setConfirmPassphrase(e.target.value)}
-                    placeholder="Re-type new passphrase"
-                    className="w-full bg-surface border border-divider/60 rounded-xl px-3.5 py-2.5 text-xs text-text-primary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent"
-                  />
-                </div>
-
-                <div className="pt-2">
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={
-                      passphraseLoading || !currentPassphrase || !newPassphrase
-                    }
-                    icon={
-                      passphraseLoading ? (
-                        <Icon
-                          name="refresh"
-                          size={14}
-                          className="animate-spin"
-                        />
-                      ) : undefined
-                    }
-                    className="h-10 px-5 text-xs font-medium cursor-pointer"
+                  <form
+                    onSubmit={handleChangePassphrase}
+                    className="space-y-3.5 max-w-sm"
                   >
-                    {passphraseLoading ? "Updating..." : "Update Passphrase"}
-                  </Button>
-                </div>
-              </form>
+                    <div className="space-y-1.5">
+                      <label className="block text-[13px] font-medium text-text-primary">
+                        Current Passphrase
+                      </label>
+                      <input
+                        type={showPassphrase ? "text" : "password"}
+                        value={currentPassphrase}
+                        onChange={(e) => setCurrentPassphrase(e.target.value)}
+                        placeholder="Enter current passphrase"
+                        className="w-full h-10 bg-page border border-divider rounded-lg px-3.5 text-[13.5px] text-text-primary focus:bg-surface focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors"
+                      />
+                    </div>
 
-              <div className="border-t border-divider/30 pt-6 space-y-2">
-                <h4 className="text-xs font-semibold text-text-primary">
-                  Zero-Knowledge Security Architecture
-                </h4>
-                <p className="text-xs text-text-secondary leading-relaxed max-w-lg">
-                  TeleVault derives encryption keys using PBKDF2 with 600,000
-                  rounds of SHA-256 and HKDF-SHA256. Passphrases never leave
-                  your local device and cannot be reset if lost.
-                </p>
-              </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-[13px] font-medium text-text-primary">
+                        New Passphrase
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showPassphrase ? "text" : "password"}
+                          value={newPassphrase}
+                          onChange={(e) => setNewPassphrase(e.target.value)}
+                          placeholder="Minimum 14 characters or 5 words"
+                          className="w-full h-10 bg-page border border-divider rounded-lg px-3.5 pr-10 text-[13.5px] text-text-primary focus:bg-surface focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassphrase(!showPassphrase)}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-text-secondary hover:text-text-primary focus:outline-none cursor-pointer rounded-md"
+                          aria-label={
+                            showPassphrase
+                              ? "Hide passphrase"
+                              : "Show passphrase"
+                          }
+                        >
+                          <Icon
+                            name={
+                              showPassphrase ? "visibility_off" : "visibility"
+                            }
+                            size={16}
+                          />
+                        </button>
+                      </div>
+                    </div>
 
-              {/* Encrypted Vault Backup (.tvbackup) Export */}
-              <div className="border-t border-divider/30 pt-6 space-y-3">
-                <div>
-                  <h4 className="text-xs font-semibold text-text-primary">
-                    Encrypted Vault Backup (.tvbackup)
-                  </h4>
-                  <p className="text-xs text-text-secondary leading-relaxed max-w-lg mt-0.5">
-                    Export an offline AES-256-GCM encrypted snapshot containing
-                    your complete vault folder tree, file manifests, and
-                    Telegram chunk mappings.
-                  </p>
-                </div>
-                <div className="flex items-center gap-3 pt-1">
+                    <div className="space-y-1.5">
+                      <label className="block text-[13px] font-medium text-text-primary">
+                        Confirm New Passphrase
+                      </label>
+                      <input
+                        type={showPassphrase ? "text" : "password"}
+                        value={confirmPassphrase}
+                        onChange={(e) => setConfirmPassphrase(e.target.value)}
+                        placeholder="Re-type new passphrase"
+                        className="w-full h-10 bg-page border border-divider rounded-lg px-3.5 text-[13.5px] text-text-primary focus:bg-surface focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors"
+                      />
+                    </div>
+
+                    <div className="pt-1">
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        disabled={
+                          passphraseLoading ||
+                          !currentPassphrase ||
+                          !newPassphrase
+                        }
+                        icon={
+                          passphraseLoading ? (
+                            <Icon
+                              name="refresh"
+                              size={14}
+                              className="animate-spin"
+                            />
+                          ) : undefined
+                        }
+                        className="h-9 px-4 text-[13px] font-medium cursor-pointer"
+                      >
+                        {passphraseLoading
+                          ? "Updating..."
+                          : "Update Passphrase"}
+                      </Button>
+                    </div>
+                  </form>
+                </section>
+
+                {/* Encrypted Vault Backup (.tvbackup) Export */}
+                <section className="py-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <h4 className="text-[15px] font-medium text-text-primary">
+                      Encrypted Vault Backup (.tvbackup)
+                    </h4>
+                    <p className="text-[13px] text-text-secondary leading-relaxed max-w-[46ch]">
+                      Export an offline AES-256-GCM encrypted backup of your
+                      folder tree, manifests, and Telegram chunk mappings.
+                    </p>
+                    {recoveryFileManager.getLastDownloadTime() && (
+                      <p className="text-xs text-text-secondary pt-1">
+                        Last exported:{" "}
+                        {new Date(
+                          recoveryFileManager.getLastDownloadTime()!,
+                        ).toLocaleDateString()}
+                      </p>
+                    )}
+                  </div>
                   <Button
                     variant="outline"
                     size="sm"
@@ -2236,337 +2096,339 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <Icon name="download" size={14} />
                       )
                     }
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
+                    className="h-9 px-3.5 text-[13px] font-medium cursor-pointer shrink-0"
                   >
                     {downloadingTvBackup
                       ? "Generating Backup..."
                       : "Download .tvbackup file"}
                   </Button>
-                  {recoveryFileManager.getLastDownloadTime() && (
-                    <span className="text-[11px] text-text-secondary">
-                      Last exported:{" "}
-                      {new Date(
-                        recoveryFileManager.getLastDownloadTime()!,
-                      ).toLocaleDateString()}
-                    </span>
-                  )}
-                </div>
+                </section>
+
+                <section className="pt-6 space-y-1.5">
+                  <h4 className="text-[14px] font-medium text-text-primary">
+                    Zero-Knowledge Security Architecture
+                  </h4>
+                  <p className="text-[13px] text-text-secondary leading-relaxed max-w-[54ch]">
+                    TeleVault derives encryption keys using PBKDF2 with 600,000
+                    rounds of SHA-256 and HKDF-SHA256. Passphrases never leave
+                    your local device and cannot be reset if lost.
+                  </p>
+                </section>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* ========================================================= */}
-          {/* TAB 4: DIAGNOSTICS & DOCTOR                               */}
-          {/* ========================================================= */}
-          {activeTab === "doctor" && (
-            <div className="space-y-6 animate-in fade-in duration-150">
-              {/* Telegram Health */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-semibold text-text-primary">
-                      Telegram Bot & Storage Health
-                    </h3>
-                    <p className="text-xs text-text-secondary mt-0.5">
-                      Verify bot token, channel administrator rights, and file
-                      upload limits.
-                    </p>
+            {/* ========================================================= */}
+            {/* TAB 4: DIAGNOSTICS & DOCTOR                               */}
+            {/* ========================================================= */}
+            {activeTab === "doctor" && (
+              <div className="divide-y divide-divider/60">
+                {/* Telegram Health */}
+                <section className="pb-6 space-y-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-[15px] font-medium text-text-primary">
+                        Telegram Bot & Storage Health
+                      </h3>
+                      <p className="text-[13px] text-text-secondary mt-0.5">
+                        Bot token, channel admin permissions, and API limits.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={loadDoctor}
+                      disabled={loadingDoctor}
+                      icon={
+                        <Icon
+                          name="refresh"
+                          size={14}
+                          className={loadingDoctor ? "animate-spin" : ""}
+                        />
+                      }
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer shrink-0"
+                    >
+                      {loadingDoctor ? "Checking..." : "Re-check"}
+                    </Button>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={loadDoctor}
-                    disabled={loadingDoctor}
-                    icon={
-                      <Icon
-                        name="refresh"
-                        size={14}
-                        className={loadingDoctor ? "animate-spin" : ""}
-                      />
-                    }
-                    className="h-9 px-3.5 text-xs font-medium cursor-pointer shrink-0"
-                  >
-                    {loadingDoctor ? "Checking..." : "Re-check"}
-                  </Button>
-                </div>
 
-                {doctorReport && (
-                  <div className="space-y-2 pt-1">
-                    {doctorReport.checks.map((chk) => {
-                      const isPass = chk.status === "pass";
-                      const isWarn = chk.status === "warn";
-                      return (
-                        <div
-                          key={chk.name}
-                          className="p-3 rounded-xl bg-card border border-divider/30 flex items-center justify-between text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <Icon
-                              name={
+                  {doctorReport && (
+                    <div className="rounded-xl border border-divider bg-page divide-y divide-divider/60">
+                      {doctorReport.checks.map((chk) => {
+                        const isPass = chk.status === "pass";
+                        const isWarn = chk.status === "warn";
+                        return (
+                          <div
+                            key={chk.name}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-[13px]"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Icon
+                                name={
+                                  isPass
+                                    ? "check_circle"
+                                    : isWarn
+                                      ? "warning"
+                                      : "cancel"
+                                }
+                                size={16}
+                                className={
+                                  isPass
+                                    ? "text-emerald-500 shrink-0"
+                                    : isWarn
+                                      ? "text-amber-500 shrink-0"
+                                      : "text-danger shrink-0"
+                                }
+                              />
+                              <span className="font-medium text-text-primary capitalize truncate">
+                                {chk.name.replace(/_/g, " ")}
+                              </span>
+                            </div>
+                            <span
+                              className={`text-xs font-medium shrink-0 ${
                                 isPass
-                                  ? "check_circle"
+                                  ? "text-emerald-600 dark:text-emerald-400"
                                   : isWarn
-                                    ? "warning"
-                                    : "cancel"
-                              }
-                              size={16}
-                              className={
-                                isPass
-                                  ? "text-emerald-500 shrink-0"
-                                  : isWarn
-                                    ? "text-amber-500 shrink-0"
-                                    : "text-danger shrink-0"
-                              }
-                            />
-                            <span className="font-medium text-text-primary capitalize truncate">
-                              {chk.name.replace(/_/g, " ")}
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-danger"
+                              }`}
+                            >
+                              {chk.detail || chk.status}
                             </span>
                           </div>
-                          <span
-                            className={`text-[11px] font-semibold shrink-0 uppercase font-mono ${
-                              isPass
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : isWarn
-                                  ? "text-amber-600 dark:text-amber-400"
-                                  : "text-danger"
-                            }`}
-                          >
-                            {chk.detail || chk.status}
-                          </span>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {/* Database & Vault Stats */}
+                <section className="py-6 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h3 className="text-[15px] font-medium text-text-primary">
+                        Vault Database Stats
+                      </h3>
+                      <p className="text-[13px] text-text-secondary mt-0.5">
+                        D1 metadata counts, chunks, and tombstone records.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRebuildThumbnails}
+                      disabled={rebuildingThumbs}
+                      icon={
+                        rebuildingThumbs ? (
+                          <Icon
+                            name="refresh"
+                            size={14}
+                            className="animate-spin"
+                          />
+                        ) : undefined
+                      }
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer shrink-0"
+                    >
+                      {rebuildingThumbs
+                        ? "Rebuilding..."
+                        : "Rebuild missing thumbnails"}
+                    </Button>
                   </div>
-                )}
-              </div>
 
-              {/* Database & Vault Stats */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    Vault Database Stats
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    D1 metadata counts, chunks, and tombstone records.
-                  </p>
-                </div>
+                  {stats && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 rounded-xl border border-divider bg-page divide-y sm:divide-y-0 sm:divide-x divide-divider/60">
+                      <div className="px-4 py-3">
+                        <span className="text-xs text-text-secondary block">
+                          Total Chunks
+                        </span>
+                        <span className="text-[15px] font-semibold text-text-primary tabular-nums mt-0.5 block">
+                          {stats.totalChunks}
+                        </span>
+                      </div>
+                      <div className="px-4 py-3">
+                        <span className="text-xs text-text-secondary block">
+                          Total Files
+                        </span>
+                        <span className="text-[15px] font-semibold text-text-primary tabular-nums mt-0.5 block">
+                          {stats.itemCount}
+                        </span>
+                      </div>
+                      <div className="px-4 py-3">
+                        <span className="text-xs text-text-secondary block">
+                          Tombstones
+                        </span>
+                        <span className="text-[15px] font-semibold text-text-primary tabular-nums mt-0.5 block">
+                          {stats.tombstonesCount}
+                        </span>
+                      </div>
+                      <div className="px-4 py-3">
+                        <span className="text-xs text-text-secondary block">
+                          Total Vault Size
+                        </span>
+                        <span className="text-[15px] font-semibold text-text-primary tabular-nums mt-0.5 block">
+                          {formatBytes(stats.totalBytes)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
-                {stats && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-3 rounded-xl bg-card border border-divider/30">
-                      <span className="text-[11px] text-text-secondary block">
-                        Total Chunks
-                      </span>
-                      <span className="text-sm font-bold text-text-primary font-mono">
-                        {stats.totalChunks}
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-card border border-divider/30">
-                      <span className="text-[11px] text-text-secondary block">
-                        Total Files
-                      </span>
-                      <span className="text-sm font-bold text-text-primary font-mono">
-                        {stats.itemCount}
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-card border border-divider/30">
-                      <span className="text-[11px] text-text-secondary block">
-                        Tombstones
-                      </span>
-                      <span className="text-sm font-bold text-text-primary font-mono">
-                        {stats.tombstonesCount}
-                      </span>
-                    </div>
-                    <div className="p-3 rounded-xl bg-card border border-divider/30">
-                      <span className="text-[11px] text-text-secondary block">
-                        Total Vault Size
-                      </span>
-                      <span className="text-sm font-bold text-text-primary font-mono">
-                        {formatBytes(stats.totalBytes)}
-                      </span>
-                    </div>
+                  {rebuildProgress && (
+                    <p className="text-[13px] text-accent">{rebuildProgress}</p>
+                  )}
+                  {rebuildResult && (
+                    <p className="text-[13px] text-emerald-600 dark:text-emerald-400">
+                      {rebuildResult}
+                    </p>
+                  )}
+                </section>
+
+                {/* Snapshots & .tvbackup */}
+                <section className="py-6 space-y-3.5">
+                  <div>
+                    <h3 className="text-[15px] font-medium text-text-primary">
+                      Snapshots & Offline Recovery
+                    </h3>
+                    <p className="text-[13px] text-text-secondary mt-0.5">
+                      Save an encrypted cloud snapshot to Telegram or export a
+                      .tvbackup file.
+                    </p>
                   </div>
-                )}
 
-                <div className="pt-1 flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleRebuildThumbnails}
-                    disabled={rebuildingThumbs}
-                    icon={
-                      rebuildingThumbs ? (
-                        <Icon
-                          name="refresh"
-                          size={14}
-                          className="animate-spin"
-                        />
-                      ) : undefined
-                    }
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    {rebuildingThumbs
-                      ? "Rebuilding..."
-                      : "Rebuild missing thumbnails"}
-                  </Button>
-                </div>
-                {rebuildProgress && (
-                  <p className="text-xs text-accent">{rebuildProgress}</p>
-                )}
-                {rebuildResult && (
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400">
-                    {rebuildResult}
-                  </p>
-                )}
-              </div>
-
-              {/* Snapshots & .tvbackup */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    Snapshots & Offline Recovery
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Save an encrypted cloud snapshot to Telegram or export a
-                    .tvbackup file.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleCreateSnapshot}
-                    disabled={snapshotLoading}
-                    icon={
-                      snapshotLoading ? (
-                        <Icon
-                          name="refresh"
-                          size={14}
-                          className="animate-spin"
-                        />
-                      ) : undefined
-                    }
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    {snapshotLoading ? "Creating..." : "Create snapshot now"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDownloadTvBackup}
-                    disabled={downloadingTvBackup}
-                    icon={<Icon name="download" size={14} />}
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    {downloadingTvBackup
-                      ? "Generating..."
-                      : "Download .tvbackup file"}
-                  </Button>
-                </div>
-                {snapshotSuccess && (
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                    <Icon name="check_circle" size={14} />
-                    Snapshot manifest pinned to Telegram channel!
-                  </p>
-                )}
-              </div>
-
-              {/* Cryptographic Self-Tests */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    Cryptographic Self-Tests & Integrity
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Verify WebCrypto RFC 5869 HKDF-SHA256, NIST SP 800-38D
-                    AES-GCM, and CSPRNG.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleVerifyIntegrity}
-                    disabled={verifyingIntegrity}
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    {verifyingIntegrity
-                      ? "Verifying..."
-                      : "Verify library integrity"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleRunSelfTest}
-                    disabled={runningSelfTest}
-                    className="h-9 px-4 text-xs font-medium cursor-pointer"
-                  >
-                    {runningSelfTest ? "Testing..." : "Run crypto self-tests"}
-                  </Button>
-                </div>
-
-                {selfTestResult && (
-                  <div className="p-3 rounded-xl bg-card border border-divider/30 text-xs">
-                    {selfTestResult.passed ? (
-                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                        ✓ All {selfTestResult.testsRun} RFC 5869 & NIST crypto
-                        tests passed!
-                      </span>
-                    ) : (
-                      <span className="text-danger font-medium">
-                        ✕ Crypto test failure:{" "}
-                        {selfTestResult.details.join(", ")}
-                      </span>
-                    )}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleCreateSnapshot}
+                      disabled={snapshotLoading}
+                      icon={
+                        snapshotLoading ? (
+                          <Icon
+                            name="refresh"
+                            size={14}
+                            className="animate-spin"
+                          />
+                        ) : undefined
+                      }
+                      className="h-9 px-4 text-[13px] font-medium cursor-pointer"
+                    >
+                      {snapshotLoading ? "Creating..." : "Create snapshot now"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadTvBackup}
+                      disabled={downloadingTvBackup}
+                      icon={<Icon name="download" size={14} />}
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+                    >
+                      {downloadingTvBackup
+                        ? "Generating..."
+                        : "Download .tvbackup file"}
+                    </Button>
                   </div>
-                )}
-              </div>
+                  {snapshotSuccess && (
+                    <p className="text-[13px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <Icon name="check_circle" size={15} />
+                      Snapshot manifest pinned to Telegram channel!
+                    </p>
+                  )}
+                </section>
 
-              {/* Cloudflare Budget & Plan */}
-              <div className="border-t border-divider/30 pt-6 space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    Cloudflare Plan & Daily Budget
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Keep API requests within your Cloudflare quota limits.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      budgetGuard.setPlan("free");
-                      setPlanState("free");
-                    }}
-                    className={`h-9 px-4 rounded-full border text-xs font-medium transition-all cursor-pointer ${
-                      plan === "free"
-                        ? "border-accent bg-selected text-text-on-selected font-semibold shadow-card"
-                        : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
-                    }`}
-                  >
-                    Free tier (100k daily requests limit)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      budgetGuard.setPlan("paid");
-                      setPlanState("paid");
-                    }}
-                    className={`h-9 px-4 rounded-full border text-xs font-medium transition-all cursor-pointer ${
-                      plan === "paid"
-                        ? "border-accent bg-selected text-text-on-selected font-semibold shadow-card"
-                        : "border-divider/60 text-text-secondary hover:bg-hover hover:text-text-primary"
-                    }`}
-                  >
-                    Workers Paid (10M requests / month)
-                  </button>
-                </div>
+                {/* Cryptographic Self-Tests */}
+                <section className="py-6 space-y-3.5">
+                  <div>
+                    <h3 className="text-[15px] font-medium text-text-primary">
+                      Cryptographic Self-Tests & Integrity
+                    </h3>
+                    <p className="text-[13px] text-text-secondary mt-0.5">
+                      Verify WebCrypto RFC 5869 HKDF-SHA256, NIST SP 800-38D
+                      AES-GCM, and CSPRNG.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleVerifyIntegrity}
+                      disabled={verifyingIntegrity}
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+                    >
+                      {verifyingIntegrity
+                        ? "Verifying..."
+                        : "Verify library integrity"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRunSelfTest}
+                      disabled={runningSelfTest}
+                      className="h-9 px-3.5 text-[13px] font-medium cursor-pointer"
+                    >
+                      {runningSelfTest ? "Testing..." : "Run crypto self-tests"}
+                    </Button>
+                  </div>
+
+                  {selfTestResult && (
+                    <div className="p-3 rounded-xl bg-page border border-divider text-[13px]">
+                      {selfTestResult.passed ? (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                          ✓ All {selfTestResult.testsRun} RFC 5869 & NIST crypto
+                          tests passed!
+                        </span>
+                      ) : (
+                        <span className="text-danger font-medium">
+                          ✕ Crypto test failure:{" "}
+                          {selfTestResult.details.join(", ")}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* Cloudflare Budget & Plan */}
+                <section className="pt-6 space-y-3.5">
+                  <div>
+                    <h3 className="text-[15px] font-medium text-text-primary">
+                      Cloudflare Plan & Daily Budget
+                    </h3>
+                    <p className="text-[13px] text-text-secondary mt-0.5">
+                      Keep API requests within your Cloudflare quota limits.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        budgetGuard.setPlan("free");
+                        setPlanState("free");
+                      }}
+                      className={`h-9 px-3.5 rounded-lg border text-[13px] transition-colors cursor-pointer ${
+                        plan === "free"
+                          ? "border-accent bg-selected text-text-on-selected font-semibold"
+                          : "border-divider bg-surface text-text-secondary font-medium hover:bg-hover hover:text-text-primary"
+                      }`}
+                    >
+                      Free tier (100k daily requests limit)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        budgetGuard.setPlan("paid");
+                        setPlanState("paid");
+                      }}
+                      className={`h-9 px-3.5 rounded-lg border text-[13px] transition-colors cursor-pointer ${
+                        plan === "paid"
+                          ? "border-accent bg-selected text-text-on-selected font-semibold"
+                          : "border-divider bg-surface text-text-secondary font-medium hover:bg-hover hover:text-text-primary"
+                      }`}
+                    >
+                      Workers Paid (10M requests / month)
+                    </button>
+                  </div>
+                </section>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

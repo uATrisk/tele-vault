@@ -53,8 +53,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[540px] h-[320px] bg-accent/15 blur-[100px] rounded-full" />
       <div className="pointer-events-none absolute -bottom-32 -left-20 w-[420px] h-[300px] bg-accent/10 blur-[110px] rounded-full" />
 
-      {/* Main Glass Card */}
-      <div className="relative z-10 max-w-[420px] w-full bg-surface/90 backdrop-blur-2xl border border-divider/50 rounded-3xl p-8 sm:p-9 shadow-[0_24px_64px_-12px_rgba(11,87,208,0.09),0_4px_16px_rgba(0,0,0,0.04)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.06)] animate-in zoom-in-95 duration-200">
+      {/* Main Card */}
+      <div className="relative z-10 max-w-[420px] w-full bg-surface border border-divider/60 rounded-3xl p-8 sm:p-9 shadow-[0_24px_64px_-12px_rgba(11,87,208,0.09),0_4px_16px_rgba(0,0,0,0.04)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.45),0_0_0_1px_rgba(255,255,255,0.06)] animate-in zoom-in-95 duration-200">
         {/* Subtle Card Accent Highlight */}
         <div className="absolute top-0 left-8 right-8 h-[1px] bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
 
@@ -105,7 +105,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 placeholder="Enter your access password"
                 required
                 autoFocus
-                className="w-full h-11 bg-card/40 hover:bg-card/60 focus:bg-surface border border-divider/70 rounded-xl pl-4 pr-12 text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 text-sm transition-all"
+                className="w-full h-11 bg-card hover:bg-page focus:bg-surface border border-divider/70 rounded-xl pl-4 pr-12 text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 text-sm transition-all"
               />
               <button
                 type="button"

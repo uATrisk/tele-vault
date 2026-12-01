@@ -252,7 +252,7 @@ export const Menu: React.FC<MenuProps> = ({
       style={style}
       role="menu"
       tabIndex={-1}
-      className={`z-50 min-w-[220px] p-2 bg-surface/98 dark:bg-[#1E1F20]/98 backdrop-blur-md text-text-primary rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.14),0_2px_10px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.55),0_2px_10px_rgba(0,0,0,0.3)] border border-divider/40 select-none outline-none animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none motion-reduce:transition-none ${className}`}
+      className={`z-50 min-w-[220px] p-1.5 bg-surface dark:bg-[#1E1F20] text-text-primary rounded-2xl shadow-[0_8px_28px_rgba(0,0,0,0.16),0_1px_4px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.6),0_2px_8px_rgba(0,0,0,0.35)] border border-divider/60 select-none outline-none animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none motion-reduce:transition-none ${className}`}
     >
       {headerContent}
       {items.map((item, idx) => (

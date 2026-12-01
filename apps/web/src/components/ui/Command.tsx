@@ -128,7 +128,7 @@ export const CommandShortcut = ({
   return (
     <span
       className={cn(
-        "ml-auto text-xs tracking-widest text-text-secondary bg-surface-variant/40 px-1.5 py-0.5 rounded font-mono border border-divider/30",
+        "ml-auto text-xs tracking-widest text-text-secondary bg-card px-1.5 py-0.5 rounded font-mono border border-divider/40",
         className,
       )}
       {...props}
