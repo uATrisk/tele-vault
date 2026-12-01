@@ -165,12 +165,43 @@ export function isLivePhotoItem(
   return false;
 }
 
+class CappedObjectUrlMap extends Map<string, string> {
+  constructor(private readonly maxEntries: number) {
+    super();
+  }
+
+  override set(key: string, value: string): this {
+    const existing = super.get(key);
+    if (existing !== undefined) {
+      if (existing !== value && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        try {
+          URL.revokeObjectURL(existing);
+        } catch {}
+      }
+      super.delete(key);
+    }
+    super.set(key, value);
+    while (this.size > this.maxEntries) {
+      const oldestKey = this.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldestUrl = super.get(oldestKey);
+      super.delete(oldestKey);
+      if (oldestUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        try {
+          URL.revokeObjectURL(oldestUrl);
+        } catch {}
+      }
+    }
+    return this;
+  }
+}
+
 class VideoThumbnailRepairManager {
   private activeCount = 0;
   private maxConcurrent = 1; // Strictly bound to 1 worker to never choke UI thread or network
   private queue: ItemManifest[] = [];
   private queuedIds = new Set<string>();
-  private repairedUrls = new Map<string, string>();
+  private repairedUrls = new CappedObjectUrlMap(500);
   private failedIds = new Set<string>();
   private listeners = new Map<string, Set<(url: string) => void>>();
   private masterKey: CryptoKey | null = null;

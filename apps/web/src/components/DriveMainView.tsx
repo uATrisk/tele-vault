@@ -82,21 +82,200 @@ export const isMediaUpload = (item: { name: string; file?: File }): boolean => {
   );
 };
 
+const EMPTY_SELECTED_IDS: string[] = [];
+const MAX_UPLOADING_THUMB_CACHE = 24;
+const MAX_UPLOADING_IMAGE_DECODE_BYTES = 25 * 1024 * 1024;
+const uploadingThumbCache = new Map<string, string>();
+const uploadingThumbPending = new Map<string, Promise<string | null>>();
+
+function getUploadingThumbCacheKey(file: File): string {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+function setBoundedUploadingThumb(key: string, url: string) {
+  if (uploadingThumbCache.has(key)) {
+    uploadingThumbCache.delete(key);
+  }
+  uploadingThumbCache.set(key, url);
+  while (uploadingThumbCache.size > MAX_UPLOADING_THUMB_CACHE) {
+    const oldestKey = uploadingThumbCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldestUrl = uploadingThumbCache.get(oldestKey);
+    uploadingThumbCache.delete(oldestKey);
+    if (oldestUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      try {
+        URL.revokeObjectURL(oldestUrl);
+      } catch {}
+    }
+  }
+}
+
+async function getOrCreateUploadingThumbUrl(file: File): Promise<string | null> {
+  const key = getUploadingThumbCacheKey(file);
+  const cached = uploadingThumbCache.get(key);
+  if (cached) return cached;
+
+  // Skip heavy multi-megapixel bitmap decoding on very large images during upload
+  if (file.size > MAX_UPLOADING_IMAGE_DECODE_BYTES) {
+    return null;
+  }
+
+  const inflight = uploadingThumbPending.get(key);
+  if (inflight) return inflight;
+
+  const job = (async (): Promise<string | null> => {
+    try {
+      if (
+        typeof createImageBitmap === "function" &&
+        typeof document !== "undefined"
+      ) {
+        const bitmap = await createImageBitmap(file, {
+          resizeWidth: 320,
+          resizeQuality: "low",
+        });
+        try {
+          const maxDim = 320;
+          const scale =
+            bitmap.width > maxDim ? maxDim / bitmap.width : 1;
+          const width = Math.max(1, Math.round(bitmap.width * scale));
+          const height = Math.max(1, Math.round(bitmap.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0, width, height);
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, "image/webp", 0.72),
+            );
+            if (blob) {
+              const url = URL.createObjectURL(blob);
+              setBoundedUploadingThumb(key, url);
+              return url;
+            }
+          }
+        } finally {
+          if (typeof bitmap.close === "function") {
+            bitmap.close();
+          }
+        }
+      }
+
+      // Only fall back to direct ObjectURL for small images (<= 2 MB)
+      if (
+        file.size <= 2 * 1024 * 1024 &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function"
+      ) {
+        const url = URL.createObjectURL(file);
+        setBoundedUploadingThumb(key, url);
+        return url;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      uploadingThumbPending.delete(key);
+    }
+  })();
+
+  uploadingThumbPending.set(key, job);
+  return job;
+}
+
+function useLiveUploadItem(initialItem: UploadQueueItem): UploadQueueItem {
+  const [liveItem, setLiveItem] = useState<UploadQueueItem>(initialItem);
+
+  useEffect(() => {
+    setLiveItem(initialItem);
+  }, [initialItem]);
+
+  useEffect(() => {
+    let lastUpdate = 0;
+    let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const syncFromQueue = () => {
+      const match = uploadManager.getQueue().find((q) => q.id === initialItem.id);
+      if (match) {
+        setLiveItem(match);
+      }
+    };
+
+    const unsubscribe = uploadManager.subscribe((q) => {
+      const match = q.find((entry) => entry.id === initialItem.id);
+      if (!match) return;
+      const now = Date.now();
+      const isTerminal =
+        match.status === "verified" ||
+        match.status === "failed" ||
+        match.status === "error" ||
+        match.status === "cancelled" ||
+        match.status === "skipped";
+      if (isTerminal || match.status !== initialItem.status || now - lastUpdate >= 250) {
+        lastUpdate = now;
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          pendingTimer = null;
+        }
+        setLiveItem(match);
+      } else if (!pendingTimer) {
+        pendingTimer = setTimeout(() => {
+          lastUpdate = Date.now();
+          pendingTimer = null;
+          syncFromQueue();
+        }, 250);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+      }
+    };
+  }, [initialItem.id, initialItem.status]);
+
+  return liveItem;
+}
+
 export const DriveUploadingCard: React.FC<{
   item: UploadQueueItem;
   onCancel?: () => void;
-}> = ({ item, onCancel }) => {
+}> = React.memo(({ item: initialItem, onCancel }) => {
+  const item = useLiveUploadItem(initialItem);
   const itemName = item.file?.name || item.name;
   const itemType = item.file?.type || "";
   const meta = getFileTypeMeta(itemType, "file", itemName);
-  const [localUrl, setLocalUrl] = useState<string | null>(null);
+  const [localUrl, setLocalUrl] = useState<string | null>(() => {
+    if (item.file && item.file.type.startsWith("image/")) {
+      return uploadingThumbCache.get(getUploadingThumbCacheKey(item.file)) || null;
+    }
+    return null;
+  });
 
   useEffect(() => {
-    if (item.file && item.file.type.startsWith("image/")) {
-      const url = URL.createObjectURL(item.file);
-      setLocalUrl(url);
-      return () => URL.revokeObjectURL(url);
+    const file = item.file;
+    if (!file || !file.type.startsWith("image/")) {
+      setLocalUrl(null);
+      return;
     }
+
+    const cached = uploadingThumbCache.get(getUploadingThumbCacheKey(file));
+    if (cached) {
+      setLocalUrl(cached);
+      return;
+    }
+
+    let cancelled = false;
+    void getOrCreateUploadingThumbUrl(file).then((url) => {
+      if (!cancelled) {
+        setLocalUrl(url);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [item.file]);
 
   return (
@@ -198,7 +377,7 @@ export const DriveUploadingCard: React.FC<{
       </div>
     </div>
   );
-};
+});
 
 // Detect duplicate files in current view (by hash or identical size + normalized base name)
 export function detectDuplicatesInView(files: ItemManifest[]): ItemManifest[] {
@@ -271,7 +450,7 @@ export function detectDuplicatesInView(files: ItemManifest[]): ItemManifest[] {
   return Array.from(duplicatesToTrashMap.values());
 }
 
-export const DriveMainView: React.FC<DriveMainViewProps> = ({
+export const DriveMainView: React.FC<DriveMainViewProps> = React.memo(({
   currentRoute,
   currentFolder,
   breadcrumbs,
@@ -437,24 +616,34 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
     window.dispatchEvent(new Event("tv:sort-changed"));
   };
 
-  // Sort items according to sortField and sortOrder
-  const sortComparator = (a: ItemManifest, b: ItemManifest) => {
-    let cmp = 0;
-    if (sortField === "name") {
-      cmp = a.name.localeCompare(b.name, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      });
-    } else if (sortField === "modified") {
-      cmp = new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime();
-    } else if (sortField === "size") {
-      cmp = a.size - b.size;
-    }
-    return sortOrder === "asc" ? cmp : -cmp;
-  };
+  const compareItems = React.useCallback(
+    (a: ItemManifest, b: ItemManifest) => {
+      let cmp = 0;
+      if (sortField === "name") {
+        cmp = a.name.localeCompare(b.name, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+      } else if (sortField === "modified") {
+        cmp =
+          new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime();
+      } else if (sortField === "size") {
+        cmp = a.size - b.size;
+      }
+      return sortOrder === "asc" ? cmp : -cmp;
+    },
+    [sortField, sortOrder],
+  );
 
-  const sortedFolders = [...folders].sort(sortComparator);
-  const sortedFiles = [...files].sort(sortComparator);
+  const sortedFolders = useMemo(
+    () => [...folders].sort(compareItems),
+    [folders, compareItems],
+  );
+
+  const sortedFiles = useMemo(
+    () => [...files].sort(compareItems),
+    [files, compareItems],
+  );
 
   // Prefetch companion thumbnails for visible video cards in batch
   useEffect(() => {
@@ -594,6 +783,10 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
   }, [uploadQueue, currentRoute, currentFolder?.id]);
   const hasContent = totalItemsCount > 0 || activeFolderUploads.length > 0;
   const selectedCount = selectedIds.size;
+  const selectedItemIdsArray = useMemo(
+    () => (selectedIds.size > 0 ? Array.from(selectedIds) : EMPTY_SELECTED_IDS),
+    [selectedIds],
+  );
   const selectedItems = useMemo(
     () => allItems.filter((i) => selectedIds.has(i.id)),
     [allItems, selectedIds],
@@ -1423,7 +1616,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                           thumbKey={thumbKey}
                           masterKey={masterKey}
                           isSelected={selectedIds.has(file.id)}
-                          selectedItemIds={Array.from(selectedIds)}
+                          selectedItemIds={selectedItemIdsArray}
                           onSelect={(e) => onToggleSelect(file.id, e)}
                           onOpen={() => onOpenFile(file)}
                           onDownload={() => onDownloadItem(file)}
@@ -1471,7 +1664,7 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
                           thumbKey={thumbKey}
                           masterKey={masterKey}
                           isSelected={selectedIds.has(file.id)}
-                          selectedItemIds={Array.from(selectedIds)}
+                          selectedItemIds={selectedItemIdsArray}
                           onSelect={(e) => onToggleSelect(file.id, e)}
                           onOpen={() => onOpenFile(file)}
                           onDownload={() => onDownloadItem(file)}
@@ -1648,4 +1841,4 @@ export const DriveMainView: React.FC<DriveMainViewProps> = ({
       />
     </div>
   );
-};
+});

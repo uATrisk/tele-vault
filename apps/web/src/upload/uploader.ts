@@ -16,6 +16,7 @@ import {
   bytesToHex,
   hexToBytes,
   createIncrementalSha256,
+  updateIncrementalHashYielding,
   sha256Sync,
 } from "@televault/crypto";
 import { api, UploadNetworkError } from "../api";
@@ -1509,7 +1510,7 @@ export class UploadManager {
           const sliceBuf = await file
             .slice(offset, Math.min(offset + HASH_SLICE, file.size))
             .arrayBuffer();
-          preHasher.update(new Uint8Array(sliceBuf));
+          await updateIncrementalHashYielding(preHasher, new Uint8Array(sliceBuf));
         }
         upfrontSha256 = preHasher.digestHex();
       } catch (e) {
@@ -1668,7 +1669,7 @@ export class UploadManager {
       const start = i * chunkSize;
       const end = Math.min(start + chunkSize, file.size);
 
-      let plaintextChunk: Uint8Array;
+      let plaintextChunk: Uint8Array | null = null;
       let encryptedChunk: Uint8Array;
 
       // Check if this chunk was already confirmed
@@ -1681,24 +1682,28 @@ export class UploadManager {
             `Failed to read source file chunk: ${err.message || "Permission/I/O error"}`,
           );
         });
-        plaintextChunk = new Uint8Array(sliceBuf);
-        incrementalHasher.update(plaintextChunk);
+        await updateIncrementalHashYielding(
+          incrementalHasher,
+          new Uint8Array(sliceBuf),
+        );
         continue;
       }
 
       if (nextChunkPromise) {
-        const prepared: PreparedChunk | null = await nextChunkPromise;
+        let prepared: PreparedChunk | null = await nextChunkPromise;
+        nextChunkPromise = null;
         if (prepared && prepared.idx === i) {
           plaintextChunk = prepared.plaintextChunk;
           encryptedChunk = prepared.encryptedChunk;
         } else {
+          prepared = null;
           item.subStatus = "encrypting";
           this.throttledNotify();
           const preparedFresh = await prepareChunkData(i);
           plaintextChunk = preparedFresh.plaintextChunk;
           encryptedChunk = preparedFresh.encryptedChunk;
         }
-        nextChunkPromise = null;
+        prepared = null;
       } else {
         item.subStatus = "encrypting";
         this.throttledNotify();
@@ -1707,11 +1712,16 @@ export class UploadManager {
         encryptedChunk = preparedFresh.encryptedChunk;
       }
 
-      // Feed Incremental SHA-256 Hasher in the single read pass!
-      incrementalHasher.update(plaintextChunk);
+      // Feed Incremental SHA-256 Hasher in bounded 2 MiB slices so UI interactions stay smooth,
+      // then immediately release the plaintext buffer before uploading ciphertext to Telegram.
+      await updateIncrementalHashYielding(incrementalHasher, plaintextChunk);
+      plaintextChunk = null;
 
-      // Pre-read and pre-encrypt chunk i + 1 concurrently while chunk i uploads to Telegram!
+      // Only pre-read/pre-encrypt chunk i + 1 for moderate files without concurrent verification,
+      // preventing 48-64 MiB buffer overlap on large videos or batched uploads.
       if (
+        file.size <= 64 * 1024 * 1024 &&
+        this.activeVerifications.size === 0 &&
         i + 1 < totalChunks &&
         !confirmedChunks.some((c) => c.idx === i + 1)
       ) {
@@ -2285,12 +2295,36 @@ export class UploadManager {
         verifyAttempts++;
         try {
           const readbackHasher = createIncrementalSha256();
-          const CONCURRENCY = Math.min(3, orderedChunks.length);
+          // Bound background read-back concurrency to 1 while an upload or another verification runs
+          // so multiple 16 MiB chunks do not stack in browser memory or compete with upload traffic.
+          const CONCURRENCY =
+            this.activeUploadIds.size > 0 || this.activeVerifications.size > 1
+              ? 1
+              : Math.min(2, orderedChunks.length);
           const decryptedMap = new Array<Uint8Array | undefined>(
             orderedChunks.length,
           );
           let nextDownloadIdx = 0;
           let nextHashIdx = 0;
+          let isDrainingHashes = false;
+
+          const drainHashes = async () => {
+            if (isDrainingHashes) return;
+            isDrainingHashes = true;
+            try {
+              while (
+                nextHashIdx < orderedChunks.length &&
+                decryptedMap[nextHashIdx] !== undefined
+              ) {
+                const hashIdx = nextHashIdx++;
+                const plainBytes = decryptedMap[hashIdx]!;
+                decryptedMap[hashIdx] = undefined;
+                await updateIncrementalHashYielding(readbackHasher, plainBytes);
+              }
+            } finally {
+              isDrainingHashes = false;
+            }
+          };
 
           const workers = Array.from({ length: CONCURRENCY }, async () => {
             while (true) {
@@ -2316,18 +2350,12 @@ export class UploadManager {
               }
 
               decryptedMap[i] = decryptedChunk;
-              while (
-                nextHashIdx < orderedChunks.length &&
-                decryptedMap[nextHashIdx]
-              ) {
-                readbackHasher.update(decryptedMap[nextHashIdx]!);
-                decryptedMap[nextHashIdx] = undefined;
-                nextHashIdx++;
-              }
+              await drainHashes();
             }
           });
 
           await Promise.all(workers);
+          await drainHashes();
 
           const readbackSha256 = readbackHasher.digestHex();
           if (readbackSha256 !== finalSha256) {

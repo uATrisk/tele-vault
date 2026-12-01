@@ -47,7 +47,7 @@ interface DriveFileCardProps {
   onDeleteForever?: () => void;
 }
 
-export const DriveFileCard: React.FC<DriveFileCardProps> = ({
+const DriveFileCardComponent: React.FC<DriveFileCardProps> = ({
   item,
   allItems,
   thumbKey,
@@ -601,3 +601,5 @@ export const DriveFileCard: React.FC<DriveFileCardProps> = ({
     </div>
   );
 };
+
+export const DriveFileCard = React.memo(DriveFileCardComponent);

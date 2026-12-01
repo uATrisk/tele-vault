@@ -4,8 +4,12 @@ import {
   decryptChunk,
   hexToBytes,
   createIncrementalSha256,
+  updateIncrementalHashYielding,
 } from "@televault/crypto";
 import { api } from "../api";
+import { createVideoStreamSession } from "./videoStream";
+
+export const SW_STREAM_DOWNLOAD_THRESHOLD_BYTES = 100 * 1024 * 1024;
 
 export interface StreamDownloadOptions {
   item: ItemManifest;
@@ -206,6 +210,22 @@ export async function downloadItemFile({
 
   const fileHandle = pickerResult.handle;
 
+  function verifyDigestOrThrow(
+    hasher: ReturnType<typeof createIncrementalSha256>,
+  ) {
+    const digest = hasher.digestHex();
+    if (item.sha256 && digest !== item.sha256) {
+      throw new Error(
+        `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
+      );
+    }
+  }
+
+  let effectiveChunk0Promise = chunk0Promise.then((res) => {
+    if (chunk0Error) throw chunk0Error;
+    return res;
+  });
+
   if (fileHandle) {
     const writable = await fileHandle.createWritable();
     const hasher = createIncrementalSha256();
@@ -213,24 +233,16 @@ export async function downloadItemFile({
       await consumeOrderedChunks(
         totalChunks,
         fetchAndDecryptChunk,
-        chunk0Promise.then((res) => {
-          if (chunk0Error) throw chunk0Error;
-          return res;
-        }),
+        effectiveChunk0Promise,
         async (idx, plainBytes) => {
-          hasher.update(plainBytes);
+          await updateIncrementalHashYielding(hasher, plainBytes, signal);
           await writable.write(plainBytes);
           onProgress?.(idx + 1, totalChunks);
         },
         signal,
       );
 
-      const digest = hasher.digestHex();
-      if (item.sha256 && digest !== item.sha256) {
-        throw new Error(
-          `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
-        );
-      }
+      verifyDigestOrThrow(hasher);
       await writable.close();
       if (totalChunks === 0) onProgress?.(0, 0);
       return { streamed: true };
@@ -245,7 +257,64 @@ export async function downloadItemFile({
     }
   }
 
-  // --- Fallback: Parallel-pipelined buffering into Blob when showSaveFilePicker unavailable ---
+  // --- SW Disk-Streaming Fallback for large files when showSaveFilePicker is unavailable ---
+  if (
+    totalChunks > 1 &&
+    item.size > SW_STREAM_DOWNLOAD_THRESHOLD_BYTES &&
+    !isUntrustedMimeOrExt(item.name, item.mime) &&
+    typeof window !== "undefined" &&
+    typeof document !== "undefined" &&
+    "serviceWorker" in navigator
+  ) {
+    let preloadedChunk0: Uint8Array | null = null;
+    try {
+      preloadedChunk0 = await effectiveChunk0Promise;
+      if (preloadedChunk0) {
+        effectiveChunk0Promise = Promise.resolve(preloadedChunk0);
+      }
+      const swSession = await createVideoStreamSession(
+        item,
+        masterKey,
+        false,
+        onProgress,
+        {
+          downloadFilename: item.name,
+          verifySha256: item.sha256,
+          signal,
+          preloadedChunk0Plain: preloadedChunk0 ?? undefined,
+        },
+      );
+      if (swSession) {
+        try {
+          const a = document.createElement("a");
+          a.href = swSession.streamUrl;
+          a.download = item.name;
+          a.rel = "noopener";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+
+          if (swSession.completionPromise) {
+            await swSession.completionPromise;
+          }
+          return { streamed: true };
+        } catch (swErr: any) {
+          swSession.cleanup();
+          if (swErr?.name === "AbortError" || signal?.aborted) {
+            return { streamed: true, cancelled: true };
+          }
+          throw swErr;
+        }
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError" || signal?.aborted) {
+        return { streamed: true, cancelled: true };
+      }
+      throw err;
+    }
+  }
+
+  // --- Fallback: Parallel-pipelined buffering into Blob when showSaveFilePicker & SW unavailable ---
   let rawBlob: Blob;
   if (totalChunks === 0) {
     rawBlob = new Blob([], { type: item.mime });
@@ -257,24 +326,16 @@ export async function downloadItemFile({
       await consumeOrderedChunks(
         totalChunks,
         fetchAndDecryptChunk,
-        chunk0Promise.then((res) => {
-          if (chunk0Error) throw chunk0Error;
-          return res;
-        }),
-        (idx, plainBytes) => {
-          hasher.update(plainBytes);
+        effectiveChunk0Promise,
+        async (idx, plainBytes) => {
+          await updateIncrementalHashYielding(hasher, plainBytes, signal);
           decryptedChunks.push(plainBytes);
           onProgress?.(idx + 1, totalChunks);
         },
         signal,
       );
 
-      const digest = hasher.digestHex();
-      if (item.sha256 && digest !== item.sha256) {
-        throw new Error(
-          `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
-        );
-      }
+      verifyDigestOrThrow(hasher);
       rawBlob = new Blob(decryptedChunks as unknown as BlobPart[], {
         type: item.mime,
       });

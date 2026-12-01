@@ -1,10 +1,10 @@
 import React, { useRef, useEffect, useState } from "react";
-import { UploadQueueItem } from "../upload/uploader";
+import { uploadManager, UploadQueueItem } from "../upload/uploader";
 import { Icon } from "./ui/Icon";
 import { formatBytes } from "../utils/folderTree";
 
 interface UploadProgressBannerProps {
-  queue: UploadQueueItem[];
+  queue?: UploadQueueItem[];
   onOpenUploadCenter: () => void;
 }
 
@@ -23,10 +23,61 @@ function formatSpeed(bytesPerSec?: number): string {
   return `${formatBytes(bytesPerSec)}/s`;
 }
 
-export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
-  queue,
+const UploadProgressBannerComponent: React.FC<UploadProgressBannerProps> = ({
+  queue: propQueue,
   onOpenUploadCenter,
 }) => {
+  const [liveQueue, setLiveQueue] = useState<UploadQueueItem[]>(() =>
+    propQueue ?? uploadManager.getQueue(),
+  );
+
+  useEffect(() => {
+    if (propQueue !== undefined) {
+      setLiveQueue(propQueue);
+      return;
+    }
+
+    let lastUpdate = 0;
+    let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+    setLiveQueue(uploadManager.getQueue());
+    const unsubscribe = uploadManager.subscribe((q) => {
+      const now = Date.now();
+      const isIdleOrTerminal =
+        q.length === 0 ||
+        q.every(
+          (item) =>
+            item.status === "verified" ||
+            item.status === "failed" ||
+            item.status === "error" ||
+            item.status === "cancelled" ||
+            item.status === "skipped",
+        );
+      if (isIdleOrTerminal || now - lastUpdate >= 200) {
+        lastUpdate = now;
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          pendingTimer = null;
+        }
+        setLiveQueue(q);
+      } else if (!pendingTimer) {
+        pendingTimer = setTimeout(() => {
+          lastUpdate = Date.now();
+          pendingTimer = null;
+          setLiveQueue(uploadManager.getQueue());
+        }, 200);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+      }
+    };
+  }, [propQueue]);
+
+  const queue = propQueue ?? liveQueue;
   const failedItems = queue.filter(
     (q) => q.status === "failed" || q.status === "error",
   );
@@ -41,6 +92,42 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
 
   const failedCount = failedItems.length;
   const inProgressCount = inProgressItems.length;
+
+  const totalBytes = inProgressItems.reduce((acc, q) => acc + (q.size || 0), 0);
+  const uploadedBytes = inProgressItems.reduce(
+    (acc, q) => acc + (q.bytesUploaded || 0),
+    0,
+  );
+  const overallPct =
+    totalBytes > 0
+      ? Math.min(99, Math.round((uploadedBytes / totalBytes) * 100))
+      : 0;
+
+  const lastProgressRef = useRef<{ bytes: number; timestamp: number }>({
+    bytes: 0,
+    timestamp: Date.now(),
+  });
+  const [smoothedSpeed, setSmoothedSpeed] = useState<number>(0);
+
+  useEffect(() => {
+    if (inProgressCount === 0) {
+      lastProgressRef.current = { bytes: 0, timestamp: Date.now() };
+      setSmoothedSpeed(0);
+      return;
+    }
+    const now = Date.now();
+    const dt = (now - lastProgressRef.current.timestamp) / 1000;
+    if (dt >= 0.5) {
+      const dBytes = uploadedBytes - lastProgressRef.current.bytes;
+      if (dBytes > 0) {
+        const instantSpeed = dBytes / dt;
+        setSmoothedSpeed((prev) =>
+          prev === 0 ? instantSpeed : prev * 0.7 + instantSpeed * 0.3,
+        );
+      }
+      lastProgressRef.current = { bytes: uploadedBytes, timestamp: now };
+    }
+  }, [uploadedBytes, inProgressCount]);
 
   // Hidden when nothing is uploading and nothing has failed
   if (failedCount === 0 && inProgressCount === 0) {
@@ -75,36 +162,6 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
   }
 
   // Case 2: Uploading -> quiet, thin total-upload progress line
-  const totalBytes = inProgressItems.reduce((acc, q) => acc + (q.size || 0), 0);
-  const uploadedBytes = inProgressItems.reduce(
-    (acc, q) => acc + (q.bytesUploaded || 0),
-    0,
-  );
-  const overallPct =
-    totalBytes > 0
-      ? Math.min(99, Math.round((uploadedBytes / totalBytes) * 100))
-      : 0;
-
-  const lastProgressRef = useRef<{ bytes: number; timestamp: number }>({
-    bytes: 0,
-    timestamp: Date.now(),
-  });
-  const [smoothedSpeed, setSmoothedSpeed] = useState<number>(0);
-
-  useEffect(() => {
-    const now = Date.now();
-    const dt = (now - lastProgressRef.current.timestamp) / 1000;
-    if (dt >= 0.5) {
-      const dBytes = uploadedBytes - lastProgressRef.current.bytes;
-      if (dBytes > 0) {
-        const instantSpeed = dBytes / dt;
-        setSmoothedSpeed((prev) =>
-          prev === 0 ? instantSpeed : prev * 0.7 + instantSpeed * 0.3,
-        );
-      }
-      lastProgressRef.current = { bytes: uploadedBytes, timestamp: now };
-    }
-  }, [uploadedBytes]);
 
   const currentSpeed = inProgressItems.reduce(
     (acc, q) => acc + (q.speed || 0),
@@ -159,3 +216,5 @@ export const UploadProgressBanner: React.FC<UploadProgressBannerProps> = ({
     </div>
   );
 };
+
+export const UploadProgressBanner = React.memo(UploadProgressBannerComponent);

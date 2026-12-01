@@ -175,6 +175,41 @@ export function formatRecoveryKey(base32Str: string): string {
   return groups.join("-");
 }
 
+export const HASH_YIELD_SLICE_BYTES = 2 * 1024 * 1024;
+
+export interface IncrementalSha256Like {
+  update(chunk: Uint8Array): IncrementalSha256Like;
+}
+
+/**
+ * Feeds bytes into an incremental SHA-256 hasher in bounded slices, yielding to
+ * the event loop between slices so multi-megabyte chunks do not freeze UI work.
+ */
+export async function updateIncrementalHashYielding(
+  hasher: IncrementalSha256Like,
+  data: Uint8Array,
+  signal?: AbortSignal,
+  sliceBytes: number = HASH_YIELD_SLICE_BYTES,
+): Promise<void> {
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  if (data.byteLength <= sliceBytes || sliceBytes <= 0) {
+    hasher.update(data);
+    return;
+  }
+  for (let offset = 0; offset < data.byteLength; offset += sliceBytes) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    const end = Math.min(offset + sliceBytes, data.byteLength);
+    hasher.update(data.subarray(offset, end));
+    if (end < data.byteLength) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
+}
+
 /**
  * Parses and verifies a formatted recovery key string. Returns 32 raw bytes.
  */

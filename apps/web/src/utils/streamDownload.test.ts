@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { downloadItemFile, isUntrustedMimeOrExt } from "./streamDownload";
+import {
+  downloadItemFile,
+  isUntrustedMimeOrExt,
+  SW_STREAM_DOWNLOAD_THRESHOLD_BYTES,
+} from "./streamDownload";
+import * as videoStreamMod from "./videoStream";
 import { ItemManifest } from "@televault/crypto";
 import { api } from "../api";
 
@@ -303,5 +308,128 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
       [4, 4],
     ]);
     spyDecrypt.mockRestore();
+  });
+
+  it("uses Service Worker disk streaming without Blob RAM buffering for >100MB downloads when picker is unavailable", async () => {
+    const cryptoMod = await import("@televault/crypto");
+    const spySubkey = vi
+      .spyOn(cryptoMod, "deriveSubkey")
+      .mockResolvedValue({} as CryptoKey);
+    const spyDecrypt = vi
+      .spyOn(cryptoMod, "decryptChunk")
+      .mockImplementation(async (_k, _id, idx) => new Uint8Array([idx + 1]));
+
+    (api.downloadChunk as any).mockReset();
+    (api.downloadChunk as any).mockResolvedValue(new Uint8Array([9]));
+
+    const origWindow = (globalThis as any).window;
+    const origDocument = (globalThis as any).document;
+    const origNavigator = (globalThis as any).navigator;
+    const origShowPicker = (origWindow as any)?.showSaveFilePicker;
+    if (origWindow) {
+      delete (origWindow as any).showSaveFilePicker;
+    }
+
+    const clickedAnchors: Array<{ href: string; download: string }> = [];
+    const fakeAnchor = {
+      href: "",
+      download: "",
+      rel: "",
+      click: vi.fn(function (this: any) {
+        clickedAnchors.push({ href: this.href, download: this.download });
+      }),
+    };
+    const body = {
+      appendChild: vi.fn(),
+      removeChild: vi.fn(),
+    };
+
+    (globalThis as any).window = origWindow || {};
+    (globalThis as any).document = {
+      body,
+      createElement: vi.fn(() => fakeAnchor),
+    };
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: { serviceWorker: {} },
+    });
+
+    const cleanupSpy = vi.fn();
+    const spySwStream = vi
+      .spyOn(videoStreamMod, "createVideoStreamSession")
+      .mockImplementation(async (_item, _mk, _preview, onProgress) => {
+        onProgress?.(1, 2);
+        onProgress?.(2, 2);
+        return {
+          streamUrl: "/stream/test-large-video",
+          completionPromise: Promise.resolve(),
+          cleanup: cleanupSpy,
+        };
+      });
+
+    try {
+      const largeVideo: ItemManifest = {
+        v: 2,
+        id: "00112233445566778899aabbccddeeff",
+        name: "huge-4k-movie.mp4",
+        size: SW_STREAM_DOWNLOAD_THRESHOLD_BYTES + 1024,
+        mime: "video/mp4",
+        chunkSize: 16 * 1024 * 1024,
+        uploadedAt: new Date(1000).toISOString(),
+        takenAt: null,
+        width: 3840,
+        height: 2160,
+        durationMs: 120000,
+        trashed: false,
+        albumIds: [],
+        sha256: "abc123",
+        chunks: [
+          { fileId: "c_0", messageId: 1, size: 16 * 1024 * 1024 },
+          { fileId: "c_1", messageId: 2, size: 16 * 1024 * 1024 },
+        ],
+      };
+
+      const progress: Array<[number, number]> = [];
+      const res = await downloadItemFile({
+        item: largeVideo,
+        masterKey: mockMasterKey,
+        onProgress: (p, t) => progress.push([p, t]),
+      });
+
+      expect(res).toEqual({ streamed: true });
+      expect(spySwStream).toHaveBeenCalledWith(
+        largeVideo,
+        mockMasterKey,
+        false,
+        expect.any(Function),
+        expect.objectContaining({
+          downloadFilename: "huge-4k-movie.mp4",
+          verifySha256: "abc123",
+          preloadedChunk0Plain: new Uint8Array([1]),
+        }),
+      );
+      expect(clickedAnchors).toEqual([
+        { href: "/stream/test-large-video", download: "huge-4k-movie.mp4" },
+      ]);
+      // Chunk 1 should not have been fetched into JS Blob RAM when SW handled it
+      expect(api.downloadChunk).toHaveBeenCalledTimes(1);
+      expect(progress).toEqual([
+        [1, 2],
+        [2, 2],
+      ]);
+    } finally {
+      spySwStream.mockRestore();
+      spySubkey.mockRestore();
+      spyDecrypt.mockRestore();
+      if (origWindow && origShowPicker !== undefined) {
+        (origWindow as any).showSaveFilePicker = origShowPicker;
+      }
+      (globalThis as any).window = origWindow;
+      (globalThis as any).document = origDocument;
+      Object.defineProperty(globalThis, "navigator", {
+        configurable: true,
+        value: origNavigator,
+      });
+    }
   });
 });

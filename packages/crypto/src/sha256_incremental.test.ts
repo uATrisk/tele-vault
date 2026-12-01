@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import * as nodeCrypto from "node:crypto";
-import { createIncrementalSha256, sha256Sync, bytesToHex } from "./utils";
+import {
+  createIncrementalSha256,
+  updateIncrementalHashYielding,
+  sha256Sync,
+  bytesToHex,
+} from "./utils";
 
 describe("Incremental SHA-256 (Section 5.3 & 11.A)", () => {
   it("matches NIST standard test vectors", () => {
@@ -84,5 +89,32 @@ describe("Incremental SHA-256 (Section 5.3 & 11.A)", () => {
 
     // Peak heap growth must remain bounded well below 32 MiB despite 2 GB stream
     expect(heapGrowthMiB).toBeLessThan(32);
+  });
+
+  it("hashes data identically via updateIncrementalHashYielding while yielding between slices", async () => {
+    const payload = new Uint8Array(nodeCrypto.randomBytes(250 * 1024));
+    const expected = sha256Sync(payload);
+    const incremental = createIncrementalSha256();
+
+    let macroTaskRan = false;
+    setTimeout(() => {
+      macroTaskRan = true;
+    }, 0);
+
+    await updateIncrementalHashYielding(incremental, payload, undefined, 64 * 1024);
+
+    expect(incremental.digestHex()).toBe(expected);
+    expect(macroTaskRan).toBe(true);
+  });
+
+  it("aborts updateIncrementalHashYielding cleanly when AbortSignal fires", async () => {
+    const payload = new Uint8Array(256 * 1024);
+    const incremental = createIncrementalSha256();
+    const ac = new AbortController();
+    ac.abort();
+
+    await expect(
+      updateIncrementalHashYielding(incremental, payload, ac.signal, 64 * 1024),
+    ).rejects.toMatchObject({ name: "AbortError" });
   });
 });

@@ -4,13 +4,26 @@ import {
   decryptChunk,
   hexToBytes,
   ChunkInfo,
+  createIncrementalSha256,
+  IncrementalSha256,
+  updateIncrementalHashYielding,
 } from "@televault/crypto";
 import { api } from "../api";
 
 export interface VideoStreamSession {
   streamUrl: string;
   cleanup: () => void;
+  completionPromise?: Promise<void>;
 }
+
+export interface VideoStreamOptions {
+  downloadFilename?: string;
+  verifySha256?: string;
+  signal?: AbortSignal;
+  preloadedChunk0Plain?: Uint8Array;
+}
+
+const MAX_STREAM_CIPHER_CACHE = 4;
 
 interface ActiveStreamState {
   id: string;
@@ -19,12 +32,58 @@ interface ActiveStreamState {
   chunks: ChunkInfo[];
   totalChunks: number;
   aborted: boolean;
+  isDownloadMode: boolean;
+  abortController: AbortController;
   downloadMap: Map<number, Promise<Uint8Array>>;
+  worker?: ServiceWorker;
+  onProgress?: (loaded: number, total: number) => void;
+  hasher?: IncrementalSha256;
+  verifySha256?: string;
+  nextHashIdx: number;
+  hashSequentialBroken: boolean;
+  cleanupTimer?: ReturnType<typeof setTimeout>;
+  resolveCompletion?: () => void;
+  rejectCompletion?: (err: unknown) => void;
 }
 
 const activeStreams = new Map<string, ActiveStreamState>();
 
-// Handle on-demand chunk requests from the Service Worker (e.g. when seeking)
+function teardownStreamSession(stream: ActiveStreamState) {
+  if (stream.cleanupTimer) {
+    clearTimeout(stream.cleanupTimer);
+    stream.cleanupTimer = undefined;
+  }
+  stream.aborted = true;
+  try {
+    stream.abortController.abort();
+  } catch {}
+  stream.downloadMap.clear();
+  activeStreams.delete(stream.id);
+  try {
+    stream.worker?.postMessage({
+      type: "UNREGISTER_STREAM",
+      id: stream.id,
+    });
+  } catch {}
+}
+
+function setBoundedDownloadMap(
+  stream: ActiveStreamState,
+  idx: number,
+  promise: Promise<Uint8Array>,
+) {
+  if (stream.downloadMap.has(idx)) {
+    stream.downloadMap.delete(idx);
+  }
+  stream.downloadMap.set(idx, promise);
+  while (stream.downloadMap.size > MAX_STREAM_CIPHER_CACHE) {
+    const oldestKey = stream.downloadMap.keys().next().value;
+    if (oldestKey === undefined) break;
+    stream.downloadMap.delete(oldestKey);
+  }
+}
+
+// Handle on-demand chunk requests from the Service Worker (e.g. when seeking or streaming file downloads)
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", async (event) => {
     if (!event.data || event.data.type !== "NEED_CHUNK") return;
@@ -36,17 +95,93 @@ if (typeof window !== "undefined" && "serviceWorker" in navigator) {
     }
 
     try {
+      // In sequential file-download mode, keep at most 1 upcoming chunk prefetching ahead
+      if (stream.isDownloadMode && chunkIndex + 1 < stream.totalChunks) {
+        const nextIdx = chunkIndex + 1;
+        if (!stream.downloadMap.has(nextIdx)) {
+          const nextPromise = api.downloadChunk(
+            stream.chunks[nextIdx].fileId,
+            stream.abortController.signal,
+          );
+          nextPromise.catch(() => {});
+          setBoundedDownloadMap(stream, nextIdx, nextPromise);
+        }
+      }
+
       const chunkData = await fetchAndDecryptSingleChunk(stream, chunkIndex);
       if (chunkData) {
-        event.ports[0]?.postMessage({ ok: true, chunkData: chunkData.buffer }, [
-          chunkData.buffer,
+        if (stream.isDownloadMode) {
+          stream.onProgress?.(
+            Math.min(chunkIndex + 1, stream.totalChunks),
+            stream.totalChunks,
+          );
+
+          if (stream.hasher && !stream.hashSequentialBroken) {
+            if (chunkIndex === stream.nextHashIdx) {
+              await updateIncrementalHashYielding(
+                stream.hasher,
+                chunkData,
+                stream.abortController.signal,
+              );
+              stream.nextHashIdx++;
+            } else {
+              stream.hashSequentialBroken = true;
+            }
+          }
+
+          if (
+            chunkIndex === stream.totalChunks - 1 &&
+            stream.hasher &&
+            stream.verifySha256 &&
+            !stream.hashSequentialBroken
+          ) {
+            const digest = stream.hasher.digestHex();
+            if (digest !== stream.verifySha256) {
+              const mismatchErr = new Error(
+                `SHA-256 verification failed on download: expected ${stream.verifySha256}, got ${digest}`,
+              );
+              event.ports[0]?.postMessage({
+                ok: false,
+                error: mismatchErr.message,
+              });
+              stream.rejectCompletion?.(mismatchErr);
+              teardownStreamSession(stream);
+              return;
+            }
+          }
+        }
+
+        const transferBuf =
+          chunkData.byteOffset === 0 &&
+          chunkData.byteLength === chunkData.buffer.byteLength
+            ? chunkData.buffer
+            : chunkData.buffer.slice(
+                chunkData.byteOffset,
+                chunkData.byteOffset + chunkData.byteLength,
+              );
+        event.ports[0]?.postMessage({ ok: true, chunkData: transferBuf }, [
+          transferBuf,
         ]);
+
+        if (stream.isDownloadMode && chunkIndex === stream.totalChunks - 1) {
+          stream.resolveCompletion?.();
+          stream.cleanupTimer = setTimeout(() => {
+            teardownStreamSession(stream);
+          }, 15000);
+        }
       } else {
         event.ports[0]?.postMessage({ ok: false });
+        if (stream.isDownloadMode) {
+          stream.rejectCompletion?.(new Error(`Missing chunk ${chunkIndex}`));
+        }
       }
     } catch (err) {
       console.warn(`Failed to satisfy NEED_CHUNK ${chunkIndex}:`, err);
       event.ports[0]?.postMessage({ ok: false, error: String(err) });
+      if (stream.isDownloadMode) {
+        stream.rejectCompletion?.(err);
+        teardownStreamSession(stream);
+      }
     }
   });
 }
@@ -61,11 +196,26 @@ async function fetchAndDecryptSingleChunk(
 
   let downloadPromise = stream.downloadMap.get(idx);
   if (!downloadPromise) {
-    downloadPromise = api.downloadChunk(stream.chunks[idx].fileId);
-    stream.downloadMap.set(idx, downloadPromise);
+    downloadPromise = api.downloadChunk(
+      stream.chunks[idx].fileId,
+      stream.abortController.signal,
+    );
+    setBoundedDownloadMap(stream, idx, downloadPromise);
   }
 
-  const cipher = await downloadPromise;
+  let cipher: Uint8Array;
+  try {
+    cipher = await downloadPromise;
+  } catch (err) {
+    stream.downloadMap.delete(idx);
+    throw err;
+  }
+
+  // Release ciphertext immediately after retrieval in download mode (or evict on error)
+  if (stream.isDownloadMode) {
+    stream.downloadMap.delete(idx);
+  }
+
   if (stream.aborted) return null;
 
   return decryptChunk(
@@ -119,7 +269,12 @@ export async function createVideoStreamSession(
   masterKey: CryptoKey,
   usePreview = false,
   onProgress?: (loaded: number, total: number) => void,
+  options?: VideoStreamOptions,
 ): Promise<VideoStreamSession | null> {
+  if (options?.signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+
   const swReady = await ensureServiceWorkerRegistered();
   const readyReg = await navigator.serviceWorker?.ready;
   const targetWorker =
@@ -147,6 +302,17 @@ export async function createVideoStreamSession(
     const fileIdBytes = hexToBytes(item.id);
 
     const sessionId = `${item.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const isDownloadMode = Boolean(options?.downloadFilename);
+    const abortController = new AbortController();
+
+    let resolveCompletion: (() => void) | undefined;
+    let rejectCompletion: ((err: unknown) => void) | undefined;
+    const completionPromise = isDownloadMode
+      ? new Promise<void>((resolve, reject) => {
+          resolveCompletion = resolve;
+          rejectCompletion = reject;
+        })
+      : undefined;
 
     const streamState: ActiveStreamState = {
       id: sessionId,
@@ -155,22 +321,65 @@ export async function createVideoStreamSession(
       chunks,
       totalChunks,
       aborted: false,
+      isDownloadMode,
+      abortController,
       downloadMap: new Map(),
+      worker: targetWorker,
+      onProgress,
+      hasher: isDownloadMode && options?.verifySha256 ? createIncrementalSha256() : undefined,
+      verifySha256: options?.verifySha256,
+      nextHashIdx: 0,
+      hashSequentialBroken: false,
+      resolveCompletion,
+      rejectCompletion,
     };
     activeStreams.set(sessionId, streamState);
 
-    // 1. Download and decrypt Part 1 (Chunk 0) immediately!
-    const chunk0Cipher = await api.downloadChunk(chunks[0].fileId);
-    if (streamState.aborted) return null;
+    const onExternalAbort = () => {
+      teardownStreamSession(streamState);
+      streamState.rejectCompletion?.(new DOMException("Aborted", "AbortError"));
+    };
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        onExternalAbort();
+        throw new DOMException("Aborted", "AbortError");
+      }
+      options.signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
 
-    const chunk0Plain = await decryptChunk(
-      fileKey,
-      fileIdBytes,
-      0,
-      totalChunks,
-      chunk0Cipher,
-    );
-    if (streamState.aborted) return null;
+    // 1. Download & decrypt Part 1 (Chunk 0) immediately, or reuse preloaded Chunk 0
+    let chunk0Plain = options?.preloadedChunk0Plain;
+    if (!chunk0Plain) {
+      const chunk0Cipher = await api.downloadChunk(
+        chunks[0].fileId,
+        abortController.signal,
+      );
+      if (streamState.aborted) {
+        activeStreams.delete(sessionId);
+        return null;
+      }
+
+      chunk0Plain = await decryptChunk(
+        fileKey,
+        fileIdBytes,
+        0,
+        totalChunks,
+        chunk0Cipher,
+      );
+    }
+    if (streamState.aborted) {
+      activeStreams.delete(sessionId);
+      return null;
+    }
+
+    if (streamState.isDownloadMode && streamState.hasher) {
+      await updateIncrementalHashYielding(
+        streamState.hasher,
+        chunk0Plain,
+        abortController.signal,
+      );
+      streamState.nextHashIdx = 1;
+    }
 
     // 2. Register stream with the Service Worker and transfer Part 1
     const regResult = await new Promise<{ ok: boolean; url?: string }>((resolve) => {
@@ -183,19 +392,20 @@ export async function createVideoStreamSession(
       };
 
       // Clone array buffer for transferable postMessage
-      const initialBuffer = chunk0Plain.buffer.slice(
-        chunk0Plain.byteOffset,
-        chunk0Plain.byteOffset + chunk0Plain.byteLength,
+      const initialBuffer = chunk0Plain!.buffer.slice(
+        chunk0Plain!.byteOffset,
+        chunk0Plain!.byteOffset + chunk0Plain!.byteLength,
       );
 
       targetWorker.postMessage(
         {
           type: "REGISTER_STREAM",
           id: sessionId,
-          mime: mime || "video/mp4",
+          mime: mime || "application/octet-stream",
           size,
           chunkSize: item.chunkSize || 16 * 1024 * 1024,
           totalChunks,
+          downloadFilename: options?.downloadFilename,
           initialChunk: initialBuffer,
         },
         [initialBuffer, channel.port2],
@@ -203,53 +413,66 @@ export async function createVideoStreamSession(
     });
 
     if (!regResult.ok) {
+      options?.signal?.removeEventListener("abort", onExternalAbort);
       activeStreams.delete(sessionId);
       return null;
     }
 
-    // 3. Prefetch up to 2 chunks ahead cleanly without flooding/evicting the SW cache
-    (async () => {
-      const lookahead = Math.min(2, totalChunks - 1);
-      for (let i = 1; i <= lookahead; i++) {
-        if (streamState.aborted) break;
-        try {
-          const plainBytes = await fetchAndDecryptSingleChunk(streamState, i);
-          if (streamState.aborted || !plainBytes) break;
-
-          onProgress?.(i + 1, totalChunks);
-
-          const buf = plainBytes.buffer.slice(
-            plainBytes.byteOffset,
-            plainBytes.byteOffset + plainBytes.byteLength,
-          );
-          targetWorker.postMessage(
-            {
-              type: "PUSH_CHUNK",
-              id: sessionId,
-              chunkIndex: i,
-              chunkData: buf,
-            },
-            [buf],
-          );
-        } catch (err) {
-          console.warn(`Background streaming chunk ${i} failed:`, err);
-        }
+    if (isDownloadMode) {
+      onProgress?.(1, totalChunks);
+      if (totalChunks > 1) {
+        // Pre-warm Chunk 1 ciphertext quietly so SW NEED_CHUNK(1) lands fast
+        const chunk1Promise = api.downloadChunk(
+          chunks[1].fileId,
+          abortController.signal,
+        );
+        chunk1Promise.catch(() => {});
+        setBoundedDownloadMap(streamState, 1, chunk1Promise);
+      } else {
+        streamState.resolveCompletion?.();
       }
-    })();
+    } else {
+      // 3. For video playback, prefetch up to 2 chunks ahead cleanly
+      (async () => {
+        const lookahead = Math.min(2, totalChunks - 1);
+        for (let i = 1; i <= lookahead; i++) {
+          if (streamState.aborted) break;
+          try {
+            const plainBytes = await fetchAndDecryptSingleChunk(streamState, i);
+            if (streamState.aborted || !plainBytes) break;
+
+            onProgress?.(i + 1, totalChunks);
+
+            const buf = plainBytes.buffer.slice(
+              plainBytes.byteOffset,
+              plainBytes.byteOffset + plainBytes.byteLength,
+            );
+            targetWorker.postMessage(
+              {
+                type: "PUSH_CHUNK",
+                id: sessionId,
+                chunkIndex: i,
+                chunkData: buf,
+              },
+              [buf],
+            );
+          } catch (err) {
+            console.warn(`Background streaming chunk ${i} failed:`, err);
+          }
+        }
+      })();
+    }
 
     return {
       streamUrl: `/stream/${sessionId}`,
+      completionPromise,
       cleanup: () => {
-        streamState.aborted = true;
-        streamState.downloadMap.clear();
-        activeStreams.delete(sessionId);
-        targetWorker.postMessage({
-          type: "UNREGISTER_STREAM",
-          id: sessionId,
-        });
+        options?.signal?.removeEventListener("abort", onExternalAbort);
+        teardownStreamSession(streamState);
       },
     };
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === "AbortError") throw err;
     console.warn("Failed to create video stream session:", err);
     return null;
   }

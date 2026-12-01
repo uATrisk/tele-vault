@@ -514,29 +514,22 @@ export const App: React.FC = () => {
   };
 
   // 5. Upload Manager subscriptions & callbacks
+  const getUploadQueueStructureKey = (list: UploadQueueItem[]): string =>
+    list.map((u) => `${u.id}:${u.status}:${u.parentId ?? ""}`).join("|");
+
   useEffect(() => {
     if (typeof window !== "undefined")
       (window as any).uploadManager = uploadManager;
 
-    let lastUpdate = 0;
-    let pendingTimer: any = null;
+    let lastStructureKey = getUploadQueueStructureKey(uploadManager.getQueue());
 
     const unsubscribe = uploadManager.subscribe((q) => {
-      const now = Date.now();
-      const isQueueEmptyOrDone = q.length === 0 || q.every((item) => item.status === "verified" || item.status === "failed");
-      if (isQueueEmptyOrDone || now - lastUpdate >= 200) {
-        lastUpdate = now;
-        if (pendingTimer) {
-          clearTimeout(pendingTimer);
-          pendingTimer = null;
-        }
+      // Only re-render the root App & grid views when upload membership, status, or target folder changes.
+      // Byte-level progress ticks are consumed locally by UploadProgressBanner & DriveUploadingCard.
+      const nextStructureKey = getUploadQueueStructureKey(q);
+      if (nextStructureKey !== lastStructureKey) {
+        lastStructureKey = nextStructureKey;
         setUploadQueue(q);
-      } else if (!pendingTimer) {
-        pendingTimer = setTimeout(() => {
-          lastUpdate = Date.now();
-          pendingTimer = null;
-          setUploadQueue(uploadManager.getQueue());
-        }, 200);
       }
     });
 
@@ -559,7 +552,6 @@ export const App: React.FC = () => {
     });
 
     return () => {
-      if (pendingTimer) clearTimeout(pendingTimer);
       unsubscribe();
     };
   }, []);
@@ -2047,6 +2039,161 @@ export const App: React.FC = () => {
     };
   }, [manifestKey, appState, handleDropFiles]);
 
+  // Stable action refs for React.memo grid views (TimelineGrid / DriveMainView)
+  // so route switches, upload ticks, and unrelated state never thrash card closures.
+  const gridActionsRef = React.useRef({
+    setSelectedIds,
+    handleToggleSelect,
+    setPreviewItem,
+    handleDropFiles,
+    handleToggleStarItems,
+    handleRateItems,
+    setRenameTarget,
+    handleDownloadItem,
+    handleTrashItems,
+    setIsUploadCenterOpen,
+    setSettingsInitialTab,
+    setIsSettingsOpen,
+    handleSelectAll,
+    updateRoute,
+    handleBulkDownloadZip,
+    setMoveTargets,
+    handleRestoreItems,
+    setConfirmDeleteTargets,
+    items,
+    setIsDetailsOpen,
+    isDetailsOpen,
+    setIsNewFolderOpen,
+    fileInputRef,
+    folderInputRef,
+    handleMoveConfirm,
+  });
+  gridActionsRef.current = {
+    setSelectedIds,
+    handleToggleSelect,
+    setPreviewItem,
+    handleDropFiles,
+    handleToggleStarItems,
+    handleRateItems,
+    setRenameTarget,
+    handleDownloadItem,
+    handleTrashItems,
+    setIsUploadCenterOpen,
+    setSettingsInitialTab,
+    setIsSettingsOpen,
+    handleSelectAll,
+    updateRoute,
+    handleBulkDownloadZip,
+    setMoveTargets,
+    handleRestoreItems,
+    setConfirmDeleteTargets,
+    items,
+    setIsDetailsOpen,
+    isDetailsOpen,
+    setIsNewFolderOpen,
+    fileInputRef,
+    folderInputRef,
+    handleMoveConfirm,
+  };
+
+  const handleOpenUploadCenterStable = React.useCallback(() => {
+    gridActionsRef.current.setIsUploadCenterOpen(true);
+  }, []);
+  const handleToggleSelectStable = React.useCallback(
+    (id: string, e?: React.MouseEvent | { isCheckbox?: boolean; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => {
+      gridActionsRef.current.handleToggleSelect(id, e);
+    },
+    [],
+  );
+  const handleOpenPreviewItemStable = React.useCallback((item: ItemManifest) => {
+    gridActionsRef.current.setPreviewItem(item);
+  }, []);
+  const handleDropFilesStable = React.useCallback(
+    (
+      droppedFiles: FileList | File[] | ScannedUploadFile[] | Promise<ScannedUploadFile[]>,
+      originCoords?: { x: number; y: number },
+    ) => gridActionsRef.current.handleDropFiles(droppedFiles, originCoords),
+    [],
+  );
+  const handleCancelUploadStable = React.useCallback((id: string) => {
+    uploadManager.cancel(id);
+  }, []);
+  const handleToggleStarSingleStable = React.useCallback((item: ItemManifest) => {
+    gridActionsRef.current.handleToggleStarItems([item]);
+  }, []);
+  const handleRateSingleStable = React.useCallback((item: ItemManifest, rating: number) => {
+    gridActionsRef.current.handleRateItems([item], rating);
+  }, []);
+  const handleRenameItemStable = React.useCallback((item: ItemManifest) => {
+    gridActionsRef.current.setRenameTarget(item);
+  }, []);
+  const handleDownloadItemStable = React.useCallback((item: ItemManifest) => {
+    gridActionsRef.current.handleDownloadItem(item);
+  }, []);
+  const handleTrashItemsStable = React.useCallback((targets: ItemManifest[]) => {
+    gridActionsRef.current.handleTrashItems(targets);
+  }, []);
+  const handleToggleStarItemsStable = React.useCallback((targets: ItemManifest[]) => {
+    gridActionsRef.current.handleToggleStarItems(targets);
+  }, []);
+  const handleRateItemsStable = React.useCallback((targets: ItemManifest[], rating: number) => {
+    gridActionsRef.current.handleRateItems(targets, rating);
+  }, []);
+  const handleRestoreItemsStable = React.useCallback((targets: ItemManifest[]) => {
+    gridActionsRef.current.handleRestoreItems(targets);
+  }, []);
+  const handleOpenCleanupStable = React.useCallback(() => {
+    gridActionsRef.current.setSettingsInitialTab("storage");
+    gridActionsRef.current.setIsSettingsOpen(true);
+  }, []);
+  const handleSelectAllStable = React.useCallback(() => {
+    gridActionsRef.current.handleSelectAll();
+  }, []);
+  const handleClearSelectionStable = React.useCallback(() => {
+    gridActionsRef.current.setSelectedIds(new Set());
+  }, []);
+  const handleNavigateFolderStable = React.useCallback((fId: string | null) => {
+    gridActionsRef.current.updateRoute("drive", fId);
+  }, []);
+  const handleBulkDownloadZipStable = React.useCallback(() => {
+    gridActionsRef.current.handleBulkDownloadZip();
+  }, []);
+  const handleMoveItemsStable = React.useCallback((targets: ItemManifest[]) => {
+    gridActionsRef.current.setMoveTargets(targets);
+  }, []);
+  const handleDeleteForeverItemsStable = React.useCallback((targets: ItemManifest[]) => {
+    gridActionsRef.current.setConfirmDeleteTargets({ items: targets });
+  }, []);
+  const handleEmptyTrashStable = React.useCallback(() => {
+    const trashed = gridActionsRef.current.items.filter((i) => i.trashed);
+    if (trashed.length > 0) {
+      gridActionsRef.current.setConfirmDeleteTargets({
+        items: trashed,
+        isEmptyTrash: true,
+      });
+    }
+  }, []);
+  const handleToggleDetailsStable = React.useCallback(() => {
+    gridActionsRef.current.setIsDetailsOpen(!gridActionsRef.current.isDetailsOpen);
+  }, []);
+  const handleOpenNewFolderDialogStable = React.useCallback(() => {
+    gridActionsRef.current.setIsNewFolderOpen(true);
+  }, []);
+  const handleTriggerFileUploadStable = React.useCallback(() => {
+    gridActionsRef.current.fileInputRef.current?.click();
+  }, []);
+  const handleTriggerFolderUploadStable = React.useCallback(() => {
+    gridActionsRef.current.folderInputRef.current?.click();
+  }, []);
+  const handleDropMoveToFolderStable = React.useCallback(
+    (targetFolderId: string | null, droppedIds: string[]) => {
+      const targets = gridActionsRef.current.items.filter((i) => droppedIds.includes(i.id));
+      gridActionsRef.current.setMoveTargets(targets);
+      gridActionsRef.current.handleMoveConfirm(targetFolderId);
+    },
+    [],
+  );
+
   // 15. Render Views based on AppState
   if (appState === "loading") {
     return (
@@ -2226,8 +2373,7 @@ export const App: React.FC = () => {
         <main className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0 overflow-hidden bg-white dark:bg-[#131314] rounded-tl-2xl border-t border-l border-divider/30 shadow-xs">
           {/* Active Upload Indicator (flush at top of main canvas, never cutting sidebar) */}
           <UploadProgressBanner
-            queue={uploadQueue}
-            onOpenUploadCenter={() => setIsUploadCenterOpen(true)}
+            onOpenUploadCenter={handleOpenUploadCenterStable}
           />
 
           {/* Interrupted Uploads Banner (flush notice inside main canvas, hidden while actively uploading) */}
@@ -2243,17 +2389,17 @@ export const App: React.FC = () => {
               masterKey={masterKey}
               selectedIds={selectedIds}
               onSetSelection={setSelectedIds}
-              onToggleSelect={handleToggleSelect}
-              onItemClick={(item) => setPreviewItem(item)}
-              onDropFiles={handleDropFiles}
+              onToggleSelect={handleToggleSelectStable}
+              onItemClick={handleOpenPreviewItemStable}
+              onDropFiles={handleDropFilesStable}
               filterLabel={currentRoute === "photos" ? "Photos" : "Videos"}
               uploadQueue={uploadQueue}
-              onCancelUpload={(id) => uploadManager.cancel(id)}
-              onToggleStarItem={(item) => handleToggleStarItems([item])}
-              onRateItem={(item, rating) => handleRateItems([item], rating)}
-              onRenameItem={(item) => setRenameTarget(item)}
-              onDownloadItem={handleDownloadItem}
-              onTrashItem={handleTrashItems}
+              onCancelUpload={handleCancelUploadStable}
+              onToggleStarItem={handleToggleStarSingleStable}
+              onRateItem={handleRateSingleStable}
+              onRenameItem={handleRenameItemStable}
+              onDownloadItem={handleDownloadItemStable}
+              onTrashItem={handleTrashItemsStable}
             />
           ) : (
             <DriveMainView
@@ -2264,51 +2410,34 @@ export const App: React.FC = () => {
               files={viewFiles}
               allItems={items}
               uploadQueue={uploadQueue}
-              onCancelUpload={(id) => uploadManager.cancel(id)}
-              onOpenCleanup={() => {
-                setSettingsInitialTab("storage");
-                setIsSettingsOpen(true);
-              }}
+              onCancelUpload={handleCancelUploadStable}
+              onOpenCleanup={handleOpenCleanupStable}
               selectedIds={selectedIds}
               onSetSelection={setSelectedIds}
-              onToggleSelect={handleToggleSelect}
-              onSelectAll={handleSelectAll}
-              onClearSelection={() => setSelectedIds(new Set())}
-              onNavigateFolder={(fId) => updateRoute("drive", fId)}
-              onOpenFile={(file) => setPreviewItem(file)}
-              onDownloadItem={handleDownloadItem}
-              onBulkDownloadZip={handleBulkDownloadZip}
-              onRenameItem={(item) => setRenameTarget(item)}
-              onMoveItems={(targets) => setMoveTargets(targets)}
-              onToggleStarItems={handleToggleStarItems}
-              onRateItems={handleRateItems}
-              onTrashItems={handleTrashItems}
-              onRestoreItems={handleRestoreItems}
-              onDeleteForeverItems={(targets) =>
-                setConfirmDeleteTargets({ items: targets })
-              }
-              onEmptyTrash={() => {
-                const trashed = items.filter((i) => i.trashed);
-                if (trashed.length > 0) {
-                  setConfirmDeleteTargets({
-                    items: trashed,
-                    isEmptyTrash: true,
-                  });
-                }
-              }}
+              onToggleSelect={handleToggleSelectStable}
+              onSelectAll={handleSelectAllStable}
+              onClearSelection={handleClearSelectionStable}
+              onNavigateFolder={handleNavigateFolderStable}
+              onOpenFile={handleOpenPreviewItemStable}
+              onDownloadItem={handleDownloadItemStable}
+              onBulkDownloadZip={handleBulkDownloadZipStable}
+              onRenameItem={handleRenameItemStable}
+              onMoveItems={handleMoveItemsStable}
+              onToggleStarItems={handleToggleStarItemsStable}
+              onRateItems={handleRateItemsStable}
+              onTrashItems={handleTrashItemsStable}
+              onRestoreItems={handleRestoreItemsStable}
+              onDeleteForeverItems={handleDeleteForeverItemsStable}
+              onEmptyTrash={handleEmptyTrashStable}
               thumbKey={thumbKey}
               masterKey={masterKey}
               isDetailsOpen={isDetailsOpen}
-              onToggleDetails={() => setIsDetailsOpen(!isDetailsOpen)}
-              onOpenNewFolderDialog={() => setIsNewFolderOpen(true)}
-              onTriggerFileUpload={() => fileInputRef.current?.click()}
-              onTriggerFolderUpload={() => folderInputRef.current?.click()}
-              onDropFilesToUpload={handleDropFiles}
-              onDropMoveToFolder={(targetFolderId, droppedIds) => {
-                const targets = items.filter((i) => droppedIds.includes(i.id));
-                setMoveTargets(targets);
-                handleMoveConfirm(targetFolderId);
-              }}
+              onToggleDetails={handleToggleDetailsStable}
+              onOpenNewFolderDialog={handleOpenNewFolderDialogStable}
+              onTriggerFileUpload={handleTriggerFileUploadStable}
+              onTriggerFolderUpload={handleTriggerFolderUploadStable}
+              onDropFilesToUpload={handleDropFilesStable}
+              onDropMoveToFolder={handleDropMoveToFolderStable}
               categoryFilter={categoryFilter}
               onCategoryFilterChange={setCategoryFilter}
               modifiedFilter={modifiedFilter}
