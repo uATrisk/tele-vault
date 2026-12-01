@@ -27,6 +27,7 @@ import {
 } from "@televault/crypto";
 import { PreviewGenerator } from "../tools/uploader/src/previews";
 import { WorkerApiClient } from "../tools/uploader/src/api-client";
+import { extractRotationDegrees } from "../apps/web/src/upload/webcodecsPreview";
 
 describe(
   "Video Previews Safety Suite (Tests a - g)",
@@ -1529,6 +1530,60 @@ describe(
       // Original remains active and untrashed
       expect(original.trashed).toBe(false);
       expect(duplicates[0].trashed).toBe(true);
+    });
+
+    it("Test k: Portrait tkhd rotation matrix extraction and preview hasAudio manifest round-trip", async () => {
+      // 1. Scale-independent rotation extraction (both 16.16 fixed-point and normalized)
+      expect(extractRotationDegrees(undefined)).toBe(0);
+      expect(extractRotationDegrees([65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824])).toBe(0);
+      expect(extractRotationDegrees([0, 65536, 0, -65536, 0, 0, 0, 0, 1073741824])).toBe(90);
+      expect(extractRotationDegrees([-65536, 0, 0, 0, -65536, 0, 0, 0, 1073741824])).toBe(180);
+      expect(extractRotationDegrees([0, -65536, 0, 65536, 0, 0, 0, 0, 1073741824])).toBe(270);
+      expect(extractRotationDegrees(new Int32Array([0, 1, 0, -1, 0, 0, 0, 0, 1]))).toBe(90);
+
+      // 2. PreviewInfo.hasAudio survives manifest encryption/decryption round-trip
+      const db = createMockD1Database();
+      const env = createTestEnv(db);
+      const { manifestKey } = await setupVault(env);
+      const itemId = nodeCrypto.randomBytes(16).toString("hex");
+      const previewInfo: PreviewInfo = {
+        kind: "video",
+        mime: "video/mp4",
+        width: 360,
+        height: 640,
+        durationMs: 12000,
+        size: 420_000,
+        sha256: "abc123",
+        chunks: [{ messageId: 1001, fileId: "prev_1", size: 420_000 }],
+        generator: "webcodecs-360p",
+        version: 2,
+        isSampled: false,
+        hasAudio: true,
+        generatedAt: new Date().toISOString(),
+      };
+      const manifest: ItemManifest = {
+        v: 2,
+        id: itemId,
+        name: "portrait.mov",
+        mime: "video/quicktime",
+        size: 18 * 1024 * 1024,
+        sha256: "orig_sha",
+        chunks: [],
+        uploadedAt: new Date().toISOString(),
+        verifiedAt: new Date().toISOString(),
+        trashed: false,
+        albumIds: [],
+        width: 1080,
+        height: 1920,
+        durationMs: 12000,
+        preview: previewInfo,
+      };
+      const enc = await encryptManifest(manifestKey, hexToBytes(itemId), 1, manifest);
+      const dec = await decryptManifest(manifestKey, hexToBytes(itemId), 1, enc);
+      expect(dec.preview?.hasAudio).toBe(true);
+      expect(dec.preview?.width).toBe(360);
+      expect(dec.preview?.height).toBe(640);
+      expect(dec.preview?.generator).toBe("webcodecs-360p");
     });
   },
 );

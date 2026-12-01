@@ -38,6 +38,7 @@ export interface PreviewInfo {
   version: number;
   generatedAt: string;
   isSampled?: boolean;
+  hasAudio?: boolean;
 }
 
 export type ItemKind = "file" | "folder";

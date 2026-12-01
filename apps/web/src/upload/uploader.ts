@@ -1485,24 +1485,32 @@ export class UploadManager {
       }
     }
 
-    // Requirement 7: Generate thumbnails and 144p previews early (for videos > 10 MB, in parallel with chunk uploads)
+    // Generate video preview early (for videos > 10 MB, in parallel with chunk uploads)
     const mediaMetaPromise = processMediaFile(file, companionFile);
+    let earlyPreviewError: any = null;
     const previewPromise = needsVideoPreview
       ? Promise.race([
           (async () => {
             try {
-              const { generate144pPreview } =
+              const { generateVideoPreviewWithFallback } =
                 await import("./webcodecsPreview");
-              return await generate144pPreview(file, file.name);
-            } catch (e) {
+              return await generateVideoPreviewWithFallback(
+                file,
+                file.name,
+                undefined,
+                undefined,
+                item.abortController?.signal,
+              );
+            } catch (e: any) {
+              earlyPreviewError = e;
               console.warn(
-                "[uploader] Early 144p preview generation error:",
+                "[uploader] Early video preview generation error:",
                 e,
               );
               return null;
             }
           })(),
-          new Promise<null>((r) => setTimeout(() => r(null), 60000)),
+          new Promise<null>((r) => setTimeout(() => r(null), 90000)),
         ])
       : Promise.resolve(null);
 
@@ -1918,15 +1926,19 @@ export class UploadManager {
       size: number;
     }> = [];
 
-    // Video preview: await the single upload-time 144p preview attempt (videos > 10 MB only)
+    // Video preview: await the single upload-time preview attempt (videos > 10 MB only)
     if (needsVideoPreview) {
       try {
         item.subStatus = "making_preview";
         this.throttledNotify(true);
         const prevRes = await Promise.race([
           previewPromise,
-          new Promise<null>((r) => setTimeout(() => r(null), 45000)),
+          new Promise<null>((r) => setTimeout(() => r(null), 60000)),
         ]);
+
+        if (item.abortController?.signal?.aborted) {
+          throw new Error("Cancelled by user");
+        }
 
         if (prevRes && prevRes.blob) {
           const previewKey = await deriveSubkey(
@@ -1970,9 +1982,10 @@ export class UploadManager {
                 size: pEnc.byteLength,
               },
             ],
-            generator: "webcodecs-144p",
+            generator: (prevRes.generator as any) || "webcodecs-360p",
             version: 2,
-            isSampled: true,
+            isSampled: prevRes.isSampled,
+            hasAudio: prevRes.hasAudio,
             generatedAt: new Date().toISOString(),
           };
           previewChunksForDb.push({
@@ -1983,13 +1996,21 @@ export class UploadManager {
           });
           item.previewStatus = "ready";
           item.previewReason = undefined;
+        } else if (earlyPreviewError) {
+          throw earlyPreviewError;
         } else {
           item.previewStatus = "missing";
           item.previewReason = "Preview timed out";
         }
       } catch (prevErr: any) {
+        if (
+          prevErr?.message === "Cancelled by user" ||
+          item.abortController?.signal?.aborted
+        ) {
+          throw prevErr;
+        }
         console.warn(
-          "[uploader] 144p preview creation at upload skipped:",
+          "[uploader] Video preview creation at upload skipped:",
           prevErr,
         );
         const errMsg = prevErr?.message || "Encoder failure";
@@ -2302,9 +2323,12 @@ export class UploadManager {
     const uploadFileObj = item.file;
     if (
       uploadFileObj &&
+      uploadFileObj.size > 10 * 1024 * 1024 &&
       isRealVideoItem(manifest) &&
       this.masterKey &&
-      !manifest.preview
+      !manifest.preview &&
+      item.previewStatus !== "missing" &&
+      item.previewStatus !== "ready"
     ) {
       this.generateUploadPreview(
         item,
@@ -2408,6 +2432,7 @@ export class UploadManager {
           version: 2,
           generatedAt: new Date().toISOString(),
           isSampled: prevResult.isSampled,
+          hasAudio: prevResult.hasAudio,
           chunks: [
             {
               idx: 1000,

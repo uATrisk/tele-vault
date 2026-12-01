@@ -165,6 +165,8 @@ export async function processSingleVideoPreview(
     (status, pct) => {
       onProgress?.(status, 35 + Math.round((pct || 0) * 0.35));
     },
+    undefined,
+    signal,
   );
 
   if (signal?.aborted) throw new Error("Cancelled by user");
@@ -228,6 +230,7 @@ export async function processSingleVideoPreview(
         version: 2,
         generatedAt: new Date().toISOString(),
         isSampled: prevResult.isSampled,
+        hasAudio: prevResult.hasAudio,
         chunks: [
           {
             idx: 1000,

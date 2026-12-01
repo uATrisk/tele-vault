@@ -100,7 +100,7 @@ export function getPlainStageText(item: UploadQueueItem): string {
   if (item.subStatus === "uploading" || item.status === "uploading") {
     return `Uploading (${item.progress}%)`;
   }
-  if (item.subStatus === "making_preview") return "Generating 144p preview…";
+  if (item.subStatus === "making_preview") return "Generating preview…";
   if (item.subStatus === "committing") return "Saving to Telegram…";
   if (item.subStatus === "verifying" || item.status === "verifying")
     return "Verifying…";
@@ -866,6 +866,7 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
               return (
                 <div
                   key={item.id}
+                  data-testid="upload-queue-row"
                   className={`px-3.5 py-2.5 rounded-xl transition-colors text-xs ${
                     isFailed
                       ? "bg-red-500/10 text-red-700 dark:text-red-300"

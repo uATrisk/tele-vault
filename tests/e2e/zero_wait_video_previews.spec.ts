@@ -189,7 +189,7 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
 
     // Verify preview badge indicates sampled preview
     const badge = lightbox
-      .locator("text=/144p Preview|Sampled preview/")
+      .locator("text=/(360p |144p )?Preview|Sampled preview/")
       .first();
     await expect(badge).toBeVisible({ timeout: 10000 });
 
@@ -232,7 +232,7 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       'div[role="dialog"][aria-label="Upload Center"]',
     );
     const row = uploadCenter
-      .locator("div.p-3")
+      .locator('[data-testid="upload-queue-row"]')
       .filter({ hasText: "video_2min_h264.mp4" });
     await expect(row.locator("text=Preview ready")).toBeVisible({
       timeout: 45000,
@@ -286,7 +286,7 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       'div[role="dialog"][aria-label="Upload Center"]',
     );
     const row = uploadCenter
-      .locator("div.p-3")
+      .locator('[data-testid="upload-queue-row"]')
       .filter({ hasText: `fallback_test_${browserName}` });
     await expect(row.locator("text=Preview ready")).toBeVisible({
       timeout: 45000,
@@ -314,8 +314,7 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     await expect(lightbox).toBeVisible({ timeout: 15000 });
     await expect(
       lightbox
-        .locator('text="144p Preview (no sound)"')
-        .or(lightbox.locator('text="Sampled preview (no sound)"'))
+        .locator("text=/(144p )?Preview \\(no sound\\)|Sampled preview \\(no sound\\)/")
         .first(),
     ).toBeVisible({ timeout: 10000 });
 
@@ -363,7 +362,7 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       'div[role="dialog"][aria-label="Upload Center"]',
     );
     const row = uploadCenter
-      .locator("div.p-3")
+      .locator('[data-testid="upload-queue-row"]')
       .filter({ hasText: `both_fail_test_${browserName}` });
 
     // Real reason must be displayed: "Preview not possible: Decoder failure: Injected decoder error..."
@@ -412,7 +411,7 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       'div[role="dialog"][aria-label="Upload Center"]',
     );
     const row = uploadCenter
-      .locator("div.p-3")
+      .locator('[data-testid="upload-queue-row"]')
       .filter({ hasText: "video_5mb_h264.mp4" });
     await expect(
       row

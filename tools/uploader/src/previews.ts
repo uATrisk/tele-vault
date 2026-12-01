@@ -70,6 +70,7 @@ export class PreviewGenerator {
     height: number;
     durationMs?: number;
     isSampled?: boolean;
+    hasAudio?: boolean;
   } {
     // Hard cap strictly under 16 MiB (14 MB) so preview ALWAYS fits in 1 piece (idx 1000)
     const HARD_CAP_BYTES = 14 * 1024 * 1024; // 14 MB
@@ -112,76 +113,69 @@ export class PreviewGenerator {
     let isSampled = false;
     let generator = "ffmpeg-360p";
 
+    let hasAudio = false;
+    try {
+      const audioStreams = execFileCmd("ffprobe", [
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=codec_type",
+        "-of",
+        "csv=p=0",
+        srcPath,
+      ]).trim();
+      hasAudio = audioStreams.length > 0;
+    } catch {}
+
+    const mapAndAudioFlags = hasAudio
+      ? ["-map", "0:v:0", "-map", "0:a:0", "-c:a", "aac", "-b:a", "64k", "-ac", "2", "-ar", "44100"]
+      : ["-map", "0:v:0", "-an"];
+
+    const scaleFilter =
+      "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2";
+
+    const buildContinuousArgs = (
+      vcodec: string,
+      targetVBitrate: number,
+      extraVideoArgs: string[],
+    ): string[] => [
+      "-y",
+      "-i",
+      srcPath,
+      "-vf",
+      scaleFilter,
+      "-c:v",
+      vcodec,
+      ...extraVideoArgs,
+      "-b:v",
+      String(targetVBitrate),
+      "-pix_fmt",
+      "yuv420p",
+      "-color_primaries",
+      "bt709",
+      "-color_trc",
+      "bt709",
+      "-colorspace",
+      "bt709",
+      ...mapAndAudioFlags,
+      "-movflags",
+      "+faststart",
+      outPath,
+    ];
+
     const generateContinuous = (targetVBitrate: number) => {
-      const scaleFilter =
-        "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2";
       let vcodec = "h264_videotoolbox";
       try {
-        execFileCmd("ffmpeg", [
-          "-y",
-          "-i",
-          srcPath,
-          "-vf",
-          scaleFilter,
-          "-c:v",
-          vcodec,
-          "-b:v",
-          String(targetVBitrate),
-          "-pix_fmt",
-          "yuv420p",
-          "-color_primaries",
-          "bt709",
-          "-color_trc",
-          "bt709",
-          "-colorspace",
-          "bt709",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "64k",
-          "-ac",
-          "2",
-          "-ar",
-          "44100",
-          "-movflags",
-          "+faststart",
-          outPath,
-        ]);
+        execFileCmd("ffmpeg", buildContinuousArgs(vcodec, targetVBitrate, []));
       } catch {
         // Fallback to libx264 if VideoToolbox is unavailable
         vcodec = "libx264";
-        execFileCmd("ffmpeg", [
-          "-y",
-          "-i",
-          srcPath,
-          "-vf",
-          scaleFilter,
-          "-c:v",
-          vcodec,
-          "-preset",
-          "veryfast",
-          "-b:v",
-          String(targetVBitrate),
-          "-pix_fmt",
-          "yuv420p",
-          "-color_primaries",
-          "bt709",
-          "-color_trc",
-          "bt709",
-          "-colorspace",
-          "bt709",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "64k",
-          "-ac",
-          "2",
-          "-ar",
-          "44100",
-          "-movflags",
-          "+faststart",
-          outPath,
-        ]);
+        execFileCmd(
+          "ffmpeg",
+          buildContinuousArgs(vcodec, targetVBitrate, ["-preset", "veryfast"]),
+        );
       }
       generator = `ffmpeg-360p-${vcodec}`;
     };
@@ -196,7 +190,6 @@ export class PreviewGenerator {
       fs.mkdirSync(tmpDir, { recursive: true });
 
       try {
-        const numClips = 6;
         const clipDur = 5;
         const clipStarts = [
           0,
@@ -208,8 +201,6 @@ export class PreviewGenerator {
         ];
 
         const clipPaths: string[] = [];
-        const scaleFilter =
-          "scale='if(gt(a,1),-2,min(iw,360))':'if(gt(a,1),min(ih,360),-2)',pad=ceil(iw/2)*2:ceil(ih/2)*2";
         for (let idx = 0; idx < clipStarts.length; idx++) {
           const s = clipStarts[idx];
           const clipFile = path.join(tmpDir, `clip_${idx}.mp4`);
@@ -231,14 +222,7 @@ export class PreviewGenerator {
             "500k",
             "-pix_fmt",
             "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "64k",
-            "-ac",
-            "2",
-            "-ar",
-            "44100",
+            ...mapAndAudioFlags,
             clipFile,
           ]);
           if (fs.existsSync(clipFile) && fs.statSync(clipFile).size > 0) {
@@ -281,7 +265,7 @@ export class PreviewGenerator {
 
     // Calculate target bitrate for 11 MB target (hard cap 14 MB)
     const targetBits = 11 * 8 * 1024 * 1024;
-    const audioBits = 64_000 * durationSec;
+    const audioBits = hasAudio ? 64_000 * durationSec : 0;
     const calculatedVideoBitrate = Math.floor(
       (targetBits - audioBits) / durationSec,
     );
@@ -343,7 +327,7 @@ export class PreviewGenerator {
       }
     } catch {}
 
-    return { generator, width, height, durationMs, isSampled };
+    return { generator, width, height, durationMs, isSampled, hasAudio };
   }
 
   /**
@@ -443,6 +427,7 @@ export class PreviewGenerator {
         height: number;
         durationMs?: number;
         isSampled?: boolean;
+        hasAudio?: boolean;
       };
 
       if (isVid) {
@@ -547,6 +532,7 @@ export class PreviewGenerator {
         version: 1,
         generatedAt: new Date().toISOString(),
         isSampled: meta.isSampled || false,
+        hasAudio: meta.hasAudio,
       };
 
       return {

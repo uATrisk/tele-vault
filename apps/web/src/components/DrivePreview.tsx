@@ -43,6 +43,7 @@ import {
   clampPanToViewport,
 } from "../utils/imageZoom";
 import { thumbnailQueue } from "../utils/thumbnailQueue";
+import { createVideoStreamSession } from "../utils/videoStream";
 import { copyToClipboard } from "../lib/utils";
 import { useDialogFocusTrap } from "../hooks/useDialogFocusTrap";
 import { api } from "../api";
@@ -189,7 +190,13 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     item.mime.includes("x-adobe-dng");
   const isImg =
     meta.category === "image" || item.mime.startsWith("image/") || isRawImage;
-  const isPlayableVideo = isVid && item.size <= 250 * 1024 * 1024;
+  const canStreamOriginalVideo =
+    isVid &&
+    typeof navigator !== "undefined" &&
+    "serviceWorker" in navigator &&
+    Boolean(navigator.serviceWorker.controller);
+  const isPlayableVideo =
+    isVid && (item.size <= 250 * 1024 * 1024 || canStreamOriginalVideo);
   const isSmallVideo = isVid && item.size <= 10 * 1024 * 1024;
   const currentIndex = allItems.findIndex((i) => i.id === item.id);
   const isStarred = Boolean(
@@ -204,24 +211,52 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const preloadedBlobsRef = useRef<
     Map<string, { url: string; blob?: Blob; viewerBlob?: Blob }>
   >(new Map());
+  const streamSessionRef = useRef<{
+    streamUrl: string;
+    cleanup: () => void;
+  } | null>(null);
   const [viewOriginalImage, setViewOriginalImage] = useState(false);
   const [originalLoadFailed, setOriginalLoadFailed] = useState(false);
 
+  const libraryItems = allLibraryItems || allItems;
+  const companionItem = useMemo(
+    () => getCompanionItem(item, libraryItems),
+    [item, libraryItems],
+  );
+  const isLive = Boolean(companionItem || isLivePhotoItem(item, libraryItems));
+  const isLiveVid = isLive && isVid;
   const canRenderOriginal = isImg && !isRawImage && !originalLoadFailed;
   const hasPreviewToSwitch = Boolean(
     item.preview?.chunks && item.preview.chunks.length > 0,
   );
+  const canSwitchVideoOriginal =
+    isVid &&
+    !isLiveVid &&
+    (item.size <= 250 * 1024 * 1024 || canStreamOriginalVideo);
   const shouldShowResolutionSwitcher =
-    canRenderOriginal &&
+    (canRenderOriginal || canSwitchVideoOriginal) &&
     hasPreviewToSwitch &&
     item.size > (item.preview?.size || 0);
+  const isViewingOriginal = isImg ? viewOriginalImage : forcePlayOriginal;
+
+  const handleSelectOriginalMode = useCallback(
+    (useOriginal: boolean) => {
+      if (isImg) {
+        setViewOriginalImage(useOriginal);
+        return;
+      }
+      setForcePlayOriginal(useOriginal);
+      setIsLoading(true);
+    },
+    [isImg],
+  );
 
   // Ensure we never stay in original view mode if original cannot be rendered
   useEffect(() => {
-    if (!canRenderOriginal && viewOriginalImage) {
+    if (isImg && !canRenderOriginal && viewOriginalImage) {
       setViewOriginalImage(false);
     }
-  }, [canRenderOriginal, viewOriginalImage]);
+  }, [isImg, canRenderOriginal, viewOriginalImage]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -237,13 +272,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
   const [dismissDragY, setDismissDragY] = useState(0);
   const [isDismissDragging, setIsDismissDragging] = useState(false);
 
-  const libraryItems = allLibraryItems || allItems;
-  const companionItem = useMemo(
-    () => getCompanionItem(item, libraryItems),
-    [item, libraryItems],
-  );
-  const isLive = Boolean(companionItem || isLivePhotoItem(item, libraryItems));
-  const isLiveVid = isLive && isVid;
   const [isPlayingLiveMotion, setIsPlayingLiveMotion] = useState(false);
   const [liveMotionUrl, setLiveMotionUrl] = useState<string | null>(null);
   const [isLoadingLiveMotion, setIsLoadingLiveMotion] = useState(false);
@@ -400,23 +428,36 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       }
       return "Live Motion Clip";
     }
+    if (isVid && (forcePlayOriginal || (isSmallVideo && !item.preview))) {
+      return `Original (${formatBytes(item.size)})`;
+    }
     if (item.preview) {
       const p = item.preview;
       if (p.kind === "video") {
-        if (
+        const shortEdge = Math.min(p.width || 9999, p.height || 9999);
+        const isLegacy144p =
           p.generator === "canvas-fallback" ||
           p.generator === "mediarecorder-144p" ||
           p.generator === "webcodecs-144p" ||
-          (p as any).isSilentFallback
-        ) {
-          return "144p Preview (no sound)";
+          shortEdge <= 180;
+        const isSilent =
+          p.hasAudio === false ||
+          p.generator === "canvas-fallback" ||
+          p.generator === "mediarecorder-144p" ||
+          p.generator === "mediarecorder-canvas" ||
+          p.generator === "webcodecs-canvas" ||
+          p.generator === "webcodecs-144p" ||
+          Boolean((p as any).isSilentFallback);
+
+        if (isLegacy144p) {
+          return isSilent ? "144p Preview (no sound)" : "144p Preview";
         }
-        return p.isSampled ? "144p Preview" : "Preview";
+        if (isSilent) {
+          return "Preview (no sound)";
+        }
+        return p.isSampled ? "Sampled preview" : "360p Preview";
       }
       return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
-    }
-    if (forcePlayOriginal || (isVid && isSmallVideo)) {
-      return `Original (${formatBytes(item.size)})`;
     }
     return null;
   }, [
@@ -564,6 +605,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     };
 
     async function loadFullMedia() {
+      streamSessionRef.current?.cleanup();
+      streamSessionRef.current = null;
+
       if (!meta.previewable) {
         setIsLoading(false);
         return;
@@ -706,6 +750,45 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       try {
         const shouldLoadPreview =
           isPreviewAvailable && !forcePlayOriginal && !viewOriginalImage;
+
+        if (
+          isVid &&
+          !shouldLoadPreview &&
+          !isLiveVid &&
+          item.size > 250 * 1024 * 1024
+        ) {
+          setLoadProgress("Starting encrypted video stream...");
+          const session = await createVideoStreamSession(
+            item,
+            masterKey,
+            false,
+            (loaded, total) => {
+              if (active) {
+                setLoadProgress(`Streaming video part ${loaded}/${total}...`);
+              }
+            },
+          );
+          if (!active) {
+            session?.cleanup();
+            return;
+          }
+          if (session) {
+            streamSessionRef.current = session;
+            mediaBlobRef.current = null;
+            setMediaBlob(null);
+            setMediaUrl(session.streamUrl);
+            setIsLoading(false);
+            triggerPreloadNearby();
+            return;
+          }
+          setForcePlayOriginal(false);
+          setIsLoading(false);
+          setLoadProgress(
+            "Streaming requires Service Worker support. Download original to watch.",
+          );
+          return;
+        }
+
         const chunksToLoad = shouldLoadPreview
           ? item.preview!.chunks
           : item.chunks;
@@ -841,6 +924,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
 
     return () => {
       active = false;
+      streamSessionRef.current?.cleanup();
+      streamSessionRef.current = null;
       mediaBlobRef.current = null;
       if (tempThumbUrl) {
         URL.revokeObjectURL(tempThumbUrl);
@@ -1815,18 +1900,20 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Segmented Image Preview / Original Switcher (only for renderable web images with distinct previews) */}
+          {/* Segmented Preview / Original Switcher for images & videos with distinct previews */}
           {shouldShowResolutionSwitcher && (
             <div
               className="inline-flex items-center rounded-full bg-white/10 p-0.5 border border-white/10 shrink-0 select-none text-xs mr-1"
               role="group"
-              aria-label="Image resolution mode"
+              aria-label={
+                isVid ? "Video quality mode" : "Image resolution mode"
+              }
             >
               <button
                 type="button"
-                onClick={() => setViewOriginalImage(false)}
+                onClick={() => handleSelectOriginalMode(false)}
                 className={`px-2.5 py-1 rounded-full transition-all font-medium text-xs flex items-center gap-1.5 cursor-pointer ${
-                  !viewOriginalImage
+                  !isViewingOriginal
                     ? "bg-white/20 text-white shadow-xs"
                     : "text-white/60 hover:text-white"
                 }`}
@@ -1835,9 +1922,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setViewOriginalImage(true)}
+                onClick={() => handleSelectOriginalMode(true)}
                 className={`px-2.5 py-1 rounded-full transition-all font-medium text-xs flex items-center gap-1.5 cursor-pointer ${
-                  viewOriginalImage
+                  isViewingOriginal
                     ? "bg-white/20 text-white shadow-xs"
                     : "text-white/60 hover:text-white"
                 }`}
@@ -2250,7 +2337,14 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               </div>
             </div>
           ) : meta.category === "video" || item.preview?.kind === "video" ? (
-            <VideoPlayer src={mediaUrl} autoPlay loop />
+            <VideoPlayer
+              src={mediaUrl}
+              poster={posterUrl || undefined}
+              fileName={item.name}
+              onDownload={handleDownload}
+              autoPlay
+              loop
+            />
           ) : meta.category === "audio" ? (
             <AudioPlayer
               src={mediaUrl}
@@ -2416,9 +2510,9 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                   ? isGeneratingPreview
                     ? "Generating lightweight preview to keep playback smooth and prevent crashes..."
                     : item.size > 250 * 1024 * 1024 && !item.preview
-                      ? "This video is larger than 250 MB and was uploaded without a preview. Download original to watch without browser tab crashes."
+                      ? "This video is larger than 250 MB and was uploaded without a preview. Stream directly if supported or download original to watch without browser tab crashes."
                       : !item.preview
-                        ? "Video preview not generated yet. Click 'Generate preview' below to create and watch it in 144p."
+                        ? "Video preview not generated yet. Click 'Generate preview' below to create and watch it smoothly."
                         : "Preview ready."
                   : "Preview not available for this file type"}
               </p>
@@ -2518,7 +2612,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                             className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Icon name="video" size={14} />
-                            <span>Generate 144p preview</span>
+                            <span>Generate preview</span>
                           </button>
                         )}
                       </>

@@ -8,10 +8,13 @@ import React, {
 
 interface VideoPlayerProps {
   src: string;
+  poster?: string;
+  fileName?: string;
   autoPlay?: boolean;
   loop?: boolean;
   className?: string;
   onEnded?: () => void;
+  onDownload?: () => void;
 }
 
 const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -25,10 +28,13 @@ function formatTime(seconds: number): string {
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   src,
+  poster,
+  fileName,
   autoPlay = true,
   loop: initialLoop = true,
   className = "",
   onEnded,
+  onDownload,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -70,6 +76,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   useEffect(() => {
     setPlaybackError(null);
+    setBufferedPercent(0);
+    setCurrentTime(0);
+    setDuration(0);
   }, [src]);
 
   // Sync volume state
@@ -198,31 +207,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     return ratio * dur;
   }, []);
 
-  const handleScrubberMouseDown = (e: React.MouseEvent) => {
+  const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
     setIsScrubbing(true);
     const targetTime = handleScrubberMove(e.clientX);
     if (targetTime !== undefined && videoRef.current) {
       videoRef.current.currentTime = targetTime;
       setCurrentTime(targetTime);
     }
+  };
 
-    const onMouseMove = (moveEvt: MouseEvent) => {
-      const t = handleScrubberMove(moveEvt.clientX);
-      if (t !== undefined && videoRef.current) {
-        videoRef.current.currentTime = t;
-        setCurrentTime(t);
+  const handleScrubberPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const t = handleScrubberMove(e.clientX);
+    if (isScrubbing && t !== undefined && videoRef.current) {
+      videoRef.current.currentTime = t;
+      setCurrentTime(t);
+    }
+  };
+
+  const handleScrubberPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbing) return;
+    setIsScrubbing(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
       }
-    };
-
-    const onMouseUp = () => {
-      setIsScrubbing(false);
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
+    } catch {}
   };
 
   // Keyboard navigation local to video
@@ -236,10 +250,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         e.stopPropagation();
         togglePlayPause();
       } else if (e.key === "ArrowLeft" || e.key === "j" || e.key === "J") {
+        if (e.key === "ArrowLeft" && e.shiftKey) return;
         e.preventDefault();
         e.stopPropagation();
         seekBy(-5);
       } else if (e.key === "ArrowRight" || e.key === "l" || e.key === "L") {
+        if (e.key === "ArrowRight" && e.shiftKey) return;
         e.preventDefault();
         e.stopPropagation();
         seekBy(5);
@@ -320,6 +336,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       <video
         ref={videoRef}
         src={src}
+        poster={poster}
         autoPlay={autoPlay}
         playsInline
         className="w-full h-full object-contain cursor-pointer"
@@ -389,13 +406,23 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           <p className="text-xs text-white/70 leading-relaxed">
             {playbackError}
           </p>
-          <a
-            href={src}
-            download
-            className="px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium transition-colors border border-white/15 cursor-pointer inline-flex items-center gap-1.5"
-          >
-            <span>Download file to view locally</span>
-          </a>
+          {onDownload ? (
+            <button
+              type="button"
+              onClick={onDownload}
+              className="px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium transition-colors border border-white/15 cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <span>Download {fileName || "original file"}</span>
+            </button>
+          ) : (
+            <a
+              href={src}
+              download={fileName || true}
+              className="px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium transition-colors border border-white/15 cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <span>Download file to view locally</span>
+            </a>
+          )}
         </div>
       )}
 
@@ -470,10 +497,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         {/* Progress / Scrubber Bar */}
         <div
           ref={progressBarRef}
-          onMouseDown={handleScrubberMouseDown}
-          onMouseMove={(e) => handleScrubberMove(e.clientX)}
-          onMouseLeave={() => setHoverTime(null)}
-          className="relative group/bar h-5 w-full mb-2.5 cursor-pointer flex items-center"
+          onPointerDown={handleScrubberPointerDown}
+          onPointerMove={handleScrubberPointerMove}
+          onPointerUp={handleScrubberPointerUp}
+          onPointerCancel={handleScrubberPointerUp}
+          onMouseLeave={() => {
+            if (!isScrubbing) setHoverTime(null);
+          }}
+          className="relative group/bar h-5 w-full mb-2.5 cursor-pointer flex items-center touch-none"
         >
           {/* Track Container: Centered vertically in h-5 */}
           <div className="relative w-full h-1 group-hover/bar:h-1.5 bg-white/20 rounded-full transition-all">
