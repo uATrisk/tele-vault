@@ -11,6 +11,7 @@ import {
   UploadStatus,
 } from "../upload/uploader";
 import { budgetGuard, BudgetStatus } from "../utils/budgetGuard";
+import { CHUNK_PLAIN } from "@televault/crypto";
 import { formatBytes } from "../utils/folderTree";
 import { getFileTypeMeta } from "../utils/fileType";
 
@@ -83,6 +84,8 @@ export function getPlainStageText(item: UploadQueueItem): string {
   }
   if (item.subStatus === "budget_paused")
     return "Waiting (Daily limit reset at 5:30 AM)";
+  if ((item.subStatus as string) === "waiting_tab")
+    return "Waiting (another tab uploading…)";
 
   if (item.subStatus === "rate_limited") {
     const sec = item.cooldownEndsAt
@@ -310,13 +313,14 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         (i) =>
           i.status !== "verified" &&
           i.status !== "skipped" &&
-          i.status !== "ignored",
+          i.status !== "ignored" &&
+          i.status !== "cancelled",
       )
-      .reduce(
-        (acc, i) =>
-          acc + Math.max(1, (i.totalChunks || 1) - (i.uploadedChunks || 0)),
-        0,
-      );
+      .reduce((acc, i) => {
+        const expectedTotal =
+          i.totalChunks || Math.max(1, Math.ceil((i.size || 0) / CHUNK_PLAIN));
+        return acc + Math.max(1, expectedTotal - (i.uploadedChunks || 0));
+      }, 0);
   }, [queue]);
 
   // Summary line text (Requirement 12: Total progress in files and MB, total speed, honest ETA including Telegram pacing)
@@ -346,13 +350,15 @@ export const UploadCenterModal: React.FC<UploadCenterModalProps> = ({
         parts.push(formatSpeed(currentSpeed));
       }
 
-      // Honest ETA including Telegram 3.0s per-chunk pacing floor
-      const minPacingSeconds = remainingChunksCount * 3;
-      const bytesEta =
-        currentSpeed > 0 ? (totalBytes - totalBytesUploaded) / currentSpeed : 0;
-      const honestEta = Math.round(Math.max(bytesEta, minPacingSeconds));
-      if (honestEta > 0) {
-        parts.push(`about ${formatEta(honestEta)} left`);
+      if (uploadingItems.length > 0 || currentSpeed > 0) {
+        // Honest ETA including Telegram 3.0s per-chunk pacing floor
+        const minPacingSeconds = remainingChunksCount * 3;
+        const bytesEta =
+          currentSpeed > 0 ? (totalBytes - totalBytesUploaded) / currentSpeed : 0;
+        const honestEta = Math.round(Math.max(bytesEta, minPacingSeconds));
+        if (honestEta > 0) {
+          parts.push(`about ${formatEta(honestEta)} left`);
+        }
       }
     } else if (failedItems.length > 0) {
       parts.push(

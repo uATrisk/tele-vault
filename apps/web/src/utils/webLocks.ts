@@ -1,27 +1,40 @@
 // Web Locks API multi-tab coordination for upload execution (Section 4)
+// Holds the shared upload lock ONLY while this tab actually has upload work in flight,
+// preventing an idle tab from starving uploads in other tabs or PWA windows.
 
 export type LockStatusListener = (isLeader: boolean) => void;
 
 export class WebLockCoordinator {
   private isLeader = false;
-  private listeners: Set<LockStatusListener> = new Set();
-  private lockAbortController: AbortController | null = null;
   private isStarted = false;
+  private wantLock = false;
+  private requestInFlight = false;
+  private isBlockedByOtherTab = false;
+  private releaseCurrentLock: (() => void) | null = null;
+  private listeners: Set<LockStatusListener> = new Set();
 
   public getIsLeader(): boolean {
+    if (typeof navigator === "undefined" || !("locks" in navigator)) {
+      return true;
+    }
     return this.isLeader;
+  }
+
+  public getIsBlockedByOtherTab(): boolean {
+    return this.isBlockedByOtherTab;
   }
 
   public subscribe(listener: LockStatusListener): () => void {
     this.listeners.add(listener);
-    listener(this.isLeader);
+    listener(this.getIsLeader());
     return () => this.listeners.delete(listener);
   }
 
   private notify() {
+    const leader = this.getIsLeader();
     for (const l of this.listeners) {
       try {
-        l(this.isLeader);
+        l(leader);
       } catch {}
     }
   }
@@ -31,54 +44,108 @@ export class WebLockCoordinator {
     this.isStarted = true;
 
     if (!("locks" in navigator)) {
-      // Fallback: assume leader if Web Locks not supported
       this.isLeader = true;
       this.notify();
       return;
     }
 
-    this.lockAbortController = new AbortController();
+    if (typeof window !== "undefined") {
+      window.addEventListener("beforeunload", () => this.release());
+      window.addEventListener("unload", () => this.release());
+    }
+  }
 
-    // Request the exclusive lock
+  /**
+   * Requests or releases the multi-tab upload lock based on whether this tab
+   * currently has active or queued uploads to run.
+   */
+  public setActive(hasWork: boolean) {
+    if (!this.isStarted) {
+      this.start();
+    }
+    this.wantLock = hasWork;
+
+    if (typeof navigator === "undefined" || !("locks" in navigator)) {
+      this.isLeader = hasWork;
+      this.isBlockedByOtherTab = false;
+      return;
+    }
+
+    if (hasWork) {
+      this.acquireLock();
+    } else {
+      this.release();
+    }
+  }
+
+  private acquireLock() {
+    if (this.isLeader || this.requestInFlight || !this.wantLock) return;
+    if (typeof navigator === "undefined" || !("locks" in navigator)) return;
+
+    this.requestInFlight = true;
+
+    // Flag if another tab genuinely holds the lock after a brief grace window
+    const blockedTimer = setTimeout(() => {
+      if (this.wantLock && !this.isLeader) {
+        this.isBlockedByOtherTab = true;
+        this.notify();
+      }
+    }, 200);
+
     navigator.locks
-      .request(
-        "televault_upload_leader",
-        { signal: this.lockAbortController.signal },
-        async () => {
-          // Lock acquired! This tab is now the upload leader.
-          this.isLeader = true;
-          this.notify();
+      .request("televault_upload_leader", async () => {
+        clearTimeout(blockedTimer);
+        this.requestInFlight = false;
+        this.isBlockedByOtherTab = false;
 
-          // Keep the lock held until page unload or stop()
-          return new Promise<void>((resolve) => {
-            if (this.lockAbortController) {
-              this.lockAbortController.signal.addEventListener("abort", () => {
-                this.isLeader = false;
-                this.notify();
-                resolve();
-              });
-            }
-            if (typeof window !== "undefined") {
-              window.addEventListener("unload", () => {
-                this.isLeader = false;
-                resolve();
-              });
-            }
-          });
-        },
-      )
-      .catch(() => {
-        // Lock request was aborted
+        // If queue became empty or cancelled while waiting, release immediately
+        if (!this.wantLock) {
+          this.isLeader = false;
+          this.notify();
+          return;
+        }
+
+        this.isLeader = true;
+        this.notify();
+
+        await new Promise<void>((resolve) => {
+          if (!this.wantLock) {
+            resolve();
+            return;
+          }
+          this.releaseCurrentLock = resolve;
+        });
+
+        this.releaseCurrentLock = null;
         this.isLeader = false;
         this.notify();
+      })
+      .catch(() => {
+        clearTimeout(blockedTimer);
+        this.requestInFlight = false;
+        this.isBlockedByOtherTab = false;
+        this.isLeader = false;
+        this.notify();
+      })
+      .finally(() => {
+        if (this.wantLock && !this.isLeader && !this.requestInFlight) {
+          this.acquireLock();
+        }
       });
   }
 
-  public stop() {
-    if (this.lockAbortController) {
-      this.lockAbortController.abort();
-      this.lockAbortController = null;
+  private release() {
+    this.wantLock = false;
+    this.isBlockedByOtherTab = false;
+    if (this.releaseCurrentLock) {
+      const fn = this.releaseCurrentLock;
+      this.releaseCurrentLock = null;
+      fn();
     }
+  }
+
+  public stop() {
+    this.release();
     this.isStarted = false;
     this.isLeader = false;
     this.notify();

@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { UploadManager, formatDetailedTechnicalError } from "./uploader";
+import { WebLockCoordinator } from "../utils/webLocks";
+import { getPlainStageText } from "../components/UploadCenterModal";
+import { api } from "../api";
 import { getFileTypeMeta } from "../utils/fileType";
 
 describe("Web Safety & Accuracy Fixes", () => {
@@ -196,6 +199,49 @@ describe("Web Safety & Accuracy Fixes", () => {
       q[3].abortController = ac2;
       mgr.clearMasterKey();
       expect(ac2.signal.aborted).toBe(true);
+    });
+
+    it("WebLockCoordinator acquires only when active and api.downloadChunk retries transient 502s", async () => {
+      const coordinator = new WebLockCoordinator();
+      coordinator.start();
+      coordinator.setActive(true);
+      expect(coordinator.getIsLeader()).toBe(true);
+      coordinator.setActive(false);
+      expect(coordinator.getIsBlockedByOtherTab()).toBe(false);
+
+      expect(
+        getPlainStageText({
+          id: "wt_1",
+          name: "clip.mov",
+          size: 100,
+          progress: 0,
+          bytesUploaded: 0,
+          speed: 0,
+          status: "queued",
+          subStatus: "waiting_tab" as any,
+        }),
+      ).toBe("Waiting (another tab uploading…)");
+
+      const origFetch = globalThis.fetch;
+      let calls = 0;
+      try {
+        globalThis.fetch = async () => {
+          calls++;
+          if (calls === 1) {
+            return new Response(JSON.stringify({ ok: false, error: "Upstream 502" }), {
+              status: 502,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          return new Response(new Uint8Array([7, 8, 9]), { status: 200 });
+        };
+
+        const bytes = await api.downloadChunk("file_retry_test");
+        expect(calls).toBe(2);
+        expect(Array.from(bytes)).toEqual([7, 8, 9]);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
     });
   });
 });

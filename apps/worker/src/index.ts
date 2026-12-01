@@ -1129,9 +1129,15 @@ app.get("/api/chunks/:fileId", async (c) => {
         },
       );
     }
+    const errStatus =
+      err?.status === 404 || /wrong file_id|file not found/i.test(err?.message || "")
+        ? 404
+        : err?.status === 504 || /timed out|abort/i.test(err?.message || "")
+          ? 504
+          : 502;
     return c.json(
       { ok: false, error: tg.sanitize(err.message || "Chunk download failed") },
-      404,
+      errStatus,
     );
   }
 });

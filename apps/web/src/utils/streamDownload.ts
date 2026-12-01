@@ -37,16 +37,64 @@ export function isUntrustedMimeOrExt(name: string, mime: string): boolean {
 }
 
 /**
+ * Fetches & decrypts remaining chunks with bounded concurrency (up to 3 in flight)
+ * while delivering decrypted chunks strictly in ascending index order.
+ */
+async function consumeOrderedChunks(
+  totalChunks: number,
+  fetchChunk: (idx: number) => Promise<Uint8Array>,
+  chunk0Promise: Promise<Uint8Array | null>,
+  onChunk: (idx: number, plainBytes: Uint8Array) => Promise<void> | void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (totalChunks === 0) return;
+
+  const CONCURRENCY = 3;
+  const inFlight = new Map<number, Promise<Uint8Array>>();
+
+  const enqueue = (idx: number) => {
+    if (idx < totalChunks && !inFlight.has(idx)) {
+      const p = fetchChunk(idx);
+      p.catch(() => {});
+      inFlight.set(idx, p);
+    }
+  };
+
+  try {
+    for (let k = 1; k < Math.min(totalChunks, 1 + CONCURRENCY); k++) {
+      enqueue(k);
+    }
+
+    const chunk0Bytes = await chunk0Promise;
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (!chunk0Bytes) throw new Error("Failed to load initial chunk");
+    await onChunk(0, chunk0Bytes);
+
+    for (let idx = 1; idx < totalChunks; idx++) {
+      enqueue(idx + CONCURRENCY);
+      const p = inFlight.get(idx)!;
+      inFlight.delete(idx);
+      const currentBytes = await p;
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      await onChunk(idx, currentBytes);
+    }
+  } finally {
+    if (inFlight.size > 0) {
+      await Promise.allSettled(inFlight.values());
+    }
+  }
+}
+
+/**
  * Downloads and decrypts a file from Telegram.
  *
  * Performance & Safety Features:
  * 1. Instant Save: If existingBlob is provided (already loaded in viewer), writes directly
  *    to disk without any network requests (0-50ms).
- * 2. Pre-fetching: Chunk 0 download is initiated concurrently while the user interacts with
- *    the native OS file picker dialog, eliminating dialog idle time.
- * 3. Pipelined Streaming: Pre-fetches Chunk N+1 while Chunk N is being decrypted & written,
- *    overlapping network latency with I/O and halving multi-chunk download times.
- * 4. Bounded RAM: Streaming path holds at most 2 chunks in memory at any time.
+ * 2. Pre-fetching: File picker dialog opens immediately under user gesture while Chunk 0 prefetches.
+ * 3. Parallel Pipelining: Downloads up to 3 chunks concurrently while writing and incrementally
+ *    hashing chunks strictly in order.
+ * 4. Bounded RAM: Streaming path holds at most 3 chunks in memory at any time.
  * 5. Safe Fallback: Browsers without showSaveFilePicker receive sandboxed Blob download.
  */
 export async function downloadItemFile({
@@ -62,7 +110,7 @@ export async function downloadItemFile({
   }
   const totalChunks = item.chunks?.length || 0;
 
-  // 1. Resolve File System Access API picker if available
+  // 1. Resolve File System Access API picker synchronously while user activation is fresh
   const picker =
     saveFilePicker ||
     (typeof window !== "undefined" &&
@@ -100,7 +148,6 @@ export async function downloadItemFile({
       }
     }
 
-    // Fallback if picker not supported or denied
     const isUntrusted = isUntrustedMimeOrExt(item.name, item.mime);
     const safeBlob = isUntrusted
       ? new Blob([existingBlob], { type: "application/octet-stream" })
@@ -121,7 +168,17 @@ export async function downloadItemFile({
     return { streamed: false, blob: safeBlob };
   }
 
-  // --- PATH B: Network Download with Pipelining & Prefetching ---
+  // --- PATH B: Network Download with Ordered 3-Chunk Concurrency ---
+  // Open picker immediately before async key derivation so user gesture never expires
+  const pickerPromise: Promise<{ handle: any; aborted: boolean }> = picker
+    ? picker({ suggestedName: item.name })
+        .then((handle: any) => ({ handle, aborted: false }))
+        .catch((err: any) => ({
+          handle: null,
+          aborted: err?.name === "AbortError",
+        }))
+    : Promise.resolve({ handle: null, aborted: false });
+
   const fileKey = await deriveSubkey(masterKey, `file/${item.id}`);
   const fileIdBytes = hexToBytes(item.id);
 
@@ -133,7 +190,6 @@ export async function downloadItemFile({
     return decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
   };
 
-  // Prefetch Chunk 0 concurrently while the user is choosing the destination in the OS file picker
   let chunk0Error: any = null;
   const chunk0Promise =
     totalChunks > 0
@@ -143,79 +199,53 @@ export async function downloadItemFile({
         })
       : Promise.resolve(new Uint8Array(0));
 
-  if (picker) {
-    let fileHandle: any = null;
+  const pickerResult = await pickerPromise;
+  if (pickerResult.aborted) {
+    return { streamed: true, cancelled: true };
+  }
+
+  const fileHandle = pickerResult.handle;
+
+  if (fileHandle) {
+    const writable = await fileHandle.createWritable();
+    const hasher = createIncrementalSha256();
     try {
-      fileHandle = await picker({ suggestedName: item.name });
+      await consumeOrderedChunks(
+        totalChunks,
+        fetchAndDecryptChunk,
+        chunk0Promise.then((res) => {
+          if (chunk0Error) throw chunk0Error;
+          return res;
+        }),
+        async (idx, plainBytes) => {
+          hasher.update(plainBytes);
+          await writable.write(plainBytes);
+          onProgress?.(idx + 1, totalChunks);
+        },
+        signal,
+      );
+
+      const digest = hasher.digestHex();
+      if (item.sha256 && digest !== item.sha256) {
+        throw new Error(
+          `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
+        );
+      }
+      await writable.close();
+      if (totalChunks === 0) onProgress?.(0, 0);
+      return { streamed: true };
     } catch (err: any) {
-      if (err?.name === "AbortError") {
+      if (typeof writable.abort === "function") {
+        await writable.abort().catch(() => {});
+      }
+      if (err?.name === "AbortError" || signal?.aborted) {
         return { streamed: true, cancelled: true };
       }
-      fileHandle = null;
-    }
-
-    if (fileHandle) {
-      const writable = await fileHandle.createWritable();
-      const hasher = createIncrementalSha256();
-      try {
-        if (totalChunks === 0) {
-          const digest = hasher.digestHex();
-          if (item.sha256 && digest !== item.sha256) {
-            throw new Error(
-              `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
-            );
-          }
-          await writable.close();
-          onProgress?.(0, 0);
-          return { streamed: true };
-        }
-
-        // Start prefetching chunk 1 while waiting for chunk 0 & writing it
-        let nextChunkPromise: Promise<Uint8Array> | null =
-          totalChunks > 1 ? fetchAndDecryptChunk(1) : null;
-
-        const chunk0Bytes = await chunk0Promise;
-        if (chunk0Error) throw chunk0Error;
-        if (!chunk0Bytes) throw new Error("Failed to load initial chunk");
-
-        hasher.update(chunk0Bytes);
-        await writable.write(chunk0Bytes);
-        onProgress?.(1, totalChunks);
-
-        for (let idx = 1; idx < totalChunks; idx++) {
-          const nextIdx = idx + 1;
-          const chunkToFetchNext =
-            nextIdx < totalChunks ? fetchAndDecryptChunk(nextIdx) : null;
-
-          const currentBytes = await nextChunkPromise!;
-          nextChunkPromise = chunkToFetchNext;
-
-          hasher.update(currentBytes);
-          await writable.write(currentBytes);
-          onProgress?.(idx + 1, totalChunks);
-        }
-
-        const digest = hasher.digestHex();
-        if (item.sha256 && digest !== item.sha256) {
-          throw new Error(
-            `SHA-256 verification failed on download: expected ${item.sha256}, got ${digest}`,
-          );
-        }
-        await writable.close();
-        return { streamed: true };
-      } catch (err: any) {
-        if (typeof writable.abort === "function") {
-          await writable.abort().catch(() => {});
-        }
-        if (err?.name === "AbortError" || signal?.aborted) {
-          return { streamed: true, cancelled: true };
-        }
-        throw err;
-      }
+      throw err;
     }
   }
 
-  // --- Fallback: Pipelined buffering into Blob for browsers without showSaveFilePicker ---
+  // --- Fallback: Parallel-pipelined buffering into Blob when showSaveFilePicker unavailable ---
   let rawBlob: Blob;
   if (totalChunks === 0) {
     rawBlob = new Blob([], { type: item.mime });
@@ -224,29 +254,20 @@ export async function downloadItemFile({
       const decryptedChunks: Uint8Array[] = [];
       const hasher = createIncrementalSha256();
 
-      let nextChunkPromise: Promise<Uint8Array> | null =
-        totalChunks > 1 ? fetchAndDecryptChunk(1) : null;
-
-      const chunk0Bytes = await chunk0Promise;
-      if (chunk0Error) throw chunk0Error;
-      if (!chunk0Bytes) throw new Error("Failed to load initial chunk");
-
-      hasher.update(chunk0Bytes);
-      decryptedChunks.push(chunk0Bytes);
-      onProgress?.(1, totalChunks);
-
-      for (let idx = 1; idx < totalChunks; idx++) {
-        const nextIdx = idx + 1;
-        const chunkToFetchNext =
-          nextIdx < totalChunks ? fetchAndDecryptChunk(nextIdx) : null;
-
-        const currentBytes = await nextChunkPromise!;
-        nextChunkPromise = chunkToFetchNext;
-
-        hasher.update(currentBytes);
-        decryptedChunks.push(currentBytes);
-        onProgress?.(idx + 1, totalChunks);
-      }
+      await consumeOrderedChunks(
+        totalChunks,
+        fetchAndDecryptChunk,
+        chunk0Promise.then((res) => {
+          if (chunk0Error) throw chunk0Error;
+          return res;
+        }),
+        (idx, plainBytes) => {
+          hasher.update(plainBytes);
+          decryptedChunks.push(plainBytes);
+          onProgress?.(idx + 1, totalChunks);
+        },
+        signal,
+      );
 
       const digest = hasher.digestHex();
       if (item.sha256 && digest !== item.sha256) {

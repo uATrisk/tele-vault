@@ -19,6 +19,8 @@ import { Icon } from "./ui/Icon";
 import { IconButton } from "./ui/IconButton";
 import { Button } from "./ui/Button";
 import { Tooltip } from "./ui/Tooltip";
+import { toast } from "./ui/Toaster";
+import { downloadItemFile } from "../utils/streamDownload";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioPlayer } from "./AudioPlayer";
 import { PdfViewer } from "./PdfViewer";
@@ -1151,7 +1153,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       if (err?.name === "AbortError" || downloadAbortRef.current?.signal.aborted) {
         return;
       }
-      alert(
+      toast.error(
         "Live Photo bundle download failed: " +
           (err?.message || "Unknown error"),
       );
@@ -1180,9 +1182,15 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     };
   }, []);
 
-  // Download media file
+  // Download media file (click again while downloading to cancel)
   const handleDownload = useCallback(async () => {
-    if (isDownloading) return;
+    if (isDownloading) {
+      downloadAbortRef.current?.abort();
+      setIsDownloading(false);
+      setDownloadProgress(null);
+      toast.info("Download cancelled");
+      return;
+    }
     try {
       if (!masterKey) return;
       downloadAbortRef.current?.abort();
@@ -1192,7 +1200,6 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       setIsDownloading(true);
       setDownloadProgress(null);
 
-      const { downloadItemFile } = await import("../utils/streamDownload");
       const isRawImage = /\.(dng|raw|cr2|nef|arw|tiff?|heic|heif)$/i.test(
         item.name,
       );
@@ -1212,7 +1219,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
       if (err?.name === "AbortError" || downloadAbortRef.current?.signal.aborted) {
         return;
       }
-      alert("Download failed: " + (err?.message || "Unknown error"));
+      toast.error("Download failed: " + (err?.message || "Unknown error"));
     } finally {
       setIsDownloading(false);
       setDownloadProgress(null);
@@ -1991,9 +1998,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               aria-label="Download"
               data-testid="download-original-btn"
               onClick={handleDownload}
-              disabled={isDownloading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white font-medium text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-              title="Download file"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-accent hover:bg-accent/90 active:bg-accent/80 text-white font-medium text-xs shadow-xs transition-colors cursor-pointer shrink-0"
+              title={isDownloading ? "Click to cancel download" : "Download file"}
             >
               {isDownloading ? (
                 <Icon name="spinner" className="animate-spin" size={14} />
@@ -2003,8 +2009,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               <span>
                 {isDownloading
                   ? downloadProgress
-                    ? `Saving (${downloadProgress})...`
-                    : "Saving..."
+                    ? `Saving (${downloadProgress}) · Cancel`
+                    : "Saving · Cancel"
                   : "Download"}
               </span>
             </button>
@@ -2620,9 +2626,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                     <button
                       type="button"
                       onClick={handleDownload}
-                      disabled={isDownloading}
                       data-testid="download-original-card-btn"
-                      className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full sm:w-auto px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 font-medium text-xs transition-colors border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {isDownloading ? (
                         <Icon
@@ -2636,8 +2641,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                       <span>
                         {isDownloading
                           ? downloadProgress
-                            ? `Saving (${downloadProgress})...`
-                            : "Saving..."
+                            ? `Saving (${downloadProgress}) · Cancel`
+                            : "Saving · Cancel"
                           : `Download original (${formatBytes(item.size)})`}
                       </span>
                     </button>
@@ -2648,8 +2653,7 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
               <button
                 type="button"
                 onClick={handleDownload}
-                disabled={isDownloading}
-                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 disabled:opacity-50 transition-colors shadow-md flex items-center gap-2 cursor-pointer"
+                className="px-5 py-2.5 rounded-full bg-accent text-white font-medium text-sm hover:brightness-110 transition-colors shadow-md flex items-center gap-2 cursor-pointer"
               >
                 {isDownloading ? (
                   <Icon name="spinner" className="animate-spin" size={16} />
@@ -2659,8 +2663,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
                 <span>
                   {isDownloading
                     ? downloadProgress
-                      ? `Saving (${downloadProgress})...`
-                      : "Saving..."
+                      ? `Saving (${downloadProgress}) · Cancel`
+                      : "Saving · Cancel"
                     : "Download file"}
                 </span>
               </button>

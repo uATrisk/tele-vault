@@ -38,31 +38,34 @@ async function fetchAndDecryptItem(
   const totalChunks = item.chunks?.length || 0;
   if (totalChunks === 0) return new Uint8Array(0);
 
-  const fetchChunk = async (idx: number): Promise<Uint8Array> => {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const c = item.chunks[idx];
-    const cipherBytes = await api.downloadChunk(c.fileId, signal);
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    return decryptChunk(fileKey, fileIdBytes, idx, totalChunks, cipherBytes);
-  };
+  const decryptedChunks: Uint8Array[] = new Array(totalChunks);
+  const CONCURRENCY = Math.min(3, totalChunks);
+  let nextIdx = 0;
 
-  const decryptedChunks: Uint8Array[] = [];
+  const workers = Array.from({ length: CONCURRENCY }, async () => {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= totalChunks) return;
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const c = item.chunks[idx];
+      const cipherBytes = await api.downloadChunk(c.fileId, signal);
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      decryptedChunks[idx] = await decryptChunk(
+        fileKey,
+        fileIdBytes,
+        idx,
+        totalChunks,
+        cipherBytes,
+      );
+    }
+  });
+
+  await Promise.all(workers);
+
   let totalBytes = 0;
-
-  let nextChunkPromise = totalChunks > 1 ? fetchChunk(1) : null;
-  let currentBytes = await fetchChunk(0);
-  decryptedChunks.push(currentBytes);
-  totalBytes += currentBytes.byteLength;
-
-  for (let idx = 1; idx < totalChunks; idx++) {
-    const nextIdx = idx + 1;
-    const chunkToFetchNext = nextIdx < totalChunks ? fetchChunk(nextIdx) : null;
-    currentBytes = await nextChunkPromise!;
-    nextChunkPromise = chunkToFetchNext;
-    decryptedChunks.push(currentBytes);
-    totalBytes += currentBytes.byteLength;
+  for (const chunk of decryptedChunks) {
+    totalBytes += chunk.byteLength;
   }
-
   const fullBuffer = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of decryptedChunks) {

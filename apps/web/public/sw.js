@@ -48,7 +48,15 @@ self.addEventListener("message", async (event) => {
   }
 
   if (event.data.type === "REGISTER_STREAM") {
-    const { id, mime, size, chunkSize, totalChunks, initialChunk } = event.data;
+    const {
+      id,
+      mime,
+      size,
+      chunkSize,
+      totalChunks,
+      initialChunk,
+      downloadFilename,
+    } = event.data;
     try {
       try {
         await self.clients.claim();
@@ -60,6 +68,10 @@ self.addEventListener("message", async (event) => {
         size: Number(size),
         chunkSize: Number(chunkSize) || 16 * 1024 * 1024,
         totalChunks: Number(totalChunks) || 1,
+        downloadFilename:
+          typeof downloadFilename === "string" && downloadFilename.length > 0
+            ? downloadFilename
+            : null,
         chunkCache: new Map(),
       };
 
@@ -115,7 +127,7 @@ async function getChunk(session, chunkIndex) {
     for (const client of clientList) {
       const response = await new Promise((resolve) => {
         const channel = new MessageChannel();
-        const timeout = setTimeout(() => resolve(null), 15000);
+        const timeout = setTimeout(() => resolve(null), 90000);
         channel.port1.onmessage = (e) => {
           clearTimeout(timeout);
           resolve(e.data);
@@ -185,14 +197,21 @@ async function handleStreamRequest(request, session) {
         }
       },
     });
+    const headers = {
+      "Content-Type": session.mime,
+      "Content-Length": String(totalSize),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-cache, no-store",
+    };
+    if (session.downloadFilename) {
+      const asciiName = session.downloadFilename.replace(/["\\\r\n]/g, "_");
+      const utf8Name = encodeURIComponent(session.downloadFilename);
+      headers["Content-Disposition"] =
+        `attachment; filename="${asciiName}"; filename*=UTF-8''${utf8Name}`;
+    }
     return new Response(stream, {
       status: 200,
-      headers: {
-        "Content-Type": session.mime,
-        "Content-Length": String(totalSize),
-        "Accept-Ranges": "bytes",
-        "Cache-Control": "no-cache, no-store",
-      },
+      headers,
     });
   }
 

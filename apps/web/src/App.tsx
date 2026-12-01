@@ -34,6 +34,7 @@ import { getFileTypeMeta } from "./utils/fileType";
 import { matchItemSearch } from "./utils/searchFilter";
 import { videoThumbnailRepairManager } from "./utils/repairThumbnails";
 import { thumbnailQueue } from "./utils/thumbnailQueue";
+import { downloadItemFile } from "./utils/streamDownload";
 
 const LoginScreen = React.lazy(() =>
   import("./components/LoginScreen").then((m) => ({ default: m.LoginScreen })),
@@ -198,6 +199,7 @@ export const App: React.FC = () => {
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [usedBytes, setUsedBytes] = useState(0);
   const [zipProgress, setZipProgress] = useState<string | null>(null);
+  const zipAbortRef = useRef<AbortController | null>(null);
 
   // Settings initial tab & Storage Modal & Fly Animation
   const [settingsInitialTab, setSettingsInitialTab] = useState<
@@ -1754,6 +1756,10 @@ export const App: React.FC = () => {
     }
 
     try {
+      zipAbortRef.current?.abort();
+      const ac = new AbortController();
+      zipAbortRef.current = ac;
+
       setZipProgress(`Preparing export...`);
       const { exportItemsAsZip } = await import("./utils/zipExport");
       const filename = `televault-export-${new Date().toISOString().slice(0, 10)}.zip`;
@@ -1762,12 +1768,13 @@ export const App: React.FC = () => {
         allItems: items,
         masterKey,
         suggestedFilename: filename,
+        signal: ac.signal,
         onProgress: (p) => {
           setZipProgress(`${p.currentName} (${p.current}/${p.total})`);
         },
       });
 
-      if (!result) return;
+      if (!result || ac.signal.aborted) return;
 
       if (result instanceof Blob) {
         const url = URL.createObjectURL(result);
@@ -1782,18 +1789,34 @@ export const App: React.FC = () => {
 
       setSelectedIds(new Set());
     } catch (err: any) {
-      alert(`ZIP Download failed: ${err.message || "Unknown error"}`);
+      if (err?.name === "AbortError" || zipAbortRef.current?.signal.aborted) {
+        toast.info("ZIP export cancelled");
+        return;
+      }
+      toast.error(`ZIP Download failed: ${err?.message || "Unknown error"}`);
     } finally {
+      zipAbortRef.current = null;
       setZipProgress(null);
     }
   };
 
   const handleDownloadItem = async (item: ItemManifest) => {
     if (!masterKey) return;
+    const toastId = `dl-${item.id}`;
+    const ac = new AbortController();
+    const cancelAction = {
+      label: "Cancel",
+      onClick: () => {
+        ac.abort();
+        toast.dismiss(toastId);
+      },
+    };
     try {
       if (item.kind === "folder") {
-        const toastId = `dl-${item.id}`;
-        toast.loading(`Preparing ${item.name}...`, { id: toastId });
+        toast.loading(`Preparing ${item.name}...`, {
+          id: toastId,
+          action: cancelAction,
+        });
         const { exportItemsAsZip } = await import("./utils/zipExport");
         const filename = `${item.name}.zip`;
         const result = await exportItemsAsZip({
@@ -1801,14 +1824,15 @@ export const App: React.FC = () => {
           allItems: items,
           masterKey,
           suggestedFilename: filename,
+          signal: ac.signal,
           onProgress: (p) => {
             toast.loading(
               `Downloading ${item.name}: ${p.currentName} (${p.current}/${p.total})...`,
-              { id: toastId },
+              { id: toastId, action: cancelAction },
             );
           },
         });
-        if (!result) {
+        if (!result || ac.signal.aborted) {
           toast.dismiss(toastId);
           return;
         }
@@ -1826,25 +1850,35 @@ export const App: React.FC = () => {
         return;
       }
 
-      const toastId = `dl-${item.id}`;
-      toast.loading(`Downloading ${item.name}...`, { id: toastId });
-      const { downloadItemFile } = await import("./utils/streamDownload");
+      toast.loading(`Downloading ${item.name}...`, {
+        id: toastId,
+        action: cancelAction,
+      });
       const res = await downloadItemFile({
         item,
         masterKey,
+        signal: ac.signal,
         onProgress: (part, total) => {
           toast.loading(`Downloading ${item.name} (${part}/${total})...`, {
             id: toastId,
+            action: cancelAction,
           });
         },
       });
-      if (res.cancelled) {
+      if (res.cancelled || ac.signal.aborted) {
         toast.dismiss(toastId);
         return;
       }
       toast.success(`Downloaded ${item.name}`, { id: toastId });
-    } catch {
-      toast.error(`Download failed: ${item.name}`, { id: `dl-${item.id}` });
+    } catch (err: any) {
+      if (err?.name === "AbortError" || ac.signal.aborted) {
+        toast.dismiss(toastId);
+        return;
+      }
+      toast.error(
+        `Download failed: ${item.name}${err?.message ? ` (${err.message})` : ""}`,
+        { id: toastId },
+      );
     }
   };
 
@@ -2621,6 +2655,13 @@ export const App: React.FC = () => {
             <p className="text-xs text-text-secondary font-mono">
               {zipProgress}
             </p>
+            <button
+              type="button"
+              onClick={() => zipAbortRef.current?.abort()}
+              className="px-4 py-1.5 rounded-full border border-divider/50 hover:bg-hover text-xs font-medium text-text-primary cursor-pointer transition-colors"
+            >
+              Cancel export
+            </button>
           </div>
         </div>
       )}

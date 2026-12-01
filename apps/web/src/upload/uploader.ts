@@ -175,7 +175,9 @@ export type UploadListener = (items: UploadQueueItem[]) => void;
 
 export class UploadManager {
   private queue: UploadQueueItem[] = [];
-  private activeUploads = 0;
+  private activeUploadIds = new Set<string>();
+  private activeRunTokens = new Map<string, number>();
+  private runTokenCounter = 0;
   private maxConcurrentFiles = 1; // 1 concurrent file per Telegram chat prevents 429 collision
   private consecutiveSuccesses = 0;
   private readonly minConcurrency = 1;
@@ -238,7 +240,14 @@ export class UploadManager {
       webLockCoordinator.start();
       webLockCoordinator.subscribe((isLeader) => {
         if (isLeader) {
+          for (const q of this.queue) {
+            if ((q.subStatus as string) === "waiting_tab") {
+              q.subStatus = undefined;
+            }
+          }
           this.processQueue();
+        } else {
+          this.throttledNotify(true);
         }
       });
 
@@ -339,7 +348,7 @@ export class UploadManager {
 
   public hasActiveUploads(): boolean {
     return (
-      this.activeUploads > 0 ||
+      this.activeUploadIds.size > 0 ||
       this.activeVerifications.size > 0 ||
       this.queue.some(
         (q) =>
@@ -355,6 +364,21 @@ export class UploadManager {
               q.subStatus === "waiting_connection")),
       )
     );
+  }
+
+  private syncLockState() {
+    const needsLock =
+      this.activeUploadIds.size > 0 ||
+      this.queue.some(
+        (q) =>
+          Boolean(q.file) &&
+          (q.status === "queued" ||
+            q.status === "uploading" ||
+            q.status === "hashing" ||
+            q.status === "processing" ||
+            q.status === "committing"),
+      );
+    webLockCoordinator.setActive(needsLock);
   }
 
   public getActiveUploads(): number {
@@ -826,13 +850,17 @@ export class UploadManager {
       item.status = "paused";
       item.subStatus = undefined;
       item.cooldownEndsAt = undefined;
+      this.activeUploadIds.delete(id);
+      this.activeRunTokens.delete(id);
       if (item.abortController) {
         try {
           item.abortController.abort();
         } catch {}
       }
+      this.syncLockState();
       this.notify();
       this.sendKeepalive();
+      this.processQueue();
     }
   }
 
@@ -847,6 +875,8 @@ export class UploadManager {
         item.status = "paused";
         item.subStatus = undefined;
         item.cooldownEndsAt = undefined;
+        this.activeUploadIds.delete(item.id);
+        this.activeRunTokens.delete(item.id);
         if (item.abortController) {
           try {
             item.abortController.abort();
@@ -854,6 +884,7 @@ export class UploadManager {
         }
       }
     }
+    this.syncLockState();
     this.notify();
     this.sendKeepalive();
   }
@@ -913,9 +944,12 @@ export class UploadManager {
     const idx = this.queue.findIndex((q) => q.id === id);
     if (idx !== -1) {
       const item = this.queue[idx];
-      item.abortController?.abort();
+      this.activeUploadIds.delete(id);
+      this.activeRunTokens.delete(id);
       item.status = "cancelled";
       item.subStatus = "cleaning" as any;
+      item.abortController?.abort();
+      this.syncLockState();
       this.notify();
       this.processQueue();
 
@@ -1175,7 +1209,10 @@ export class UploadManager {
 
   private async processQueue() {
     if (!this.masterKey) return;
-    if (!this.isOnline) return;
+    if (!this.isOnline) {
+      this.syncLockState();
+      return;
+    }
 
     // Check budget guard auto-pause (Section 5.5)
     if (budgetGuard.getStatus().isPaused) {
@@ -1184,34 +1221,58 @@ export class UploadManager {
           item.subStatus = "budget_paused";
         }
       }
+      this.syncLockState();
       this.throttledNotify(true);
       return;
     }
 
-    if (this.activeUploads >= this.maxConcurrentFiles) return;
+    this.syncLockState();
 
-    // Multi-tab coordination via Web Locks
-    if (!webLockCoordinator.getIsLeader()) {
-      return;
-    }
+    if (this.activeUploadIds.size >= this.maxConcurrentFiles) return;
 
-    const nextItem = this.queue.find((q) => q.status === "queued" && q.file);
+    const nextItem = this.queue.find(
+      (q) => q.status === "queued" && q.file && !this.activeUploadIds.has(q.id),
+    );
     if (!nextItem) {
-      if (this.activeUploads === 0 && this.activeVerifications.size === 0) {
+      if (
+        this.activeUploadIds.size === 0 &&
+        this.activeVerifications.size === 0
+      ) {
         releaseWakeLock().catch(() => {});
       }
       return;
     }
 
-    this.activeUploads++;
+    // Multi-tab coordination via on-demand Web Locks
+    if (!webLockCoordinator.getIsLeader()) {
+      if (webLockCoordinator.getIsBlockedByOtherTab()) {
+        for (const item of this.queue) {
+          if (item.status === "queued") {
+            item.subStatus = "waiting_tab" as any;
+          }
+        }
+        this.throttledNotify(true);
+      }
+      return;
+    }
+
+    this.activeUploadIds.add(nextItem.id);
+    const runToken = ++this.runTokenCounter;
+    this.activeRunTokens.set(nextItem.id, runToken);
     acquireWakeLock().catch(() => {});
     nextItem.status = "hashing";
+    nextItem.subStatus = "hashing";
     this.notify();
 
     try {
       await this.uploadFile(nextItem);
-      this.recordSuccess();
+      if (this.activeRunTokens.get(nextItem.id) === runToken) {
+        this.recordSuccess();
+      }
     } catch (err: any) {
+      if (this.activeRunTokens.get(nextItem.id) !== runToken) {
+        return;
+      }
       if (
         (nextItem.status as UploadStatus) === "paused" ||
         (nextItem.status as UploadStatus) === "cancelled" ||
@@ -1332,7 +1393,11 @@ export class UploadManager {
       }
       this.notify();
     } finally {
-      this.activeUploads--;
+      if (this.activeRunTokens.get(nextItem.id) === runToken) {
+        this.activeRunTokens.delete(nextItem.id);
+        this.activeUploadIds.delete(nextItem.id);
+      }
+      this.syncLockState();
       this.processQueue();
     }
   }
@@ -1395,7 +1460,10 @@ export class UploadManager {
 
       // Server sync on resume (Section 5.1): sync with pending_chunks
       try {
-        const serverStatus = await api.getPendingUpload(jobRecord.id);
+        const serverStatus = await api.getPendingUpload(
+          jobRecord.id,
+          item.abortController?.signal,
+        );
         if (serverStatus.ok && Array.isArray(serverStatus.chunks)) {
           for (const sc of serverStatus.chunks) {
             if (!jobRecord.confirmedChunks.some((c) => c.idx === sc.idx)) {
@@ -1411,9 +1479,18 @@ export class UploadManager {
       } catch {}
     }
 
-    // Upfront duplicate content check: stream SHA-256 in 4 MiB slices to avoid full-file RAM buffer
+    // Upfront duplicate content check: only pre-hash when an item with matching size exists
+    // (or only hashes are loaded), saving a full extra disk read on unique files.
     let upfrontSha256: string | null = null;
+    const mayHaveDuplicate =
+      (this.existingVaultItems.length === 0 && this.existingHashes.size > 0) ||
+      this.existingVaultItems.some(
+        (ex) =>
+          ex.size === file.size &&
+          (ex.parentId || null) === (item.parentId || null),
+      );
     if (
+      mayHaveDuplicate &&
       file.size <= 150 * 1024 * 1024 &&
       !isZeroByte &&
       jobRecord.confirmedChunks.length === 0
@@ -1684,8 +1761,15 @@ export class UploadManager {
             jobRecord.id,
             i,
             encryptedChunk,
-            (chunkLoaded) => {
-              const totalSent = bytesSentSinceStart + chunkLoaded;
+            (chunkLoaded, chunkTotal) => {
+              const plainChunkSize = end - start;
+              const ratio =
+                chunkTotal > 0 ? Math.min(1, chunkLoaded / chunkTotal) : 0;
+              // Reserve final 10% of the chunk's bytes until Telegram confirms receipt
+              const creditedChunkBytes = Math.round(
+                plainChunkSize * ratio * 0.9,
+              );
+              const totalSent = bytesSentSinceStart + creditedChunkBytes;
               item.bytesUploaded = Math.min(file.size, totalSent);
               item.progress = Math.min(
                 98,
@@ -1903,8 +1987,45 @@ export class UploadManager {
       );
     }
 
-    // 6. Extract media metadata & thumbnail (awaited from early promise)
-    const mediaMeta = await mediaMetaPromise;
+    // 6. Extract media metadata & thumbnail (bounded so slow/corrupt headers cannot stall upload)
+    const fallbackMeta = {
+      width: null as number | null,
+      height: null as number | null,
+      durationMs: null as number | null,
+      takenAt: new Date(file.lastModified).toISOString(),
+      thumbnailBytes: new Uint8Array(0),
+      thumbHash: null as string | null,
+      previewReason: null as string | null,
+    };
+    const mediaMeta = await new Promise<Awaited<typeof mediaMetaPromise>>(
+      (resolve, reject) => {
+        const sig = item.abortController?.signal;
+        if (sig?.aborted) {
+          reject(new Error("Upload aborted"));
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new Error("Upload aborted"));
+        };
+        const timer = setTimeout(() => {
+          sig?.removeEventListener("abort", onAbort);
+          resolve(fallbackMeta as any);
+        }, 20_000);
+        sig?.addEventListener("abort", onAbort, { once: true });
+        mediaMetaPromise
+          .then((res) => {
+            clearTimeout(timer);
+            sig?.removeEventListener("abort", onAbort);
+            resolve(res);
+          })
+          .catch((err) => {
+            clearTimeout(timer);
+            sig?.removeEventListener("abort", onAbort);
+            reject(err);
+          });
+      },
+    );
 
     // 7. Encrypt Manifest & Thumbnail (and upload preview if available)
     if (
@@ -2084,15 +2205,18 @@ export class UploadManager {
     ) {
       return;
     }
-    await api.commitItem({
-      id: jobRecord.itemId,
-      manifest: bytesToHex(encryptedManifest),
-      thumb: bytesToHex(encryptedThumb),
-      chunks: [...confirmedChunks, ...previewChunksForDb],
-      sizeBytes: file.size,
-      chunkCount: totalChunks,
-      uploadId: jobRecord.id,
-    });
+    await api.commitItem(
+      {
+        id: jobRecord.itemId,
+        manifest: bytesToHex(encryptedManifest),
+        thumb: bytesToHex(encryptedThumb),
+        chunks: [...confirmedChunks, ...previewChunksForDb],
+        sizeBytes: file.size,
+        chunkCount: totalChunks,
+        uploadId: jobRecord.id,
+      },
+      item.abortController?.signal,
+    );
     const commitWrites =
       1 +
       3 +
@@ -2114,7 +2238,10 @@ export class UploadManager {
     ).catch((err) => {
       // Invariant I1: Any verification failure must be shown and retried, never hidden
       this.activeVerifications.delete(item.id);
-      if (this.activeUploads === 0 && this.activeVerifications.size === 0) {
+      if (
+        this.activeUploadIds.size === 0 &&
+        this.activeVerifications.size === 0
+      ) {
         releaseWakeLock().catch(() => {});
       }
       item.status = "failed";
@@ -2158,29 +2285,49 @@ export class UploadManager {
         verifyAttempts++;
         try {
           const readbackHasher = createIncrementalSha256();
+          const CONCURRENCY = Math.min(3, orderedChunks.length);
+          const decryptedMap = new Array<Uint8Array | undefined>(
+            orderedChunks.length,
+          );
+          let nextDownloadIdx = 0;
+          let nextHashIdx = 0;
 
-          for (let cIdx = 0; cIdx < orderedChunks.length; cIdx++) {
-            const c = orderedChunks[cIdx];
-            const downloadedBytes = await api.downloadChunk(c.fileId);
-            budgetGuard.recordRequest(1);
+          const workers = Array.from({ length: CONCURRENCY }, async () => {
+            while (true) {
+              const i = nextDownloadIdx++;
+              if (i >= orderedChunks.length) return;
+              const c = orderedChunks[i];
+              const downloadedBytes = await api.downloadChunk(c.fileId);
+              budgetGuard.recordRequest(1);
 
-            let decryptedChunk: Uint8Array;
-            try {
-              decryptedChunk = await decryptChunk(
-                fileKey,
-                hexToBytes(jobRecord.fileIdHex),
-                c.idx,
-                totalChunks,
-                downloadedBytes,
-              );
-            } catch (decErr: any) {
-              throw new Error(
-                `Read-back mismatch on chunk ${c.idx} - expected valid chunk, got corrupt payload (${decErr?.message || "integrity check failed"})`,
-              );
+              let decryptedChunk: Uint8Array;
+              try {
+                decryptedChunk = await decryptChunk(
+                  fileKey,
+                  hexToBytes(jobRecord.fileIdHex),
+                  c.idx,
+                  totalChunks,
+                  downloadedBytes,
+                );
+              } catch (decErr: any) {
+                throw new Error(
+                  `Read-back mismatch on chunk ${c.idx} - expected valid chunk, got corrupt payload (${decErr?.message || "integrity check failed"})`,
+                );
+              }
+
+              decryptedMap[i] = decryptedChunk;
+              while (
+                nextHashIdx < orderedChunks.length &&
+                decryptedMap[nextHashIdx]
+              ) {
+                readbackHasher.update(decryptedMap[nextHashIdx]!);
+                decryptedMap[nextHashIdx] = undefined;
+                nextHashIdx++;
+              }
             }
+          });
 
-            readbackHasher.update(decryptedChunk);
-          }
+          await Promise.all(workers);
 
           const readbackSha256 = readbackHasher.digestHex();
           if (readbackSha256 !== finalSha256) {
@@ -2309,7 +2456,10 @@ export class UploadManager {
       });
     }
     this.activeVerifications.delete(item.id);
-    if (this.activeUploads === 0 && this.activeVerifications.size === 0) {
+    if (
+      this.activeUploadIds.size === 0 &&
+      this.activeVerifications.size === 0
+    ) {
       releaseWakeLock().catch(() => {});
     }
     this.throttledNotify(true);

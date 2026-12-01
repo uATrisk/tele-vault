@@ -156,7 +156,10 @@ async function buildHttpError(
 }
 
 export const api = {
-  async getPendingUpload(uploadId: string): Promise<{
+  async getPendingUpload(
+    uploadId: string,
+    signal?: AbortSignal,
+  ): Promise<{
     ok: boolean;
     uploadId: string;
     chunks: Array<{
@@ -169,7 +172,7 @@ export const api = {
   }> {
     const res = await fetchWithTimeout(
       `/api/uploads/${encodeURIComponent(uploadId)}`,
-      { timeoutMs: 20_000 },
+      { timeoutMs: 20_000, signal },
     );
     if (!res.ok) {
       throw await buildHttpError(res, "Failed to get upload status");
@@ -272,6 +275,7 @@ export const api = {
 
         let settled = false;
         let lastProgressAt = Date.now();
+        let uploadBodyFinished = false;
         let stalled = false;
 
         const onSignalAbort = () => {
@@ -283,9 +287,14 @@ export const api = {
           signal.addEventListener("abort", onSignalAbort, { once: true });
         }
 
-        // Watchdog detects silent TCP stalls when no upload progress arrives for 45s
+        // Watchdog detects silent TCP stalls only while the request body is still uploading.
+        // Once the body reaches the edge Worker, xhr.timeout handles Telegram sendDocument waits.
         const stallInterval = setInterval(() => {
-          if (!settled && Date.now() - lastProgressAt > 45_000) {
+          if (
+            !settled &&
+            !uploadBodyFinished &&
+            Date.now() - lastProgressAt > 45_000
+          ) {
             stalled = true;
             try {
               xhr.abort();
@@ -302,9 +311,15 @@ export const api = {
         if (xhr.upload) {
           xhr.upload.onprogress = (e) => {
             lastProgressAt = Date.now();
+            if (e.lengthComputable && e.loaded >= e.total) {
+              uploadBodyFinished = true;
+            }
             if (onProgress && e.lengthComputable) {
               onProgress(e.loaded, e.total);
             }
+          };
+          xhr.upload.onloadend = () => {
+            uploadBodyFinished = true;
           };
         }
 
@@ -444,15 +459,73 @@ export const api = {
   },
 
   async downloadChunk(fileId: string, signal?: AbortSignal): Promise<Uint8Array> {
-    const res = await fetchWithTimeout(
-      `/api/chunks/${encodeURIComponent(fileId)}`,
-      { signal, timeoutMs: 90_000 },
-    );
-    if (!res.ok) {
-      throw await buildHttpError(res, "Failed to download chunk");
+    const MAX_ATTEMPTS = 5;
+    let lastErr: any;
+
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      if (signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      try {
+        const res = await fetchWithTimeout(
+          `/api/chunks/${encodeURIComponent(fileId)}`,
+          { signal, timeoutMs: 90_000 },
+        );
+        if (!res.ok) {
+          throw await buildHttpError(res, "Failed to download chunk");
+        }
+        const buf = await res.arrayBuffer();
+        return new Uint8Array(buf);
+      } catch (err: any) {
+        if (signal?.aborted || err?.name === "AbortError") {
+          throw err;
+        }
+        lastErr = err;
+        const status = err?.status;
+        const isRetryable =
+          err instanceof UploadNetworkError
+            ? err.isTemporary ||
+              err.isRateLimit ||
+              err.isServerBusy ||
+              err.isTrueNetworkError ||
+              status === 0 ||
+              status === 429 ||
+              (typeof status === "number" && status >= 500)
+            : /network|failed to fetch|timeout|reset|stream/i.test(
+                err?.message || "",
+              );
+
+        if (!isRetryable || attempt >= MAX_ATTEMPTS - 1) {
+          throw err;
+        }
+
+        const waitMs =
+          err?.isRateLimit && typeof err?.retryAfter === "number"
+            ? Math.min(60_000, (err.retryAfter + 1) * 1000)
+            : Math.min(
+                15_000,
+                1000 * Math.pow(2, attempt) + Math.round(Math.random() * 400),
+              );
+
+        await new Promise<void>((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException("Aborted", "AbortError"));
+            return;
+          }
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+          };
+          const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+          }, waitMs);
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
+      }
     }
-    const buf = await res.arrayBuffer();
-    return new Uint8Array(buf);
+
+    throw lastErr;
   },
 
   async getItems(since = 0, limit = 500): Promise<ApiItemsResponse> {
@@ -463,25 +536,29 @@ export const api = {
     return res.json();
   },
 
-  async commitItem(payload: {
-    id: string;
-    manifest: string;
-    thumb?: string;
-    chunks: Array<{
-      idx: number;
-      messageId: number;
-      fileId: string;
-      size: number;
-    }>;
-    sizeBytes: number;
-    chunkCount: number;
-    uploadId?: string;
-  }): Promise<{ ok: boolean; seq: number }> {
+  async commitItem(
+    payload: {
+      id: string;
+      manifest: string;
+      thumb?: string;
+      chunks: Array<{
+        idx: number;
+        messageId: number;
+        fileId: string;
+        size: number;
+      }>;
+      sizeBytes: number;
+      chunkCount: number;
+      uploadId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; seq: number }> {
     const res = await fetchWithTimeout("/api/items", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       timeoutMs: 30_000,
+      signal,
     });
     if (!res.ok) throw await buildHttpError(res, "Failed to commit item");
     return res.json();
@@ -497,12 +574,14 @@ export const api = {
       fileId: string;
       size: number;
     }>,
+    signal?: AbortSignal,
   ): Promise<{ ok: boolean; rev: number; seq: number }> {
     const res = await fetchWithTimeout(`/api/items/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ manifest: manifestHex, expectedRev, chunks }),
       timeoutMs: 30_000,
+      signal,
     });
     if (res.status === 409) {
       const data = await res.json().catch(() => ({}));

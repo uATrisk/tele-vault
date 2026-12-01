@@ -87,6 +87,23 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error("Cancelled by user"));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Cancelled by user"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Checks if the browser supports hardware/fast WebCodecs decoding and H.264 encoding.
  * Note: HEVC only requires VideoDecoder support (output is always encoded to H.264).
@@ -937,6 +954,12 @@ export async function generateCanvasFallbackPreview(
           : "unknown error";
         reject(new Error(`HTMLVideoElement decode error: ${errDetails}`));
       };
+      const onAbort = () => {
+        if (resolved) return;
+        resolved = true;
+        cleanup();
+        reject(new Error("Cancelled by user"));
+      };
       const timeout = setTimeout(() => {
         if (resolved) return;
         resolved = true;
@@ -945,11 +968,17 @@ export async function generateCanvasFallbackPreview(
       }, 30000);
       function cleanup() {
         clearTimeout(timeout);
+        signal?.removeEventListener("abort", onAbort);
         video.removeEventListener("loadedmetadata", onLoaded);
         video.removeEventListener("loadeddata", onLoaded);
         video.removeEventListener("canplay", onLoaded);
         video.removeEventListener("error", onError);
       }
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
       video.addEventListener("loadedmetadata", onLoaded);
       video.addEventListener("loadeddata", onLoaded);
       video.addEventListener("canplay", onLoaded);
@@ -1012,26 +1041,27 @@ export async function generateCanvasFallbackPreview(
       }
       await new Promise<void>((resolve) => {
         let done = false;
-        const onSeeked = () => {
+        const finish = () => {
           if (!done) {
             done = true;
             cleanup();
             resolve();
           }
         };
-        const timer = setTimeout(() => {
-          if (!done) {
-            done = true;
-            cleanup();
-            resolve();
-          }
-        }, maxWaitMs);
+        const timer = setTimeout(finish, maxWaitMs);
         function cleanup() {
           clearTimeout(timer);
-          video.removeEventListener("seeked", onSeeked);
+          signal?.removeEventListener("abort", finish);
+          video.removeEventListener("seeked", finish);
         }
-        video.addEventListener("seeked", onSeeked);
+        if (signal?.aborted) {
+          finish();
+          return;
+        }
+        signal?.addEventListener("abort", finish, { once: true });
+        video.addEventListener("seeked", finish);
       });
+      throwIfAborted(signal);
     };
 
     const drawVideoFrame = () => {
@@ -1082,16 +1112,18 @@ export async function generateCanvasFallbackPreview(
             await seekTo(clipStart + f * stepSec, 90);
           }
           drawVideoFrame();
-          await new Promise((r) => setTimeout(r, 35));
+          await abortableSleep(35, signal);
         }
         const pct = Math.round(35 + ((c + 1) / NUM_CLIPS) * 60);
         onProgress?.(`Generating preview (${c + 1}/${NUM_CLIPS})...`, pct);
       }
 
-      recorder.stop();
-      await new Promise<void>((resolve) => {
-        recorder.onstop = () => resolve();
-      });
+      if (recorder.state !== "inactive") {
+        await new Promise<void>((resolve) => {
+          recorder.onstop = () => resolve();
+          recorder.stop();
+        });
+      }
 
       const resBlob = new Blob(recordedChunks, { type: mimeType });
       const resBuf = new Uint8Array(await resBlob.arrayBuffer());
@@ -1192,14 +1224,14 @@ export async function generateCanvasFallbackPreview(
           const initialTime = video.currentTime;
           video.playbackRate = 2.0;
           await video.play();
-          await new Promise((r) => setTimeout(r, 80));
+          await abortableSleep(80, signal);
           if (!video.paused && video.currentTime > initialTime + 0.01) {
             for (let f = 0; f < FRAMES_PER_CLIP; f++) {
               throwIfAborted(signal);
               drawVideoFrame();
               await encodeCanvasFrame(f === 0);
               capturedViaPlay++;
-              await new Promise((r) => setTimeout(r, 42));
+              await abortableSleep(42, signal);
             }
           }
           video.pause();

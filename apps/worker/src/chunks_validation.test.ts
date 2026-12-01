@@ -167,5 +167,43 @@ describe("SEC-chunks: Chunk route validation and access gating", () => {
       const json = (await res.json()) as any;
       expect(json.error).toContain("Chunk not found");
     });
+
+    it("returns HTTP 502 (retryable) instead of 404 when Telegram file download fails transiently", async () => {
+      await env.DB.prepare(
+        "INSERT INTO pending_chunks (upload_id, idx, message_id, file_id, created_at, size_bytes) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+        .bind("up_502_test", 0, 101, "tg_file_502", Date.now(), 4)
+        .run();
+
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = async (input: any, init?: any) => {
+          const url = typeof input === "string" ? input : input.url;
+          if (url.includes("/getFile?")) {
+            return new Response(
+              JSON.stringify({ ok: true, result: { file_path: "documents/chunk.bin" } }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          if (url.includes("/file/bot")) {
+            return new Response("Bad Gateway", { status: 502 });
+          }
+          return originalFetch(input, init);
+        };
+
+        const res = await worker.fetch(
+          new Request("http://localhost/api/chunks/tg_file_502", {
+            method: "GET",
+            headers: { Cookie: authCookie },
+          }),
+          env,
+        );
+        expect(res.status).toBe(502);
+        const json = (await res.json()) as any;
+        expect(json.ok).toBe(false);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
   });
 });

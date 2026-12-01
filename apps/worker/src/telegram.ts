@@ -324,39 +324,63 @@ export class TelegramClient {
 
   /**
    * Fetches the file download stream directly from Telegram servers without buffering into memory.
+   * Retries once on transient 5xx or connection errors so temporary glitches don't abort large downloads.
    */
   public async getDownloadStream(filePath: string): Promise<Response> {
     const cleanPath = filePath.replace(/^\/+/, "");
     const downloadUrl = `${this.baseUrl}/file/bot${this.botToken}/${cleanPath}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 45_000);
-    let res: Response;
-    try {
-      res = await fetch(downloadUrl, { signal: controller.signal });
-    } catch (err: any) {
+    let lastError: any;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45_000);
+      let res: Response;
+      try {
+        res = await fetch(downloadUrl, { signal: controller.signal });
+      } catch (err: any) {
+        clearTimeout(timer);
+        lastError = new Error(
+          `Telegram download connect failed: ${this.sanitize(err?.message || String(err))}`,
+        );
+        lastError.status = 504;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 400));
+          continue;
+        }
+        throw lastError;
+      }
       clearTimeout(timer);
-      throw new Error(
-        `Telegram download connect failed: ${this.sanitize(err?.message || String(err))}`,
-      );
+
+      if (res.status === 429) {
+        const retryHdr = res.headers.get("retry-after");
+        const retryAfter = retryHdr ? parseInt(retryHdr, 10) || 5 : 5;
+        this.rateLimiter.recordRateLimit(retryAfter);
+        throw new TelegramRateLimitError(
+          retryAfter,
+          `Telegram download rate limited: retry after ${retryAfter}s`,
+        );
+      }
+
+      if (res.status >= 500 && attempt === 0) {
+        lastError = new Error(
+          `Telegram download stream failed: HTTP ${res.status}`,
+        );
+        lastError.status = res.status;
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+
+      if (!res.ok) {
+        const err = new Error(
+          `Telegram download stream failed: HTTP ${res.status}`,
+        ) as any;
+        err.status = res.status;
+        throw err;
+      }
+      return res;
     }
-    clearTimeout(timer);
-    if (res.status === 429) {
-      const retryHdr = res.headers.get("retry-after");
-      const retryAfter = retryHdr ? parseInt(retryHdr, 10) || 5 : 5;
-      this.rateLimiter.recordRateLimit(retryAfter);
-      throw new TelegramRateLimitError(
-        retryAfter,
-        `Telegram download rate limited: retry after ${retryAfter}s`,
-      );
-    }
-    if (!res.ok) {
-      const err = new Error(
-        `Telegram download stream failed: HTTP ${res.status}`,
-      ) as any;
-      err.status = res.status;
-      throw err;
-    }
-    return res;
+
+    throw lastError || new Error("Telegram download stream failed");
   }
 
   public async deleteMessage(

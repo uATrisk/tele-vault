@@ -232,4 +232,76 @@ describe("PERF-02: Single-File Streaming via showSaveFilePicker & Safe Fallback"
     // Ensure api.downloadChunk was NEVER called
     expect(api.downloadChunk).not.toHaveBeenCalledWith("tg_msg_99");
   });
+
+  it("writes 4 parallel-fetched chunks strictly in ascending index order", async () => {
+    const cryptoMod = await import("@televault/crypto");
+    const spyDecrypt = vi.spyOn(cryptoMod, "decryptChunk");
+    const mockDecryptImpl = async (_k: any, _id: any, idx: number) =>
+      new Uint8Array([idx + 1]);
+    spyDecrypt.mockImplementation(mockDecryptImpl as any);
+
+    const writtenChunks: Uint8Array[] = [];
+    const pickerCallOrder: string[] = [];
+    const mockPicker = vi.fn().mockImplementation(async () => {
+      pickerCallOrder.push("picker");
+      return {
+        createWritable: async () => ({
+          write: async (chunk: Uint8Array) => {
+            writtenChunks.push(chunk);
+          },
+          close: async () => {},
+        }),
+      };
+    });
+
+    // Delay earlier chunks longer than later chunks to prove strict write ordering
+    (api.downloadChunk as any).mockImplementation(async (fileId: string) => {
+      const idx = Number(fileId.split("_").pop());
+      await new Promise((r) => setTimeout(r, (4 - idx) * 8));
+      return new Uint8Array([idx]);
+    });
+
+    const expectedSha = cryptoMod.sha256Sync(new Uint8Array([1, 2, 3, 4]));
+    const item: ItemManifest = {
+      v: 2,
+      id: "aabbccddeeff00112233445566778899",
+      name: "ordered-4.bin",
+      size: 4,
+      mime: "application/octet-stream",
+      chunkSize: 16777216,
+      uploadedAt: new Date(1000).toISOString(),
+      takenAt: null,
+      width: null,
+      height: null,
+      durationMs: null,
+      trashed: false,
+      albumIds: [],
+      sha256: expectedSha,
+      chunks: [
+        { fileId: "c_0", messageId: 1, size: 1 },
+        { fileId: "c_1", messageId: 2, size: 1 },
+        { fileId: "c_2", messageId: 3, size: 1 },
+        { fileId: "c_3", messageId: 4, size: 1 },
+      ],
+    };
+
+    const progress: Array<[number, number]> = [];
+    const res = await downloadItemFile({
+      item,
+      masterKey: mockMasterKey,
+      saveFilePicker: mockPicker,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(res.streamed).toBe(true);
+    expect(pickerCallOrder).toEqual(["picker"]);
+    expect(writtenChunks.map((c) => c[0])).toEqual([1, 2, 3, 4]);
+    expect(progress).toEqual([
+      [1, 4],
+      [2, 4],
+      [3, 4],
+      [4, 4],
+    ]);
+    spyDecrypt.mockRestore();
+  });
 });
