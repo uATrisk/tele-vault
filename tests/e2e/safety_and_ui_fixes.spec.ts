@@ -523,9 +523,12 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
       .click();
   });
 
-  test("7. Delete unfinished pieces in Settings with automatic looping progress", async ({
-    page,
-  }) => {
+  test.describe("Orphan Cleanup Settings (Mocked API)", () => {
+    test.use({ serviceWorkers: "block" });
+
+    test("7. Delete unfinished pieces in Settings with automatic looping progress", async ({
+      page,
+    }) => {
     await ensureUnlocked(page);
 
     // Mock API orphan endpoints
@@ -664,7 +667,8 @@ test.describe("UI Fixes & Browser Safety Verification", () => {
     // Cancel the confirm dialog
     await confirmDialog.locator('button:has-text("Cancel")').click();
 
-    // Close Settings
-    await settingsModal.locator('button[aria-label="Close settings"]').click();
+      // Close Settings
+      await settingsModal.locator('button[aria-label="Close settings"]').click();
+    });
   });
 });

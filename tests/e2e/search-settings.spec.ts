@@ -126,15 +126,18 @@ test.describe("Search Options, Filters, Logo, and Settings E2E", () => {
 
     // Verify Settings dialog
     await expect(page.locator('h2:has-text("Settings")')).toBeVisible();
-    await expect(page.locator("text=Vault Security & Auto-Lock")).toBeVisible();
-    await expect(page.locator("text=Change Passphrase")).toBeVisible();
+    await expect(page.locator("text=Auto-Lock & Session")).toBeVisible();
 
     // Test Auto-lock buttons
     await page.click('button:has-text("15 minutes")');
 
+    // Switch to Security tab for Change Master Passphrase
+    await page.getByRole("tab", { name: "Security" }).click();
+    await expect(page.locator("text=Change Master Passphrase")).toBeVisible();
+
     // Test Change Passphrase section with show/hide password toggle
     const passInput = page
-      .locator('input[placeholder*="Min 14 characters"]')
+      .locator('input[placeholder*="Minimum 14 characters"]')
       .first();
     await expect(passInput).toHaveAttribute("type", "password");
 

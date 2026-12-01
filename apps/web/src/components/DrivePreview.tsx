@@ -403,14 +403,19 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     if (item.preview) {
       const p = item.preview;
       if (p.kind === "video") {
-        if (p.generator === "canvas-fallback" || (p as any).isSilentFallback) {
+        if (
+          p.generator === "canvas-fallback" ||
+          p.generator === "mediarecorder-144p" ||
+          p.generator === "webcodecs-144p" ||
+          (p as any).isSilentFallback
+        ) {
           return "144p Preview (no sound)";
         }
         return p.isSampled ? "144p Preview" : "Preview";
       }
       return `Preview JPEG (${p.width || 2560}×${p.height || 1440})`;
     }
-    if (forcePlayOriginal) {
+    if (forcePlayOriginal || (isVid && isSmallVideo)) {
       return `Original (${formatBytes(item.size)})`;
     }
     return null;
@@ -418,6 +423,8 @@ export const DrivePreview: React.FC<DrivePreviewProps> = ({
     item.preview,
     item.name,
     forcePlayOriginal,
+    isVid,
+    isSmallVideo,
     item.size,
     isImg,
     isRawImage,

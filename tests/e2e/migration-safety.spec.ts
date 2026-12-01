@@ -244,10 +244,13 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
     const settingsModal = page.locator('[role="dialog"]').first();
     await expect(settingsModal).toBeVisible();
 
-    // Verify main Settings page contains Part C setting
+    // Switch to Storage & Media tab where Unfinished Uploads lives
+    await settingsModal.getByRole("tab", { name: "Storage & Media" }).click();
+
+    // Verify Storage & Media tab contains Part C setting
     await expect(
       settingsModal.locator(
-        "text=Unfinished uploads are removed automatically within 2 days",
+        "text=Interrupted pieces are automatically cleaned from Telegram within 48 hours.",
       ),
     ).toBeVisible({ timeout: 10000 });
 
@@ -257,10 +260,10 @@ test.describe("Section 11.C: Migration Safety Browser Suite", () => {
       .first();
     await expect(removeNowBtn).toBeVisible();
 
-    // Verify leftover size line (e.g., "No unfinished uploads" or leftover bytes)
+    // Verify leftover size line (e.g., "No unfinished uploads found." or leftover bytes)
     await expect(
       settingsModal
-        .locator("text=/No unfinished uploads|unfinished pieces/i")
+        .locator("text=/No unfinished uploads|unfinished uploads/i")
         .first(),
     ).toBeVisible();
 

@@ -1470,6 +1470,7 @@ export class UploadManager {
 
     const { isRealVideoItem } = await import("../utils/previewBatchService");
     const isVideo = isRealVideoItem({ name: file.name, mime: file.type });
+    const needsVideoPreview = isVideo && file.size > 10 * 1024 * 1024;
     let companionFile: File | undefined = undefined;
     if (isVideo) {
       const compItem = this.queue.find(
@@ -1484,9 +1485,9 @@ export class UploadManager {
       }
     }
 
-    // Requirement 7: Generate thumbnails and 144p previews early (in parallel with chunk uploads)
+    // Requirement 7: Generate thumbnails and 144p previews early (for videos > 10 MB, in parallel with chunk uploads)
     const mediaMetaPromise = processMediaFile(file, companionFile);
-    const previewPromise = isVideo
+    const previewPromise = needsVideoPreview
       ? Promise.race([
           (async () => {
             try {
@@ -1917,8 +1918,8 @@ export class UploadManager {
       size: number;
     }> = [];
 
-    // Video preview: await the single upload-time 144p preview attempt
-    if (isVideo) {
+    // Video preview: await the single upload-time 144p preview attempt (videos > 10 MB only)
+    if (needsVideoPreview) {
       try {
         item.subStatus = "making_preview";
         this.throttledNotify(true);
@@ -1991,9 +1992,17 @@ export class UploadManager {
           "[uploader] 144p preview creation at upload skipped:",
           prevErr,
         );
+        const errMsg = prevErr?.message || "Encoder failure";
         previewInfo = null;
         item.previewStatus = "missing";
-        item.previewReason = `Preview not possible: ${prevErr?.message || "Encoder failure"}`;
+        item.previewReason = errMsg.startsWith("Preview not possible")
+          ? errMsg
+          : `Preview not possible: ${errMsg}`;
+        item.previewError = errMsg;
+        item.previewDiagnostic = {
+          step: "encode",
+          error: errMsg,
+        };
       }
     }
 

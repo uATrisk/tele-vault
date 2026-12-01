@@ -142,9 +142,9 @@ test.describe("Section 11.F: Previews & Lightbox Suite", () => {
       const lightbox = page.locator('[role="dialog"]');
       await expect(lightbox).toBeVisible({ timeout: 15000 });
 
-      // Check prominent "Download original" button
+      // Check prominent Download button
       const downloadOriginalBtn = lightbox.locator(
-        'button:has-text("Download original")',
+        '[data-testid="download-original-btn"]',
       );
       await expect(downloadOriginalBtn).toBeVisible({ timeout: 10000 });
 
@@ -192,9 +192,9 @@ test.describe("Section 11.F: Previews & Lightbox Suite", () => {
       const lightbox = page.locator('[role="dialog"]');
       await expect(lightbox).toBeVisible({ timeout: 15000 });
 
-      // Check prominent "Download original" button
+      // Check prominent Download button
       const downloadOriginalBtn = lightbox.locator(
-        'button:has-text("Download original")',
+        '[data-testid="download-original-btn"]',
       );
       await expect(downloadOriginalBtn).toBeVisible({ timeout: 10000 });
 

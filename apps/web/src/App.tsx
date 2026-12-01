@@ -41,7 +41,9 @@ const LoginScreen = React.lazy(() =>
 const SetupWizard = React.lazy(() =>
   import("./components/SetupWizard").then((m) => ({ default: m.SetupWizard })),
 );
-import { UnlockScreen } from "./components/UnlockScreen";
+const UnlockScreen = React.lazy(() =>
+  import("./components/UnlockScreen").then((m) => ({ default: m.UnlockScreen })),
+);
 import { DriveHeader } from "./components/DriveHeader";
 import { DriveSidebar, NavRoute } from "./components/DriveSidebar";
 import {
@@ -62,14 +64,22 @@ import {
   isPhotoItem,
   isVideoItem,
 } from "./utils/storageBreakdown";
-import { StorageDetailsModal } from "./components/StorageDetailsModal";
+const StorageDetailsModal = React.lazy(() =>
+  import("./components/StorageDetailsModal").then((m) => ({
+    default: m.StorageDetailsModal,
+  })),
+);
 import {
   RenameDialog,
   NewFolderDialog,
   MoveDialog,
   ConfirmDeleteDialog,
 } from "./components/DriveDialogs";
-import { ShortcutsDialog } from "./components/ShortcutsDialog";
+const ShortcutsDialog = React.lazy(() =>
+  import("./components/ShortcutsDialog").then((m) => ({
+    default: m.ShortcutsDialog,
+  })),
+);
 import {
   FilterCategory,
   FilterModified,
@@ -2091,13 +2101,15 @@ export const App: React.FC = () => {
 
   if (appState === "unlock") {
     return (
-      <UnlockScreen
-        header={header!}
-        onUnlockSuccess={(unlockedMasterKey) => {
-          activateKeys(unlockedMasterKey, header!);
-        }}
-        onLogout={handleLogout}
-      />
+      <React.Suspense fallback={null}>
+        <UnlockScreen
+          header={header!}
+          onUnlockSuccess={(unlockedMasterKey) => {
+            activateKeys(unlockedMasterKey, header!);
+          }}
+          onLogout={handleLogout}
+        />
+      </React.Suspense>
     );
   }
 
@@ -2412,22 +2424,26 @@ export const App: React.FC = () => {
       )}
 
       {/* 4. Storage Details Modal (Part E) */}
-      <StorageDetailsModal
-        isOpen={isStorageDetailsOpen}
-        onClose={() => setIsStorageDetailsOpen(false)}
-        breakdown={storageBreakdown}
-        duplicatesCount={duplicateItemsCount}
-        onOpenCleanup={() => {
-          setSettingsInitialTab("storage");
-          setIsSettingsOpen(true);
-        }}
-        onEmptyTrash={() => {
-          const trashed = items.filter((i) => i.trashed);
-          if (trashed.length > 0) {
-            setConfirmDeleteTargets({ items: trashed, isEmptyTrash: true });
-          }
-        }}
-      />
+      {isStorageDetailsOpen && (
+        <React.Suspense fallback={null}>
+          <StorageDetailsModal
+            isOpen={isStorageDetailsOpen}
+            onClose={() => setIsStorageDetailsOpen(false)}
+            breakdown={storageBreakdown}
+            duplicatesCount={duplicateItemsCount}
+            onOpenCleanup={() => {
+              setSettingsInitialTab("storage");
+              setIsSettingsOpen(true);
+            }}
+            onEmptyTrash={() => {
+              const trashed = items.filter((i) => i.trashed);
+              if (trashed.length > 0) {
+                setConfirmDeleteTargets({ items: trashed, isEmptyTrash: true });
+              }
+            }}
+          />
+        </React.Suspense>
+      )}
 
       {/* Fly Animation on file selection (Part C) */}
       <FlyUploadAnimation
@@ -2480,10 +2496,14 @@ export const App: React.FC = () => {
         />
       )}
 
-      <ShortcutsDialog
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-      />
+      {isShortcutsOpen && (
+        <React.Suspense fallback={null}>
+          <ShortcutsDialog
+            isOpen={isShortcutsOpen}
+            onClose={() => setIsShortcutsOpen(false)}
+          />
+        </React.Suspense>
+      )}
 
       {isSettingsOpen && header && masterKey && (
         <React.Suspense fallback={null}>

@@ -9,6 +9,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(Promise.all([self.clients.claim(), self.skipWaiting()]));
 });
 
+// Active stream sessions registered by the web application
+// id -> { id, mime, size, chunkSize, totalChunks, chunkCache: Map<number, Promise<Uint8Array>> }
+const streamSessions = new Map();
 const MAX_CACHE_CHUNKS = 6;
 
 function setChunkCache(session, chunkIndex, valuePromise) {

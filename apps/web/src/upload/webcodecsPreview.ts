@@ -500,6 +500,13 @@ export async function generateCanvasFallbackPreview(
     );
   }
 
+  if ((window as any).__forceBothPreviewFailures === true) {
+    onStep?.("canvas_fallback_load");
+    throw new Error(
+      "Decoder failure: Injected decoder error on both WebCodecs and fallback",
+    );
+  }
+
   onStep?.("canvas_fallback_load");
 
   const ext = (fileName || "").split(".").pop()?.toLowerCase();
@@ -961,12 +968,16 @@ export async function generateVideoPreviewWithFallback(
     );
   }
 
+  const forceFallback =
+    typeof window !== "undefined" &&
+    (window as any).__forcePreviewFallback === true;
+
   const isLargeBlob =
     typeof Blob !== "undefined" &&
     input instanceof Blob &&
     input.size > 64 * 1024 * 1024;
 
-  if (!isLargeBlob) {
+  if (!isLargeBlob && !forceFallback) {
     try {
       const support = await checkWebCodecsSupport();
       if (support.supported) {

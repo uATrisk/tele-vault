@@ -6,8 +6,13 @@ import { execSync } from "node:child_process";
 
 const ACCESS_TOKEN = process.env.ACCESS_TOKEN || "A221707544t";
 const PASSPHRASE = "correct horse battery staple purple sunset";
-const REAL_FILE =
+const OPTIONAL_REAL_FILE =
   "/Users/anshtomar/Downloads/vidssave.com Entering Central America’s Most Feared City 🇭🇳 480P.mp4";
+const GENERATED_SAMPLE_FILE =
+  "/tmp/televault_test_media/sample_480p_fixture.mp4";
+const REAL_FILE = fs.existsSync(OPTIONAL_REAL_FILE)
+  ? OPTIONAL_REAL_FILE
+  : GENERATED_SAMPLE_FILE;
 
 test.describe.configure({ mode: "serial" });
 
@@ -29,6 +34,15 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     if (!fs.existsSync(v5mb) || fs.statSync(v5mb).size < 1000000) {
       execSync(
         `ffmpeg -y -f lavfi -i testsrc=duration=20:size=1280x720:rate=30 -c:v libx264 -b:v 2000k -pix_fmt yuv420p "${v5mb}"`,
+      );
+    }
+    if (
+      REAL_FILE === GENERATED_SAMPLE_FILE &&
+      (!fs.existsSync(GENERATED_SAMPLE_FILE) ||
+        fs.statSync(GENERATED_SAMPLE_FILE).size <= 10 * 1024 * 1024)
+    ) {
+      execSync(
+        `ffmpeg -y -f lavfi -i testsrc2=duration=50:size=854x480:rate=30 -c:v libx264 -b:v 2200k -minrate 2200k -maxrate 2200k -bufsize 4400k -pix_fmt yuv420p "${GENERATED_SAMPLE_FILE}"`,
       );
     }
 
@@ -156,8 +170,11 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     expect(previewSize).toBeGreaterThan(0);
 
     // Verify item in grid and open in player
+    const baseNeedle = path.basename(REAL_FILE).slice(0, 12);
     const fileCard = page
-      .locator('[data-testid="drive-file-card"][data-filename*="vidssave"]')
+      .locator(
+        `[data-testid="drive-file-card"][data-filename*="${baseNeedle}"]`,
+      )
       .first();
     await expect(fileCard).toBeVisible({ timeout: 20000 });
 
@@ -170,11 +187,11 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     const lightbox = page.locator('div[role="dialog"]');
     await expect(lightbox).toBeVisible({ timeout: 15000 });
 
-    // Verify preview badge indicates sampled summary
+    // Verify preview badge indicates sampled preview
     const badge = lightbox
-      .locator('text="Sampled preview"')
-      .or(lightbox.locator('text="Sampled preview summary"'));
-    await expect(badge.first()).toBeVisible({ timeout: 10000 });
+      .locator("text=/144p Preview|Sampled preview/")
+      .first();
+    await expect(badge).toBeVisible({ timeout: 10000 });
 
     // Verify contradictory text is NOT displayed
     await expect(
@@ -184,10 +201,8 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       lightbox.locator('text="Preview generated automatically on upload"'),
     ).not.toBeVisible();
 
-    // Verify download original button is present
-    const downloadBtn = lightbox.locator(
-      'button:has-text("Download original")',
-    );
+    // Verify download button is present
+    const downloadBtn = lightbox.locator('[data-testid="download-original-btn"]');
     await expect(downloadBtn).toBeVisible({ timeout: 10000 });
 
     // Close lightbox
@@ -294,11 +309,14 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
     await expect(fileCard).toBeVisible({ timeout: 20000 });
     await fileCard.locator('[data-canvas="true"]').click();
 
-    // Verify badge: "Sampled preview (no sound)"
+    // Verify badge: "144p Preview (no sound)" (or legacy "Sampled preview (no sound)")
     const lightbox = page.locator('div[role="dialog"]');
     await expect(lightbox).toBeVisible({ timeout: 15000 });
     await expect(
-      lightbox.locator('text="Sampled preview (no sound)"').first(),
+      lightbox
+        .locator('text="144p Preview (no sound)"')
+        .or(lightbox.locator('text="Sampled preview (no sound)"'))
+        .first(),
     ).toBeVisible({ timeout: 10000 });
 
     const backBtn = page.locator('button[aria-label="Back to drive"]').first();
@@ -443,6 +461,8 @@ test.describe("Step 3: Zero-Wait Video Previews & Decoder Fix Suite", () => {
       'div[role="dialog"][aria-labelledby="settings-dialog-title"]',
     );
     await expect(settingsModal).toBeVisible({ timeout: 5000 });
+
+    await settingsModal.getByRole("tab", { name: "Storage & Media" }).click();
 
     const bgSwitch = page.locator('[data-testid="bg-previews-switch"]');
     await expect(bgSwitch).toBeAttached();

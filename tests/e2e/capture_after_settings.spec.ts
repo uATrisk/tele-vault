@@ -114,12 +114,12 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
         ),
       });
 
-      // 2. Expand collapsed Advanced section
-      const advancedToggle = settingsModal.locator(
-        'button:has-text("Advanced")',
-      );
-      await advancedToggle.scrollIntoViewIfNeeded();
-      await advancedToggle.click();
+      // 2. Switch to Storage & Media tab
+      const storageTab = settingsModal.getByRole("tab", {
+        name: "Storage & Media",
+      });
+      await storageTab.scrollIntoViewIfNeeded();
+      await storageTab.click();
       await page.waitForTimeout(400);
 
       // Scroll to show Advanced section content
@@ -162,12 +162,12 @@ test.describe.serial("Capture Settings AFTER & Part E Proofs", () => {
         path: path.join(SETTINGS_AFTER_DIR, `settings_main_mobile_${mode}.png`),
       });
 
-      // 2. Mobile Expand Advanced section
-      const advancedToggle = settingsModal.locator(
-        'button:has-text("Advanced")',
-      );
-      await advancedToggle.scrollIntoViewIfNeeded();
-      await advancedToggle.click();
+      // 2. Mobile switch to Storage & Media tab
+      const storageTab = settingsModal.getByRole("tab", {
+        name: "Storage & Media",
+      });
+      await storageTab.scrollIntoViewIfNeeded();
+      await storageTab.click();
       await page.waitForTimeout(400);
 
       await page.screenshot({

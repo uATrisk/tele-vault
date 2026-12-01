@@ -251,10 +251,13 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       const settingsModal = page.locator('[role="dialog"]').last();
       await expect(settingsModal).toBeVisible();
 
-      // Settings shows Part C basic setting
+      // Settings shows Unfinished Uploads under Storage & Media tab
+      await settingsModal
+        .getByRole("tab", { name: "Storage & Media" })
+        .click();
       await expect(
         settingsModal.locator(
-          "text=Unfinished uploads are removed automatically within 2 days",
+          "text=Interrupted pieces are automatically cleaned from Telegram within 48 hours.",
         ),
       ).toBeVisible();
       await page.waitForTimeout(400);
@@ -400,10 +403,13 @@ test.describe("Minimal UI Redesign Screenshots Suite", () => {
       const settingsModal = page.locator('[role="dialog"]').last();
       await expect(settingsModal).toBeVisible();
 
-      // Settings shows Part C basic setting
+      // Settings shows Unfinished Uploads under Storage & Media tab
+      await settingsModal
+        .getByRole("tab", { name: "Storage & Media" })
+        .click();
       await expect(
         settingsModal.locator(
-          "text=Unfinished uploads are removed automatically within 2 days",
+          "text=Interrupted pieces are automatically cleaned from Telegram within 48 hours.",
         ),
       ).toBeVisible();
       await page.waitForTimeout(400);

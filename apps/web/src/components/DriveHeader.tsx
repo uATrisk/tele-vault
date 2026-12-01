@@ -596,7 +596,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({
                 type="button"
                 onClick={() => {
                   setIsSearchOptionsOpen(false);
-                  searchInputRef.current?.focus();
+                  setIsSearchFocused(false);
                 }}
                 className="px-5 py-2 rounded-lg text-xs font-semibold bg-accent text-white hover:opacity-90 shadow-sm"
               >

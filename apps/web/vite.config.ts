@@ -17,11 +17,15 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          motion: ["motion"],
           radix: [
             "@radix-ui/react-dialog",
             "@radix-ui/react-alert-dialog",
             "@radix-ui/react-dropdown-menu",
             "@radix-ui/react-context-menu",
+            "@radix-ui/react-popover",
+            "@radix-ui/react-slot",
+            "@radix-ui/react-tabs",
             "@radix-ui/react-tooltip",
           ],
         },

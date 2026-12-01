@@ -86,14 +86,17 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
       'sqlite3 apps/worker/.local-dev.sqlite "DELETE FROM items; DELETE FROM thumbs; DELETE FROM chunks; DELETE FROM pending_chunks; DELETE FROM tombstones;"',
     );
     await page.reload();
-    await expect(page.locator("h1")).toContainText("Unlock TeleVault", {
-      timeout: 15000,
-    });
-    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
-    await page.click('button[type="submit"]');
-    await expect(page.locator("header").getByText("TeleVault")).toBeVisible({
-      timeout: 15000,
-    });
+    const unlockHeading = page.locator('h1:has-text("Unlock TeleVault")');
+    const mainHeader = page.locator("header").getByText("TeleVault");
+    await expect(unlockHeading.or(mainHeader)).toBeVisible({ timeout: 15000 });
+    if (await unlockHeading.isVisible()) {
+      await page.fill(
+        'input[placeholder="Enter your master passphrase"]',
+        PASSPHRASE,
+      );
+      await page.click('button[type="submit"]');
+      await expect(mainHeader).toBeVisible({ timeout: 15000 });
+    }
 
     await fileInput.setInputFiles(fixturePath);
     await expect(page.locator("text=/upload.*complete/i").first()).toBeVisible({
@@ -113,9 +116,14 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
       timeout: 5000,
     });
 
-    const advancedBtn = page.locator('button:has-text("Advanced")').first();
-    if (await advancedBtn.isVisible().catch(() => false)) {
-      await advancedBtn.click();
+    const diagnosticsTab = page.getByRole("tab", { name: "Diagnostics" });
+    if (await diagnosticsTab.isVisible().catch(() => false)) {
+      await diagnosticsTab.click();
+    } else {
+      const advancedBtn = page.locator('button:has-text("Advanced")').first();
+      if (await advancedBtn.isVisible().catch(() => false)) {
+        await advancedBtn.click();
+      }
     }
 
     const snapBtn = page
@@ -154,15 +162,24 @@ test.describe("Phase 2.5: Disaster Recovery Restore Drill", () => {
     expect(restoreData.itemsRestored).toBeGreaterThanOrEqual(1);
     expect(restoreData.chunksRestored).toBeGreaterThanOrEqual(1);
 
-    // 5. Reload page & unlock vault
+    // 5. Reload page & unlock vault (or verify auto-unlock via remembered key)
     await page.goto("/");
-    await expect(page.locator("h1")).toContainText("Unlock TeleVault", {
+    const unlockAfterRestore = page.locator('h1:has-text("Unlock TeleVault")');
+    const mainHeaderAfterRestore = page
+      .locator("header")
+      .getByText("TeleVault");
+    await expect(unlockAfterRestore.or(mainHeaderAfterRestore)).toBeVisible({
       timeout: 15000,
     });
-    await page.fill('input[placeholder="Enter your master passphrase"]', PASSPHRASE);
-    await page.click('button[type="submit"]');
+    if (await unlockAfterRestore.isVisible()) {
+      await page.fill(
+        'input[placeholder="Enter your master passphrase"]',
+        PASSPHRASE,
+      );
+      await page.click('button[type="submit"]');
+    }
 
-    await expect(page.locator("header").getByText("TeleVault")).toBeVisible({
+    await expect(mainHeaderAfterRestore).toBeVisible({
       timeout: 15000,
     });
 
