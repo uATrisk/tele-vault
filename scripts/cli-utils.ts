@@ -41,3 +41,22 @@ export function isDirectCliEntry(metaUrl: string): boolean {
     return metaUrl === pathToFileURL(path.resolve(entry)).href;
   }
 }
+
+/**
+ * Extracts a CLI flag value supporting both `--flag value` and `--flag=value`.
+ */
+export function getCliFlagValue(
+  argv: string[],
+  flag: string,
+): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === flag && i + 1 < argv.length && !argv[i + 1].startsWith("--")) {
+      return argv[i + 1];
+    }
+    if (arg.startsWith(`${flag}=`)) {
+      return arg.slice(flag.length + 1);
+    }
+  }
+  return undefined;
+}
